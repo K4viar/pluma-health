@@ -145,25 +145,31 @@ export function AgendaPage({
           <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
             Agenda
           </h1>
-          <Link to="/" className="text-sm text-clinical-muted underline underline-offset-2">
-            Voltar ao painel do dia
-          </Link>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="secondary" onClick={() => setWaitlistOpen(true)}>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <Button
+            type="button"
+            variant="secondary"
+            className="flex-1 sm:flex-none"
+            onClick={() => setWaitlistOpen(true)}
+          >
             <ListPlus size={16} aria-hidden="true" /> Lista de espera
           </Button>
           {roleHasPermission(role, "settings:read") ? (
             <Link
               to="/settings"
               search={{ section: "schedule" }}
-              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-clinical-border bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md border border-clinical-border bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary sm:flex-none"
             >
               <Settings2 size={16} aria-hidden="true" /> Configurações da agenda
             </Link>
           ) : null}
           {canWrite ? (
-            <Button type="button" onClick={() => setSeed(newSeed)}>
+            <Button
+              type="button"
+              className="order-first w-full sm:order-none sm:w-auto"
+              onClick={() => setSeed(newSeed)}
+            >
               <CalendarPlus size={16} aria-hidden="true" /> Novo agendamento
             </Button>
           ) : null}

@@ -110,7 +110,7 @@ async function exerciseResponsiveFlow(page: Page, width: 390 | 768 | 1440): Prom
   if (width === 390) {
     await page.getByLabel("Telefone", { exact: true }).fill("(11) 98888-1111");
     await page.getByRole("button", { name: "Salvar cadastro" }).press("Enter");
-    await expect(page.getByText("Cadastro salvo e revisão registrada.")).toBeVisible();
+    await expect(page.getByText("Cadastro atualizado")).toBeVisible();
   }
   await registrationTab.press("Home");
   await expect(summaryTab).toHaveAttribute("aria-selected", "true");

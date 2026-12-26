@@ -8,16 +8,27 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { INTERACTION_TIMING, toastLifetimeMs, toastStackTransform } from "./interaction-logic";
+import {
+  INTERACTION_TIMING,
+  toastDismissesOnInteraction,
+  toastLifetimeMs,
+  toastStackTransform,
+} from "./interaction-logic";
 
 export type ToastInput = {
   title: string;
   description?: string;
   tone?: "neutral" | "success" | "warning" | "danger" | "error" | "info";
   action?: { label: string; onClick: () => void };
+  /**
+   * Stays until dismissed or removed by the caller (the returned
+   * function), for a condition that remains true — e.g. the session is
+   * about to auto-lock. Still never steals focus.
+   */
+  persistent?: boolean;
 };
 
-const ToastContext = createContext<{ toast: (input: ToastInput) => void } | null>(null);
+const ToastContext = createContext<{ toast: (input: ToastInput) => () => void } | null>(null);
 const surfaces = {
   neutral: "bg-clinical-surface-elevated",
   success: "bg-clinical-success-surface",
@@ -42,6 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<ToastMessageData[]>([]);
   const [expanded, setExpanded] = useState(false);
   const nextId = useRef(0);
+  const stackRef = useRef<HTMLDivElement>(null);
   const dismiss = useCallback((id: number) => {
     setMessages((current) => {
       const next = current.filter((message) => message.id !== id);
@@ -55,10 +67,38 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       toast(input: ToastInput) {
         const id = nextId.current++;
         setMessages((current) => [...current, { ...input, id }]);
+        return () => dismiss(id);
       },
     }),
-    [],
+    [dismiss],
   );
+
+  // Capture the next press before its target runs. Only dismiss confirmations
+  // already on screen, so a toast created by that gesture survives.
+  useEffect(() => {
+    const plain = new Set(
+      messages.filter((message) =>
+        toastDismissesOnInteraction({
+          tone: message.tone,
+          hasAction: Boolean(message.action),
+          persistent: message.persistent,
+        }),
+      ),
+    );
+    if (!plain.size) return undefined;
+    const dismissPlain = (event: PointerEvent | KeyboardEvent) => {
+      if ("repeat" in event && event.repeat) return;
+      if (event.target instanceof Node && stackRef.current?.contains(event.target)) return;
+      setMessages((current) => current.filter((message) => !plain.has(message)));
+      if (plain.size === messages.length) setExpanded(false);
+    };
+    window.addEventListener("pointerdown", dismissPlain, true);
+    window.addEventListener("keydown", dismissPlain, true);
+    return () => {
+      window.removeEventListener("pointerdown", dismissPlain, true);
+      window.removeEventListener("keydown", dismissPlain, true);
+    };
+  }, [messages]);
 
   // Newest first: index 0 is the front of the stack.
   const stacked = messages.toReversed();
@@ -69,6 +109,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div
+        ref={stackRef}
         className="no-print pointer-events-none fixed inset-x-3 bottom-3 z-[70] grid justify-items-end sm:left-auto sm:w-96"
         onMouseEnter={() => setExpanded(true)}
         onMouseLeave={() => setExpanded(false)}
@@ -112,7 +153,7 @@ function ToastMessage({
   paused: boolean;
   dismiss: (id: number) => void;
 }) {
-  const { id, title, description, tone = "neutral", action } = toast;
+  const { id, title, description, tone = "neutral", action, persistent } = toast;
   const remaining = useRef(
     toastLifetimeMs(Boolean(action), {
       plain: INTERACTION_TIMING.toastPlainMs,
@@ -122,6 +163,7 @@ function ToastMessage({
   const startedAt = useRef<number | null>(null);
 
   useEffect(() => {
+    if (persistent) return undefined;
     if (paused) {
       if (startedAt.current !== null) {
         remaining.current -= performance.now() - startedAt.current;
@@ -132,7 +174,7 @@ function ToastMessage({
     startedAt.current = performance.now();
     const timer = window.setTimeout(() => dismiss(id), Math.max(0, remaining.current));
     return () => window.clearTimeout(timer);
-  }, [paused, dismiss, id]);
+  }, [persistent, paused, dismiss, id]);
 
   const transform = toastStackTransform(index, expanded);
   const behind = !expanded && index > 0;

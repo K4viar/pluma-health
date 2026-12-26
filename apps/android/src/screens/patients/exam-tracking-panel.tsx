@@ -17,6 +17,7 @@ import {
   trackingReturnSelection,
 } from "@pluma/client-runtime/exam-tracking-editor";
 import { Action, Section, Message, Field, SelectField } from "../../ui";
+import { DateField } from "../../date-field";
 import { Load, Save } from "../controls";
 import type { PatientPanelProps } from "./types";
 
@@ -46,9 +47,7 @@ export function ExamTrackingPanel({
               {!data.items.length && <Message muted>Nenhum exame em acompanhamento.</Message>}
               {orders.map((o) => (
                 <Section key={o.id} title={o.requestedExams.join(", ")}>
-                  <Message>
-                    {new Date(o.createdAt).toLocaleString("pt-BR")} · {o.id.slice(0, 8)}
-                  </Message>
+                  <Message>{new Date(o.createdAt).toLocaleString("pt-BR")}</Message>
                   {o.sourceHead &&
                     canWrite &&
                     !data.items.some(
@@ -141,7 +140,7 @@ function Item({
           Vinculado:{" "}
           {data.candidates
             .filter((c) => evidenceKey(c) === evidenceKey(e))
-            .map(candidateLabel)[0] ?? "Versão anterior ou indisponível de " + e.id}
+            .map(candidateLabel)[0] ?? "Versão anterior ou indisponível do documento vinculado"}
         </Message>
       ))}
       {returnVisit.recorded && <Message>Retorno vinculado: {returnVisit.recorded}</Message>}
@@ -165,9 +164,9 @@ function Item({
             ]}
             onChange={(assignee) => setForm({ ...form, assignee })}
           />
-          <Field
-            label="Prazo (data e hora com fuso)"
-            placeholder="2027-01-15T15:00:00-03:00"
+          <DateField
+            label="Prazo"
+            format="datetime-offset"
             value={form.due}
             onChangeText={(due) => setForm({ ...form, due })}
           />
@@ -176,11 +175,8 @@ function Item({
             <Action
               secondary
               key={evidenceKey(c)}
-              label={
-                (selected.has(evidenceKey(c)) ? "Retirar: " : "Selecionar: ") +
-                candidateLabel(c) +
-                (c.archivedOriginId ? " · laudo de origem " + c.archivedOriginId.slice(0, 8) : "")
-              }
+              checked={selected.has(evidenceKey(c))}
+              label={candidateLabel(c) + (c.archivedOriginId ? " · laudo de origem" : "")}
               onPress={() => setForm(switchEvidence(form, c))}
             />
           ))}
@@ -190,7 +186,7 @@ function Item({
               <Action
                 secondary
                 key={evidenceKey(e)}
-                label={"Retirar versão anterior: " + e.id}
+                label="Retirar versão anterior vinculada"
                 onPress={() => setForm(switchEvidence(form, e))}
               />
             ))}

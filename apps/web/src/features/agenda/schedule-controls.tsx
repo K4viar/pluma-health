@@ -1,5 +1,5 @@
 import type { Weekday } from "@pluma/contracts/clinical/schedule";
-import { formatDate } from "@pluma/shared/patient-display";
+import { formatCpf, formatDate } from "@pluma/shared/patient-display";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -59,18 +59,20 @@ export function DurationStepper({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="grid grid-cols-[auto_minmax(4rem,1fr)_auto] items-end gap-1.5">
-      <Button
-        type="button"
-        variant="secondary"
-        aria-label="Diminuir duração"
-        disabled={value <= 5}
-        onClick={() => onChange(Math.max(5, value - 5))}
-      >
-        −
-      </Button>
-      <Field label="Duração (min)">
+    <div className="grid gap-1">
+      <span className="text-xs font-medium text-clinical-text">Duração (min)</span>
+      <div className="grid grid-cols-[auto_minmax(4rem,1fr)_auto] items-center gap-1.5">
+        <Button
+          type="button"
+          variant="secondary"
+          aria-label="Diminuir duração"
+          disabled={value <= 5}
+          onClick={() => onChange(Math.max(5, value - 5))}
+        >
+          −
+        </Button>
         <Input
+          aria-label="Duração (min)"
           type="number"
           required
           min={5}
@@ -79,16 +81,16 @@ export function DurationStepper({
           value={value || ""}
           onChange={(event) => onChange(Number(event.target.value))}
         />
-      </Field>
-      <Button
-        type="button"
-        variant="secondary"
-        aria-label="Aumentar duração"
-        disabled={value >= 480}
-        onClick={() => onChange(Math.min(480, value + 5))}
-      >
-        +
-      </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          aria-label="Aumentar duração"
+          disabled={value >= 480}
+          onClick={() => onChange(Math.min(480, value + 5))}
+        >
+          +
+        </Button>
+      </div>
     </div>
   );
 }
@@ -164,7 +166,7 @@ export function PatientPicker({
               >
                 {patient.fullName}
                 <span className="block text-xs text-clinical-muted">
-                  {formatDate(patient.dateOfBirth)} · {patient.documentId}
+                  {formatDate(patient.dateOfBirth)} · {formatCpf(patient.documentId)}
                 </span>
               </button>
             </li>

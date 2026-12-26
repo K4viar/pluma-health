@@ -167,12 +167,13 @@ test("manual lab editor keeps detection limits and qualitative results out of th
   await labs.getByLabel("Tipo de valor", { exact: true }).selectOption("censored");
   await labs.getByLabel("Comparador").selectOption("≤");
   await labs.getByLabel("Valor", { exact: true }).fill("1,25");
-  await labs.getByLabel("Data da coleta", { exact: true }).fill("2025-03-01");
+  await labs.getByLabel("Data da coleta", { exact: true }).fill("01/03/2025");
   await labs.getByRole("button", { name: "Registrar resultado", exact: true }).click();
   const row = labs.getByRole("listitem").filter({ hasText: "INR" });
   await expect(row).toContainText("≤1,25");
   await expect(row).toContainText("01/03/2025");
-  await row.getByRole("button", { name: "Corrigir", exact: true }).click();
+  await row.getByRole("button", { name: "Ações do resultado de INR", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Corrigir resultado", exact: true }).click();
   await row.getByLabel("Tipo de valor").selectOption("qualitative");
   await row.getByLabel("Valor", { exact: true }).fill("Não detectado");
   await row.getByLabel("Motivo da correção").fill("Conferência sintética da classificação");

@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { googleCalendarConflictLabel } from "@pluma/client-runtime/google-calendar";
 import type { AppointmentConflictReview } from "@pluma/contracts/appointment";
 import { ActivityIcon, Button, Field, Input } from "../../components/ui/primitives";
 import { queryKeys } from "../../lib/api";
 import { checkScheduleConflicts, type ScheduleConflictInput } from "../../lib/api/schedule";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
+import { groupWarnings } from "./schedule-conflicts";
 
 export function useScheduleReview(input: ScheduleConflictInput, enabled: boolean) {
   const key = JSON.stringify(input);
@@ -77,13 +77,10 @@ export function ScheduleReviewField({ review }: { review: ReturnType<typeof useS
           <>
             <span className="font-semibold">Conflito de agenda</span>
             <span>
-              {warnings.map((warning) => (
-                <span
-                  className="block"
-                  key={warning.kind + (warning.conflictingId ?? warning.message)}
-                >
-                  {warning.kind === "google_calendar" ? googleCalendarConflictLabel + ": " : ""}
-                  {warning.message}
+              {groupWarnings(warnings).map(({ label, count }) => (
+                <span className="block" key={label}>
+                  {label}
+                  {count > 1 ? ` (${count} compromissos)` : ""}
                 </span>
               ))}
             </span>

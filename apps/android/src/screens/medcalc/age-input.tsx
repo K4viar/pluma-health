@@ -11,6 +11,7 @@ import {
   resolveBilirubinAge,
 } from "@pluma/medcalc-presentation/instruments/bilirubin-age";
 import { Action, Dialog, Field, Message } from "../../ui";
+import { DateField } from "../../date-field";
 import { Choices } from "../controls";
 import type { CalculatorEngine } from "./engine";
 
@@ -82,15 +83,15 @@ export function BilirubinAgeInput({ apply }: { apply: (value: string) => void })
             </>
           ) : (
             <>
-              <Field
+              <DateField
                 label="Nascimento · data e hora locais"
-                placeholder="AAAA-MM-DD HH:mm"
+                format="datetime-space"
                 value={birth}
                 onChangeText={setBirth}
               />
-              <Field
+              <DateField
                 label="Coleta · data e hora locais"
-                placeholder="AAAA-MM-DD HH:mm"
+                format="datetime-space"
                 value={collection}
                 onChangeText={setCollection}
               />
@@ -180,15 +181,9 @@ export function GrowthAgeInput({
       />
       {visible && (
         <Dialog title="Idade para a curva de crescimento" onClose={close}>
-          <Field
-            label="Data de nascimento"
-            placeholder="AAAA-MM-DD"
-            value={birthDate}
-            onChangeText={setBirthDate}
-          />
-          <Field
+          <DateField label="Data de nascimento" value={birthDate} onChangeText={setBirthDate} />
+          <DateField
             label="Data da avaliação"
-            placeholder="AAAA-MM-DD"
             value={referenceDate}
             onChangeText={setReferenceDate}
           />

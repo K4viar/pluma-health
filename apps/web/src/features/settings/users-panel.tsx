@@ -2,6 +2,7 @@ import { roleSchema, type Role } from "@pluma/contracts/permissions";
 import { formatSessionDevice } from "@pluma/shared/session-device";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
+import { useToast } from "@pluma/ui";
 import { useState } from "react";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import { Button, Field, Input, Panel } from "../../components/ui/primitives";
@@ -37,7 +38,8 @@ export function UsersPanel({ ownId }: { ownId: string | undefined }) {
 }
 
 function UserManagement({ ownId }: { ownId: string }) {
-  const [notice, setNotice] = useState("");
+  const { toast } = useToast();
+  const setNotice = (title: string) => toast({ title, tone: "success" });
   const { confirm, dialog } = useConfirmDialog();
   const client = useQueryClient();
   const users = useQuery({ queryKey: queryKeys.users, queryFn: listUsers });
@@ -146,7 +148,7 @@ function UserManagement({ ownId }: { ownId: string }) {
         <Field label="CRM / UF (opcional)">
           <Input
             maxLength={120}
-            placeholder="CRM/SP 123456"
+            placeholder="Ex.: CRM/SP 000000"
             value={crm}
             onChange={(event) => setCrm(event.target.value)}
           />
@@ -154,7 +156,7 @@ function UserManagement({ ownId }: { ownId: string }) {
         <Field label="Especialidade (opcional)">
           <Input
             maxLength={120}
-            placeholder="Clínica Médica"
+            placeholder="Ex.: Cardiologia"
             value={specialty}
             onChange={(event) => setSpecialty(event.target.value)}
           />
@@ -214,9 +216,6 @@ function UserManagement({ ownId }: { ownId: string }) {
           </Button>
         </div>
       </form>
-      {notice ? (
-        <output className="block mt-3 text-sm text-clinical-primary">{notice}</output>
-      ) : null}
       <ErrorNotice
         error={create.error}
         message="Não foi possível criar o usuário. Confira os dados e tente novamente."

@@ -107,6 +107,21 @@ export function toastLifetimeMs(
 }
 
 /**
+ * A plain confirmation toast ("Receita emitida.") must not sit over the next
+ * action: once the clinician interacts with the page again it has been seen
+ * and can go. Toasts carrying an action (Desfazer), warnings/errors and
+ * persistent notices stay until dismissed or their lifetime ends.
+ */
+export function toastDismissesOnInteraction(input: {
+  tone?: string | undefined;
+  hasAction: boolean;
+  persistent?: boolean | undefined;
+}): boolean {
+  if (input.hasAction || input.persistent) return false;
+  return input.tone === undefined || input.tone === "neutral" || input.tone === "success";
+}
+
+/**
  * Optimistic UI (#23): apply locally at once, persist in the background, and
  * on failure roll the visual state back and surface the error. Never use for
  * irreversible or clinically significant actions (signing, issuing) — those

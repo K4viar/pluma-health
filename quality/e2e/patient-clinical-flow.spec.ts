@@ -46,9 +46,9 @@ test("clinician completes one linked encounter from note through clinical docume
   await expect(page.getByText("Alergias: Dipirona")).toBeVisible();
 
   await openMainNavigation(page, "Painel");
-  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  await page.getByRole("button", { name: "Buscar Ctrl+K", exact: true }).click();
   const paletteSearch = page.getByRole("combobox", {
-    name: "Buscar páginas, pacientes e ações",
+    name: "Buscar páginas, pacientes, calculadoras e ações",
   });
   await paletteSearch.fill("123.456.789-09");
   await expect(page.getByRole("option", { name: /Paciente Atendimento E2E/u })).toBeVisible();
@@ -57,7 +57,7 @@ test("clinician completes one linked encounter from note through clinical docume
   await page.getByLabel("Paciente cadastrado").fill("Paciente Atendimento");
   await page
     .getByRole("button", { name: /Paciente Atendimento E2E/u })
-    .filter({ hasText: "12345678909" })
+    .filter({ hasText: "123.456.789-09" })
     .click();
   await page.getByLabel("Motivo", { exact: true }).fill("Dor e febre");
   await page.getByRole("button", { name: "Agendar", exact: true }).click();
@@ -357,7 +357,7 @@ test("clinician completes one linked encounter from note through clinical docume
     tools.getByText("Sinais vitais salvos no prontuário.", { exact: true }),
   ).toBeVisible();
   const linkedRecords = page.getByLabel("Registros vinculados");
-  await expect(linkedRecords).toContainText("1 sinais");
+  await expect(linkedRecords).toContainText("1 sinal vital");
 
   await selectConduct("Receitas");
   await expect(page.getByText("Atenção: alergia estruturada")).toBeVisible();
@@ -395,7 +395,7 @@ test("clinician completes one linked encounter from note through clinical docume
     .getByLabel("Motivo da decisão clínica")
     .fill("Uso registrado apenas para validar o fluxo de segurança E2E.");
   await prescriptionReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
-  await expect(linkedRecords).toContainText("1 receitas");
+  await expect(linkedRecords).toContainText("1 receita");
 
   await selectConduct("Exames");
   await page.getByRole("button", { name: "Revisar solicitação" }).press("Enter");
@@ -405,7 +405,7 @@ test("clinician completes one linked encounter from note through clinical docume
   ).toBeVisible();
   await captureUx("exam-review");
   await examReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
-  await expect(linkedRecords).toContainText("1 exames");
+  await expect(linkedRecords).toContainText("1 exame");
 
   await selectConduct("Atestados");
   await page.getByRole("button", { name: "Revisar atestado" }).press("Enter");
@@ -415,7 +415,7 @@ test("clinician completes one linked encounter from note through clinical docume
   ).toBeVisible();
   await captureUx("certificate-review");
   await certificateReview.getByRole("button", { name: "Confirmar emissão" }).press("Enter");
-  await expect(linkedRecords).toContainText("1 atestados");
+  await expect(linkedRecords).toContainText("1 atestado");
   await page.setViewportSize({ width: 390, height: 844 });
   const documentTabs = page.getByRole("tablist", { name: "Documentos do atendimento" });
   expect(await documentTabs.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
@@ -477,10 +477,7 @@ test("clinician completes one linked encounter from note through clinical docume
   await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   await page.getByRole("link", { name: "Ver receitas", exact: true }).click();
   const prescriptionPrintPromise = page.context().waitForEvent("page");
-  await page
-    .getByRole("link", { name: "Abrir documento e opções de entrega", exact: true })
-    .first()
-    .click();
+  await page.getByRole("link", { name: "Abrir documento", exact: true }).first().click();
   const prescriptionPrint = await prescriptionPrintPromise;
   await expect(
     prescriptionPrint.getByRole("heading", { name: "Registro clínico — não dispensável" }),
@@ -557,7 +554,9 @@ test("switching cached charts discards the old form and retrying Omni records on
   await page.getByText("Editar segurança", { exact: true }).click();
   await page.getByLabel("Nome", { exact: true }).fill("Alergia exclusiva do primeiro paciente");
   await page.getByRole("button", { name: "Buscar", exact: true }).press("Enter");
-  const search = page.getByRole("combobox", { name: "Buscar páginas, pacientes e ações" });
+  const search = page.getByRole("combobox", {
+    name: "Buscar páginas, pacientes, calculadoras e ações",
+  });
   await search.fill(second);
   await expect(page.getByRole("option", { name: second })).toBeVisible();
   await search.press("Enter");
@@ -694,7 +693,7 @@ test("manual follow-up: Web keeps three distinct lines through review, rejects t
     .getByLabel("Motivo da decisão clínica")
     .fill("Itens fictícios conferidos no cenário sintético");
   await dialog.getByRole("button", { name: "Confirmar emissão" }).click();
-  await expect(page.getByLabel("Registros vinculados")).toContainText("1 receitas");
+  await expect(page.getByLabel("Registros vinculados")).toContainText("1 receita");
   expect(await list()).toEqual([
     expect.objectContaining({
       patientId,

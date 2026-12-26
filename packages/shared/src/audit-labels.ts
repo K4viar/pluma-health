@@ -209,8 +209,33 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "GoogleCalendarBindingDeleted.v1": "Vínculo do Google Agenda removido",
   "RecordAccessed.v1": "Registro consultado",
   "RecordChanged.v1": "Registro alterado",
+  "ExamOrderItemStarted.v1": "Acompanhamento de exame iniciado",
+  "ExamOrderItemUpdated.v1": "Acompanhamento de exame atualizado",
+  "AssistantThreadTurnAppended.v1": "Mensagem adicionada à conversa do assistente",
+  "VaultUnlocked.v2": "Cofre desbloqueado",
+  "Restored.v1": "Registro restaurado da lixeira",
+  "Trashed.v1": "Registro enviado para a lixeira",
+  "StreamResolved.v1": "Conflito de sincronização resolvido",
+  "UnknownEvent.v1": "Evento desconhecido",
+  "UnsupportedFact.v1": "Registro não suportado nesta versão",
 };
 
+/**
+ * Human-readable pt-BR label for an audit event type. Known types use the
+ * curated map above; unknown types (e.g. from a newer vault version) fall
+ * back to spaced words without the version suffix, never the raw internal
+ * name like `ExamOrderItemStarted.v1`.
+ */
 export function auditTypeLabel(value: string): string {
-  return auditTypeLabels[value] ?? value;
+  const known = auditTypeLabels[value];
+  if (known) return known;
+  const words = value
+    .replace(/\.v\d+$/u, "")
+    .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")
+    .replace(/[._-]+/gu, " ")
+    .trim()
+    .toLocaleLowerCase("pt-BR");
+  if (!words) return "Evento registrado";
+  return words.charAt(0).toLocaleUpperCase("pt-BR") + words.slice(1);
 }

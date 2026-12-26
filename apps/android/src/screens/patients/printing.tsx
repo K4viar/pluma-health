@@ -60,7 +60,7 @@ export function PrintScreen(props: ScreenProps & { kind: Kind; id: string }) {
   if (epoch === null || !roleHasPermission(user.role, "records:read"))
     return (
       <Screen title={titles[kind]} icon="printer">
-        <Action label="Voltar" onPress={back} />
+        <Action variant="secondary" label="Voltar" onPress={back} />
         <Message error>Acesso indisponível.</Message>
       </Screen>
     );
@@ -221,7 +221,10 @@ function FormalPrintScreen({
                 profissional identificado.
               </Message>
               <Action
-                label="Imprimir cópia em papel (sem validade digital)"
+                label={
+                  print.isPending ? "Imprimindo…" : "Imprimir cópia em papel (sem validade digital)"
+                }
+                loading={print.isPending}
                 disabled={print.isPending}
                 onPress={() =>
                   showAlert(
@@ -337,6 +340,7 @@ function ArchivedOriginal({
                 ? "Salvar PDF histórico"
                 : "Salvar PDF assinado para compartilhar"
         }
+        loading={save.isPending}
         disabled={save.isPending}
         onPress={() =>
           showAlert("Salvar arquivo original?", "Confira o destino. O arquivo sairá do cofre.", [
@@ -396,14 +400,15 @@ function ChartSummaryScreen({ hub, id, back }: ScreenProps & { id: string }) {
   });
   return (
     <Screen title={titles.chartSummary} icon="printer">
-      <Action label="Voltar" icon="arrow-left" onPress={back} />
+      <Action variant="secondary" label="Voltar" icon="arrow-left" onPress={back} />
       {query.isPending && <Message activity="load">Preparando resumo…</Message>}
       {query.error && <Message error>{formatUserError(query.error)}</Message>}
       {query.data && (
         <Section title="Cópia interna do prontuário">
           <TextPreview text={query.data} />
           <Action
-            label="Imprimir cópia interna do prontuário"
+            label={print.isPending ? "Imprimindo…" : "Imprimir cópia interna do prontuário"}
+            loading={print.isPending}
             disabled={print.isPending}
             onPress={() => print.mutate(query.data)}
           />

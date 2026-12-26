@@ -20,7 +20,7 @@ import {
   setupFirstAdmin,
   signIn,
   signInAsAdmin,
-  vaultRecoveryPassphrase,
+  vaultMasterPassphrase,
 } from "./helpers";
 import { expect, test } from "./native-fixture";
 import { manualReason, startClinicalAiFixture, transcript } from "./clinical-ai-fixture";
@@ -49,9 +49,7 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await openMainNavigation(desktop, "Configurações");
     await desktop.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
     await desktop.getByRole("button", { name: "Trancar cofre", exact: true }).click();
-    await desktop
-      .getByLabel("Senha mestra do cofre", { exact: true })
-      .fill(vaultRecoveryPassphrase);
+    await desktop.getByLabel("Senha mestra do cofre", { exact: true }).fill(vaultMasterPassphrase);
     await desktop.getByRole("button", { name: "Destrancar cofre", exact: true }).click();
     await expect(desktop.getByRole("heading", { name: "Configurações" })).toBeVisible();
 

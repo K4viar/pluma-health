@@ -50,12 +50,14 @@ export function CalendarPanel({ canBind }: { canBind: boolean }) {
       {data && (
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-            {data.status === "connected" ? (
+            {data.status === "connected" || data.status === "disconnected" ? (
               <span className="text-sm text-clinical-muted">
-                {googleCalendarStatusLabels[data.status]}
+                {data.status === "disconnected"
+                  ? "Não conectado"
+                  : googleCalendarStatusLabels[data.status]}
               </span>
             ) : (
-              <Badge tone="slate">{googleCalendarStatusLabels[data.status]}</Badge>
+              <Badge tone="amber">{googleCalendarStatusLabels[data.status]}</Badge>
             )}
             {data.syncing && (
               <span className="inline-flex items-center gap-1.5 text-sm text-clinical-text">
@@ -75,11 +77,16 @@ export function CalendarPanel({ canBind }: { canBind: boolean }) {
               Última sincronização em {new Date(data.binding.lastSyncedAt).toLocaleString("pt-BR")}
             </p>
           )}
-          {data.lastError && (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              Última sincronização falhou: {data.lastError}
-            </p>
-          )}
+          {data.lastError &&
+            (data.configured && linked ? (
+              <p role="alert" className="text-sm text-clinical-danger-ink">
+                Última sincronização falhou: {data.lastError}
+              </p>
+            ) : !data.configured ? (
+              <p className="text-sm text-clinical-muted">
+                O Google Agenda ainda não foi configurado neste servidor.
+              </p>
+            ) : null)}
           {data.configured && canBind && linked && (
             <CalendarSettings
               key={data.binding?.calendarId + "/" + data.binding?.direction}

@@ -201,49 +201,53 @@ export function VaultSecurityPanel() {
               : (unlockedStatus?.methods.osKeyringUnavailableReason ??
                 "Indisponível neste sistema operacional.")}
           </p>
-          <Field label="Senha mestra atual do cofre (mínimo 12 caracteres)">
-            <Input
-              type="password"
-              autoComplete="off"
-              minLength={12}
-              value={osPassword}
-              onChange={(event) => setOsPassword(event.target.value)}
-            />
-          </Field>
-          <div className="flex flex-wrap gap-2">
-            {unlockedStatus?.methods.osKeyring ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={osUnlockMutation.isPending || osPassword.length < 12}
-                onClick={() => osUnlockMutation.mutate(false)}
-              >
-                {osUnlockMutation.isPending ? (
-                  <ActivityIcon kind="vault" size={16} className="text-current" />
-                ) : null}
-                {osUnlockMutation.isPending
-                  ? "Desativando auto-desbloqueio..."
-                  : "Desativar auto-desbloqueio"}
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                disabled={
-                  osUnlockMutation.isPending ||
-                  !unlockedStatus?.methods.osKeyringAvailable ||
-                  osPassword.length < 12
-                }
-                onClick={() => osUnlockMutation.mutate(true)}
-              >
-                {osUnlockMutation.isPending ? (
-                  <ActivityIcon kind="vault" size={16} className="text-current" />
-                ) : null}
-                {osUnlockMutation.isPending
-                  ? "Ativando auto-desbloqueio..."
-                  : "Ativar auto-desbloqueio"}
-              </Button>
-            )}
-          </div>
+          {unlockedStatus?.methods.osKeyringAvailable || unlockedStatus?.methods.osKeyring ? (
+            <>
+              <Field label="Senha mestra atual do cofre (mínimo 12 caracteres)">
+                <Input
+                  type="password"
+                  autoComplete="off"
+                  minLength={12}
+                  value={osPassword}
+                  onChange={(event) => setOsPassword(event.target.value)}
+                />
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                {unlockedStatus?.methods.osKeyring ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={osUnlockMutation.isPending || osPassword.length < 12}
+                    onClick={() => osUnlockMutation.mutate(false)}
+                  >
+                    {osUnlockMutation.isPending ? (
+                      <ActivityIcon kind="vault" size={16} className="text-current" />
+                    ) : null}
+                    {osUnlockMutation.isPending
+                      ? "Desativando auto-desbloqueio..."
+                      : "Desativar auto-desbloqueio"}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    disabled={
+                      osUnlockMutation.isPending ||
+                      !unlockedStatus?.methods.osKeyringAvailable ||
+                      osPassword.length < 12
+                    }
+                    onClick={() => osUnlockMutation.mutate(true)}
+                  >
+                    {osUnlockMutation.isPending ? (
+                      <ActivityIcon kind="vault" size={16} className="text-current" />
+                    ) : null}
+                    {osUnlockMutation.isPending
+                      ? "Ativando auto-desbloqueio..."
+                      : "Ativar auto-desbloqueio"}
+                  </Button>
+                )}
+              </div>
+            </>
+          ) : null}
           <ErrorNotice
             error={osUnlockMutation.error}
             message="Não foi possível concluir a operação no cofre. A configuração anterior continua válida."

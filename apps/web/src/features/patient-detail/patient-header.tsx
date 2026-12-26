@@ -161,7 +161,7 @@ export function PatientHeader({
   );
   return (
     <>
-      <div className="-mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4 lg:sticky lg:top-11 lg:z-10 lg:border-b lg:border-clinical-border/60">
+      <div className="-mx-3 -mb-2 flex min-w-0 flex-wrap items-center gap-2 bg-clinical-surface px-3 py-2 md:-mx-4 md:px-4 lg:sticky lg:top-11 lg:z-10 lg:border-b lg:border-clinical-border lg:shadow-[0_6px_12px_-8px_rgb(0_0_0/0.25)]">
         <Link
           to="/"
           title="Voltar ao painel e agenda"
@@ -186,9 +186,14 @@ export function PatientHeader({
               </span>
             ) : null}
           </div>
-          <p className="mt-0.5 truncate font-mono text-[11.5px] tabular-nums text-clinical-muted">
-            {formatAge(patient.dateOfBirth)} anos · {formatDate(patient.dateOfBirth)} ·{" "}
-            {formatCpf(patient.documentId)} · {patient.phone || "sem telefone"}
+          <p className="mt-0.5 flex flex-wrap gap-x-1.5 font-mono text-[11.5px] tabular-nums text-clinical-muted">
+            <span className="whitespace-nowrap">{formatAge(patient.dateOfBirth)} anos</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">{formatDate(patient.dateOfBirth)}</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">{formatCpf(patient.documentId)}</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">{patient.phone || "sem telefone"}</span>
           </p>
         </div>
         <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
@@ -241,8 +246,7 @@ export function PatientHeader({
                   onClick={() => setSafetyAddOpen(true)}
                 >
                   <AlertTriangle size={14} />
-                  <span className="hidden sm:inline">Adicionar alergia/alerta</span>
-                  <span className="sm:hidden">Alergia/alerta</span>
+                  Adicionar alergia/alerta
                 </Button>
               )}
             </>

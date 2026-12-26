@@ -170,7 +170,7 @@ export function examTrackingPending(ctx: ClinicalContext, patientId?: string): P
       description: [
         examOrderStatusLabels[item.trackingStatus],
         item.priorIssue ? "Revisão anterior do pedido" : null,
-        "Item " + (item.occurrence + 1) + " do pedido " + item.orderId,
+        "Item " + (item.occurrence + 1) + " do pedido",
       ]
         .filter(Boolean)
         .join(" · "),

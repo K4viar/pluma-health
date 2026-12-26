@@ -16,6 +16,7 @@ import { useClinicalAlert } from "../../clinical-alert";
 import { keyedContent } from "../../list-content";
 import { calculatorRegistry } from "@pluma/medcalc-core";
 import { Action, Message, Section, SelectField } from "../../ui";
+import { humanizeValue } from "../../humanize-value";
 import { useCalculatorDiscovery } from "../settings/calculator-discovery";
 import { AudioReviewDialog, reviewTargetLabel } from "./audio-review";
 import { appendSharedNote } from "./capture";
@@ -265,8 +266,7 @@ export function EncounterProposals({
       {generating && !cancelled && (
         <>
           <Message activity="analyze">
-            Gerando proposta… A nuvem sem retenção (ZDR) segue a política de proteção configurada e
-            autorizada.
+            Gerando proposta… O provedor configurado não retém os dados enviados.
           </Message>
           <Action
             secondary
@@ -471,7 +471,7 @@ export function EncounterProposals({
                     <>
                       {Object.entries(score.fields).map(([name, value]) => (
                         <Fragment key={name}>
-                          <Message>{`${reviewTargetLabel("fields." + name)}: ${value.state === "Confirmed" ? (typeof value.value === "object" ? JSON.stringify(value.value) : String(value.value)) : value.state === "ExplicitlyDenied" ? "Negado explicitamente" : "Ausente"}`}</Message>
+                          <Message>{`${reviewTargetLabel("fields." + name)}: ${value.state === "Confirmed" ? humanizeValue(value.value) : value.state === "ExplicitlyDenied" ? "Negado explicitamente" : "Ausente"}`}</Message>
                           {mark(score.pendingReview, "fields." + name)}
                         </Fragment>
                       ))}

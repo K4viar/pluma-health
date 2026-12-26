@@ -109,7 +109,9 @@ export function RxProtocolsSection() {
             >
               {id === "favorites" ? (
                 <>
-                  Favoritos (<PulseOnChange value={favoritesCount}>{favoritesCount}</PulseOnChange>)
+                  {"Favoritos ("}
+                  <PulseOnChange value={favoritesCount}>{favoritesCount}</PulseOnChange>
+                  {")"}
                 </>
               ) : (
                 label
@@ -206,8 +208,11 @@ export function RxProtocolsSection() {
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(280px,0.88fr)_1.4fr]">
           <Panel className="grid gap-2">
             <div className="flex items-center justify-between gap-2 text-xs text-clinical-muted">
+              {/* Unfiltered, the total already sits in "Todos (N)" above. */}
               <span>
-                {matches.length} {matches.length === 1 ? "protocolo" : "protocolos"}
+                {query || drug || setting || specialty || mode
+                  ? `${matches.length} ${matches.length === 1 ? "protocolo" : "protocolos"}`
+                  : ""}
               </span>
               {query || drug || setting || specialty || mode ? (
                 <button
@@ -272,7 +277,7 @@ export function RxProtocolsSection() {
                       onClick={() => toggleFavorite(protocol.protocolId)}
                     >
                       <Star
-                        size={15}
+                        size={18}
                         className={favorite ? "fill-current text-clinical-warning" : ""}
                       />
                     </Button>

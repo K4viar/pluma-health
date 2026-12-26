@@ -33,7 +33,8 @@ test("handover distinguishes partial, failed, loading and actually confirmed res
     pending: ["exames"],
     failed: ["atestados"],
   });
-  expect(handoverStatusMessage(partial)).toContain("Falha: atestados");
+  expect(handoverStatusMessage(partial)).toContain("Não carregou: atestados");
+  expect(handoverStatusMessage(partial)).toContain("Falta conferir: exames");
   expect(resolveDocumentHandover([rx])).toEqual({ kind: "ready", confirmed: ["receitas"] });
   expect(
     extendDocumentHandover(

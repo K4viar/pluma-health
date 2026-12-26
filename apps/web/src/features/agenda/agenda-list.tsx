@@ -16,7 +16,12 @@ import { Button, EmptyState, Panel, SectionHeader } from "../../components/ui/pr
 import { ClickableItem } from "../../components/ui/clickable-item";
 import type { listAppointments } from "../../lib/api";
 import { AppointmentActions, type useAppointmentActions } from "./appointment-actions";
-import { formatAppointmentDate, formatAppointmentTime } from "./appointment-editor";
+import {
+  formatAppointmentDate,
+  formatAppointmentTime,
+  localDateTimeInput,
+  todayLocalDate,
+} from "./appointment-editor";
 import { dateHeader } from "./calendar-dates";
 import { agendaPageSize as pageSize } from "./schedule-queries";
 
@@ -46,6 +51,12 @@ export function AgendaList({
   setOffset: (offset: number) => void;
 }) {
   const navigate = useNavigate();
+  const primaryStartId = appointments.find(
+    (appointment) =>
+      appointment.status === "in_progress" ||
+      (appointment.status === "scheduled" &&
+        localDateOf(appointment.startsAt) === todayLocalDate()),
+  )?.id;
   const googleBlocks = blocks.filter(
     (block) =>
       block.external &&
@@ -155,6 +166,7 @@ export function AgendaList({
                   appointment={appointment}
                   canWrite={canWrite}
                   actions={actions}
+                  primaryStart={appointment.id === primaryStartId}
                 />
               </ClickableItem>
             );
@@ -210,4 +222,8 @@ export function AgendaList({
       ) : null}
     </Panel>
   );
+}
+
+function localDateOf(startsAt: string): string {
+  return localDateTimeInput(new Date(startsAt)).slice(0, 10);
 }

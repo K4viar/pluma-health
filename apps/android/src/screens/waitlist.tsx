@@ -53,7 +53,7 @@ export function WaitingList({
         canWrite ? (
           <Action
             size="sm"
-            variant={creating ? "secondary" : "primary"}
+            variant="secondary"
             icon={creating ? "x" : "plus"}
             label={creating ? "Fechar" : "Adicionar"}
             onPress={() => setCreating(!creating)}
@@ -121,8 +121,16 @@ export function WaitingList({
                     <Row
                       avatar={entry.patientName}
                       title={entry.patientName}
-                      detail={entry.preferredPeriod}
-                      badge={<Badge tone={badge.tone}>{badge.label}</Badge>}
+                      detail={
+                        entry.status === "waiting"
+                          ? `${entry.preferredPeriod} · Aguardando`
+                          : entry.preferredPeriod
+                      }
+                      badge={
+                        entry.status !== "waiting" ? (
+                          <Badge tone={badge.tone}>{badge.label}</Badge>
+                        ) : undefined
+                      }
                       last
                       onPress={() => open({ name: "chart", patientId: entry.patientId })}
                     />
@@ -145,6 +153,7 @@ export function WaitingList({
                         {entry.status === "waiting" || entry.status === "offered" ? (
                           <Action
                             size="sm"
+                            variant="secondary"
                             icon="calendar-plus"
                             label="Agendar"
                             onPress={() => book(entry)}

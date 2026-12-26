@@ -8,6 +8,7 @@ import { useState } from "react";
 import { getSession, listAuditEvents, queryKeys } from "../lib/api";
 import { ListSkeleton } from "../components/page-skeleton";
 import {
+  Badge,
   Button,
   EmptyState,
   Field,
@@ -16,6 +17,14 @@ import {
   SectionHeader,
   Select,
 } from "../components/ui/primitives";
+
+function isFailureEvent(event: AuditEvent): boolean {
+  return (
+    event.type === "JobFailed.v1" ||
+    event.type === "AuthenticationFailed.v1" ||
+    event.type === "restore.failed"
+  );
+}
 
 function isReadEvent(event: AuditEvent): boolean {
   return (
@@ -98,7 +107,7 @@ export function AuditPage() {
       (!searchTerm || matchesSearch(event, searchTerm)),
   );
   const visibleEvents = hideReads
-    ? matchingEvents.filter((event) => !isReadEvent(event))
+    ? matchingEvents.filter((event) => !isReadEvent(event) && event.type !== "JobProgressed.v1")
     : matchingEvents;
   const hiddenReads = matchingEvents.length - visibleEvents.length;
 
@@ -197,7 +206,7 @@ export function AuditPage() {
                   onChange={(event) => setHideReads(event.target.checked)}
                   className="size-4 accent-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary"
                 />
-                Apenas alterações (ocultar leituras)
+                Apenas alterações (ocultar leituras e progresso de tarefas)
                 {hiddenReads > 0 ? (
                   <span className="text-xs text-clinical-muted">
                     · {hiddenReads} {hiddenReads === 1 ? "oculta" : "ocultas"}
@@ -223,12 +232,13 @@ export function AuditPage() {
         ) : visibleEvents.length > 0 ? (
           <div className="divide-y divide-clinical-border">
             {visibleEvents.map((event) => (
-              <article key={event.id} className="py-3">
+              <article key={event.id} className="group py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium text-clinical-text">
                       {auditTypeLabel(event.type)}
                     </span>
+                    {isFailureEvent(event) ? <Badge tone="red">Falha</Badge> : null}
                     {isReadEvent(event) ? (
                       <span className="text-xs text-clinical-muted">Leitura</span>
                     ) : null}
@@ -251,17 +261,23 @@ export function AuditPage() {
                     type="button"
                     variant="ghost"
                     size="sm"
+                    className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                     onClick={() => void copyId(event.entityId)}
                   >
                     Copiar ID
                   </Button>
                   {event.actorUserId ? (
-                    <span>
-                      Usuário{" "}
-                      <span title={event.actorUserId} className="font-mono text-xs">
-                        {shortId(event.actorUserId)}
+                    sessionQuery.data?.user?.id === event.actorUserId &&
+                    sessionQuery.data.user.name ? (
+                      <span>{sessionQuery.data.user.name}</span>
+                    ) : (
+                      <span>
+                        Usuário{" "}
+                        <span title={event.actorUserId} className="font-mono text-xs">
+                          {shortId(event.actorUserId)}
+                        </span>
                       </span>
-                    </span>
+                    )
                   ) : null}
                 </div>
               </article>
@@ -269,14 +285,14 @@ export function AuditPage() {
           </div>
         ) : hiddenReads > 0 ? (
           <EmptyState>
-            <p>Os eventos encontrados são consultas de leitura.</p>
+            <p>Os eventos encontrados são consultas de leitura ou progresso de tarefas.</p>
             <Button
               type="button"
               variant="secondary"
               className="mt-3"
               onClick={() => setHideReads(false)}
             >
-              Mostrar leituras ({hiddenReads})
+              Mostrar ocultos ({hiddenReads})
             </Button>
           </EmptyState>
         ) : events.length ? (

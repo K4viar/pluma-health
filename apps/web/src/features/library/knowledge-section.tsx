@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ocrReportText } from "@pluma/client-runtime/lab-review";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
+import { Ellipsis } from "lucide-react";
 import { clinicalApi } from "../../lib/api/client";
 import { readKnowledgeFile, ScannedKnowledgePdf } from "../../lib/knowledge-import";
 import { readNativeOcr, useNativeExecution } from "../../lib/native-execution";
@@ -62,70 +64,73 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
           ) : undefined
         }
       />
-      <LibraryCard>
-        <h3 className="font-semibold">Testar busca local</h3>
-        <form
-          className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const term = query.trim();
-            if (term === submitted) void results.refetch();
-            else setSubmitted(term);
-          }}
-        >
-          <Field label="Termo de busca">
-            <Input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              required
-              maxLength={1000}
-            />
-          </Field>
-          <Button disabled={!query.trim() || results.isFetching}>Buscar na base</Button>
-        </form>
-        <LibraryError
-          error={results.error}
-          message="Não foi possível buscar na base de conhecimento."
-          onRetry={() => void results.refetch()}
-        />
-        {results.isFetching && !results.data ? (
-          <RowsSkeleton label="Buscando na base" rows={2} />
-        ) : null}
-        {results.isFetching && results.data ? (
-          <output className="text-xs text-clinical-muted">Atualizando resultados…</output>
-        ) : null}
-        {!results.isFetching && results.data?.length === 0 ? (
-          <EmptyState>
-            <p>Nenhum trecho encontrado para “{submitted}”.</p>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setQuery("");
-                setSubmitted("");
-              }}
-            >
-              Limpar busca
-            </Button>
-          </EmptyState>
-        ) : null}
-        {results.data?.length ? (
-          <ol className="grid gap-3">
-            {results.data.map((hit) => (
-              <li
-                key={hit.documentId}
-                className="grid gap-1 rounded-lg bg-clinical-surface-subtle p-3"
+      {/* No bases yet: the empty state below is the only call to action. */}
+      {rows.data?.length === 0 ? null : (
+        <LibraryCard>
+          <h3 className="font-semibold">Testar busca local</h3>
+          <form
+            className="grid items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const term = query.trim();
+              if (term === submitted) void results.refetch();
+              else setSubmitted(term);
+            }}
+          >
+            <Field label="Termo de busca">
+              <Input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                required
+                maxLength={1000}
+              />
+            </Field>
+            <Button disabled={!query.trim() || results.isFetching}>Buscar na base</Button>
+          </form>
+          <LibraryError
+            error={results.error}
+            message="Não foi possível buscar na base de conhecimento."
+            onRetry={() => void results.refetch()}
+          />
+          {results.isFetching && !results.data ? (
+            <RowsSkeleton label="Buscando na base" rows={2} />
+          ) : null}
+          {results.isFetching && results.data ? (
+            <output className="text-xs text-clinical-muted">Atualizando resultados…</output>
+          ) : null}
+          {!results.isFetching && results.data?.length === 0 ? (
+            <EmptyState>
+              <p>Nenhum trecho encontrado para “{submitted}”.</p>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setQuery("");
+                  setSubmitted("");
+                }}
               >
-                <p className="font-medium">{hit.title}</p>
-                <p className="text-xs text-clinical-muted">{hit.sourceReference}</p>
-                <blockquote className="whitespace-pre-wrap break-words text-sm">
-                  {hit.excerpt}
-                </blockquote>
-              </li>
-            ))}
-          </ol>
-        ) : null}
-      </LibraryCard>
+                Limpar busca
+              </Button>
+            </EmptyState>
+          ) : null}
+          {results.data?.length ? (
+            <ol className="grid gap-3">
+              {results.data.map((hit) => (
+                <li
+                  key={hit.documentId}
+                  className="grid gap-1 rounded-lg bg-clinical-surface-subtle p-3"
+                >
+                  <p className="font-medium">{hit.title}</p>
+                  <p className="text-xs text-clinical-muted">{hit.sourceReference}</p>
+                  <blockquote className="whitespace-pre-wrap break-words text-sm">
+                    {hit.excerpt}
+                  </blockquote>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </LibraryCard>
+      )}
       <LibraryError
         error={rows.error}
         message="Não foi possível carregar as fontes de conhecimento."
@@ -155,13 +160,20 @@ export function KnowledgeSection({ createOpen, closeCreate }: LibrarySectionProp
               {item.sourceReference || item.fileName}
             </p>
             {canManage(item) ? (
-              <Button
-                className="justify-self-start"
-                variant="ghost"
-                onClick={() => setRemove(item)}
-              >
-                Remover fonte
-              </Button>
+              <div className="flex">
+                {/* No viewer destination exists for a knowledge source
+                    (the list payload omits content), so the card is not
+                    clickable; the one destructive action lives in the
+                    overflow menu like every other library card (D-13). */}
+                <DropdownMenu
+                  label={`Mais ações da fonte ${item.title}`}
+                  align="start"
+                  trigger={<Ellipsis size={19} aria-hidden="true" />}
+                  triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                >
+                  <DropdownMenuItem onClick={() => setRemove(item)}>Remover fonte</DropdownMenuItem>
+                </DropdownMenu>
+              </div>
             ) : null}
           </LibraryCard>
         ))}

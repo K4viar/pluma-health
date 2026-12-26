@@ -522,7 +522,10 @@ export function buildInput(root: FieldNode, draft: Draft) {
       return Array.from({ length: count }, (_, index) => encode(node.item, path + "/" + index));
     }
     if (raw === undefined || raw.trim() === "") {
-      if (node.required) errors[path] = `Informe ${node.label.toLocaleLowerCase("pt-BR")}.`;
+      if (node.required)
+        errors[path] = node.label.trim().endsWith("?")
+          ? "Selecione uma opção."
+          : `Informe ${node.label.toLocaleLowerCase("pt-BR")}.`;
       return undefined;
     }
     if (node.kind === "variant") {

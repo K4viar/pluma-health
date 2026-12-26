@@ -108,7 +108,8 @@ export function ScopedCapture({
                 )}
                 {audio.phase === "recording" && (
                   <Message>
-                    {audio.elapsed} segundos · {audio.queued} quadros aguardando envio
+                    {`Gravando há ${String(Math.floor(audio.elapsed / 60)).padStart(2, "0")}:${String(audio.elapsed % 60).padStart(2, "0")}`}
+                    {audio.queued > 0 ? " · enviando áudio…" : ""}
                   </Message>
                 )}
               </>

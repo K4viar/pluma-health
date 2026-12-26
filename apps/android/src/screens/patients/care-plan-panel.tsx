@@ -15,15 +15,34 @@ import {
   type CareDraft,
   type CareKind,
 } from "@pluma/client-runtime/care-plan";
-import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { Action, ActionRow, Field, Message, Section, SelectField } from "../../ui";
+import { useClinicalAlert } from "../../clinical-alert";
+import { FeedbackSlot, useSuccessNotice } from "../../feedback";
+import { Row } from "../controls";
+import { DateField } from "../../date-field";
 import { Skeleton } from "../../skeleton";
 import { View } from "react-native";
 import type { PatientPanelProps } from "./types";
 
+function rowDetail(row: {
+  status: Parameters<typeof careStatusLabel>[0];
+  course?: { purpose?: string | null; plan?: string | null } | null;
+}): string | undefined {
+  const course = row.course ? row.course : null;
+  const parts = [
+    careStatusLabel(row.status),
+    course ? course.purpose : null,
+    course ? course.plan : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return parts ? parts : undefined;
+}
+
 export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
-  const { hub, patient, canWrite } = props,
-    queries = useQueryClient(),
-    epoch = hub.http.accessEpoch();
+  const { hub, patient, canWrite } = props;
+  const queries = useQueryClient();
+  const epoch = hub.http.accessEpoch();
   const key = ["chart", patient.id, "extended", "care-plan", epoch];
   const path = "/api/patients/" + encodeURIComponent(patient.id) + "/care-plan";
   const { data, error } = useQuery({
@@ -31,6 +50,8 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
     queryFn: () => hub.request(path, carePlanViewSchema),
   });
   const [draft, setDraft] = useState<CareDraft | null>(null);
+  const showAlert = useClinicalAlert();
+  const success = useSuccessNotice();
   const safety = useQuery({
     queryKey: ["chart", patient.id, "safety"],
     queryFn: () => hub.records.listPatientSafetyEntries(patient.id),
@@ -43,6 +64,7 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
       if (hub.http.accessEpoch() !== epoch) return;
       await queries.invalidateQueries({ queryKey: ["chart", patient.id] });
       setDraft(null);
+      success.show("Plano longitudinal salvo");
     },
     onError: () => queries.invalidateQueries({ queryKey: key }),
   });
@@ -53,6 +75,12 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
     }
   }
   const stale = draft && data && draft.expectedProfileHead !== data.profileHead;
+  const problemOptions: readonly (readonly [string, string])[] = [
+    ["", "Sem vínculo"],
+    ...(safety.data ? safety.data.entries : [])
+      .filter((e) => e.category === "problem" && !e.conflicted)
+      .map((e) => [e.id, e.label] as const),
+  ];
   return (
     <Section title="Plano longitudinal">
       {error ? (
@@ -66,22 +94,28 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
           {(["goal", "intervention"] as const).map((kind) => (
             <View key={kind}>
               <Message>{kind === "goal" ? "Metas de cuidado" : "Intervenções"}</Message>
-              {(kind === "goal" ? data.goals : data.interventions).map((row) => (
-                <View key={row.id}>
-                  <Message>
-                    {[row.title, careStatusLabel(row.status), row.course?.purpose, row.course?.plan]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Message>
-                  {canWrite && (
-                    <Action
-                      secondary
-                      label={"Revisar " + careKindLabel(kind).toLowerCase()}
-                      disabled={!!draft || save.isPending}
-                      onPress={() => edit(kind, row.id)}
-                    />
-                  )}
-                </View>
+              {(kind === "goal" ? data.goals : data.interventions).length === 0 && (
+                <Message muted>
+                  {kind === "goal"
+                    ? "Nenhuma meta de cuidado registrada."
+                    : "Nenhuma intervenção registrada."}
+                </Message>
+              )}
+              {(kind === "goal" ? data.goals : data.interventions).map((row, index, rows) => (
+                <Row
+                  key={row.id}
+                  title={row.title}
+                  detail={rowDetail(row)}
+                  last={index === rows.length - 1}
+                  accessibilityLabel={
+                    canWrite
+                      ? "Revisar " + careKindLabel(kind).toLowerCase() + " " + row.title
+                      : undefined
+                  }
+                  onPress={
+                    canWrite && !draft && !save.isPending ? () => edit(kind, row.id) : undefined
+                  }
+                />
               ))}
               {canWrite && (
                 <Action
@@ -95,16 +129,26 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
           ))}
           {draft && canWrite && (
             <>
-              {careFields.map(([k, label, maxLength]) => (
-                <Field
-                  key={k}
-                  label={label + (["start", "end", "target"].includes(k) ? " (AAAA-MM-DD)" : "")}
-                  maxLength={maxLength}
-                  value={draft[k]}
-                  editable={!save.isPending}
-                  onChangeText={(v) => setDraft({ ...draft, [k]: v })}
-                />
-              ))}
+              {careFields.map(([k, label, maxLength]) =>
+                ["start", "end", "target"].includes(k) ? (
+                  <DateField
+                    key={k}
+                    label={label}
+                    value={draft[k]}
+                    disabled={save.isPending}
+                    onChangeText={(v) => setDraft({ ...draft, [k]: v })}
+                  />
+                ) : (
+                  <Field
+                    key={k}
+                    label={label}
+                    maxLength={maxLength}
+                    value={draft[k]}
+                    editable={!save.isPending}
+                    onChangeText={(v) => setDraft({ ...draft, [k]: v })}
+                  />
+                ),
+              )}
               <SelectField
                 disabled={save.isPending}
                 label="Situação"
@@ -145,12 +189,7 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
                     label="Problema vinculado"
                     disabled={save.isPending || !safety.data || !!safety.error}
                     value={draft.problemId ?? ""}
-                    options={[
-                      ["", "Sem vínculo"],
-                      ...(safety.data?.entries ?? [])
-                        .filter((e) => e.category === "problem" && !e.conflicted)
-                        .map((e) => [e.id, e.label] as const),
-                    ]}
+                    options={problemOptions}
                     onChange={(v) => setDraft({ ...draft, problemId: v || null })}
                   />
                   {safety.error && <Message error>{safety.error.message}</Message>}
@@ -162,19 +201,32 @@ export function CarePlanPanel({ props }: { props: PatientPanelProps }) {
                 </Message>
               )}
               {save.error && <Message error>{save.error.message}</Message>}
-              <Action
-                label="Confirmar alteração"
-                disabled={!!stale || save.isPending}
-                onPress={() => save.mutate(draft)}
-              />
-              <Action
-                label="Descartar edição"
-                variant="secondary"
-                disabled={save.isPending}
-                onPress={() => setDraft(null)}
-              />
+              <ActionRow>
+                <Action
+                  label={save.isPending ? "Salvando alteração…" : "Confirmar alteração"}
+                  loading={save.isPending}
+                  disabled={!!stale || save.isPending}
+                  onPress={() => save.mutate(draft)}
+                />
+                <Action
+                  label="Descartar edição"
+                  variant="secondary"
+                  disabled={save.isPending}
+                  onPress={() =>
+                    showAlert("Descartar edição", "As alterações não salvas serão perdidas.", [
+                      { text: "Continuar editando", style: "cancel" },
+                      {
+                        text: "Descartar edição",
+                        style: "destructive",
+                        onPress: () => setDraft(null),
+                      },
+                    ])
+                  }
+                />
+              </ActionRow>
             </>
           )}
+          <FeedbackSlot success={success.notice} />
         </>
       )}
     </Section>

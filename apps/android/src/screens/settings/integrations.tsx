@@ -60,6 +60,8 @@ function ApiKeys({ hub }: { hub: Hub }) {
                   <Message>Revogada</Message>
                 ) : (
                   <Save
+                    size="sm"
+                    variant="danger"
                     label="Revogar chave"
                     confirm={"Revogar o acesso de “" + k.name + "”?"}
                     run={() => hub.request(api + "api-keys/" + k.id, ok, { method: "DELETE" })}
@@ -82,13 +84,12 @@ function ApiKeys({ hub }: { hub: Hub }) {
       />
 
       {apiKeyScopeSchema.literals.map((s) => (
-        <Action
+        <SwitchRow
           key={s}
-          secondary
-          checked={scopes.includes(s)}
           label={scopeLabels[s]}
-          onPress={() =>
-            setScopes(scopes.includes(s) ? scopes.filter((v) => v !== s) : [...scopes, s])
+          value={scopes.includes(s)}
+          onValueChange={(enabled) =>
+            setScopes(enabled ? [...scopes, s] : scopes.filter((v) => v !== s))
           }
         />
       ))}

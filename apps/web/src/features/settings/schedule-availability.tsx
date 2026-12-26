@@ -54,7 +54,7 @@ export function AvailabilityEditor({
           save.mutate();
         }}
       >
-        <Field label="Agendar pacientes no máximo X dias à frente">
+        <Field label="Antecedência máxima para agendar (dias)">
           <Input
             type="number"
             min={1}
@@ -192,6 +192,7 @@ export function AvailabilityEditor({
               <Field label="Início">
                 <Input
                   type="time"
+                  lang="pt-BR"
                   required
                   value={draft.startTime}
                   onChange={(event) => setDraft({ ...draft, startTime: event.target.value })}
@@ -200,6 +201,7 @@ export function AvailabilityEditor({
               <Field label="Fim">
                 <Input
                   type="time"
+                  lang="pt-BR"
                   required
                   value={draft.endTime}
                   onChange={(event) => setDraft({ ...draft, endTime: event.target.value })}
@@ -207,44 +209,56 @@ export function AvailabilityEditor({
               </Field>
             </div>
             <Field label="Locais">
-              <Select
-                multiple
-                value={draft.locationIds}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    locationIds: Array.from(event.target.selectedOptions, ({ value }) => value),
-                  })
-                }
-              >
-                {locations
-                  .filter(({ active }) => active)
-                  .map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-              </Select>
+              {locations.some(({ active }) => active) ? (
+                <Select
+                  multiple
+                  value={draft.locationIds}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      locationIds: Array.from(event.target.selectedOptions, ({ value }) => value),
+                    })
+                  }
+                >
+                  {locations
+                    .filter(({ active }) => active)
+                    .map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                </Select>
+              ) : (
+                <p className="text-sm text-clinical-muted">
+                  Nenhum local cadastrado — a faixa vale para todos.
+                </p>
+              )}
             </Field>
             <Field label="Serviços">
-              <Select
-                multiple
-                value={draft.serviceIds}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    serviceIds: Array.from(event.target.selectedOptions, ({ value }) => value),
-                  })
-                }
-              >
-                {services
-                  .filter(({ active }) => active)
-                  .map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-              </Select>
+              {services.some(({ active }) => active) ? (
+                <Select
+                  multiple
+                  value={draft.serviceIds}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      serviceIds: Array.from(event.target.selectedOptions, ({ value }) => value),
+                    })
+                  }
+                >
+                  {services
+                    .filter(({ active }) => active)
+                    .map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                </Select>
+              ) : (
+                <p className="text-sm text-clinical-muted">
+                  Nenhum serviço cadastrado — a faixa vale para todos.
+                </p>
+              )}
             </Field>
             <p className="text-xs text-clinical-muted">
               Deixe a seleção vazia para incluir todos os locais ou serviços.

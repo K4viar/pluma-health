@@ -271,11 +271,9 @@ function ProviderFields({
             : "a remoção de identificadores precisa acontecer localmente, antes de qualquer envio."}
         </p>
       ) : null}
-      {role === "stt" ? (
+      {role === "stt" && value.kind === "nemotron" ? (
         <p className="text-xs text-clinical-muted">
-          {value.kind === "nemotron"
-            ? "Transcrição e identificação de até quatro vozes em português brasileiro. O áudio permanece no servidor da clínica."
-            : "O áudio permanece no servidor da clínica."}
+          Transcrição e identificação de até quatro vozes em português brasileiro.
         </p>
       ) : null}
       {role === "deidentifier" ? (
@@ -299,8 +297,8 @@ function ProviderFields({
       ) : null}
       {role === "score_router" && value.kind !== "d1_2b" && (
         <p className="text-xs text-clinical-muted">
-          A seleção automática exige o modelo de decisão d1-2B. O cálculo sob demanda continua
-          disponível.
+          A seleção automática exige o modelo de decisão local instalado. O cálculo sob demanda
+          continua disponível.
         </p>
       )}
       {value.kind === "local" && (role === "scribe" || role === "score_extractor") && (
@@ -355,6 +353,7 @@ function ProviderFields({
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
+                className="size-4 shrink-0 accent-clinical-primary"
                 checked={value.removeKey}
                 onChange={(event) => onChange({ ...value, removeKey: event.target.checked })}
               />

@@ -10,6 +10,7 @@ import {
   formatLabValue,
   labUnitCompatible,
   labValueKind,
+  normalizeLabUnit,
   parseLabValue,
 } from "@pluma/contracts/clinical/lab-measurement";
 import { Schema } from "effect";
@@ -25,7 +26,63 @@ export function labValueLabel(value: typeof LabValue.Type, unit: string | null) 
 export function labCollectionDateLabel(date: string) {
   return date.length === 10
     ? `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`
-    : new Date(date).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    : new Date(date).toLocaleString("pt-BR", {
+        timeZone: "America/Sao_Paulo",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+
+const interval = /^(\d+(?:[.,]\d+)?)\s*(?:a|[-–—]|at[eé])\s*(\d+(?:[.,]\d+)?)\s*(.*)$/iu;
+const limit =
+  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de)\s*(\d+(?:[.,]\d+)?)\s*(.*)$/iu;
+
+function referenceNumber(text: string) {
+  return Number(text.replace(",", "."));
+}
+
+/** Compare only a complete, unambiguous printed interval in the result's units. */
+export function labOutsideReferenceRange(
+  value: unknown,
+  referenceRange: string | null | undefined,
+  resultUnit: string | null,
+): boolean | null {
+  if (!referenceRange || typeof value !== "number" || !Number.isFinite(value)) return null;
+  const text = referenceRange.trim();
+  const range = interval.exec(text);
+  const match = range ?? limit.exec(text);
+  if (!match) return null;
+  const [, first, last, suffix] = match;
+  if (!first || !last) return null;
+  if (suffix && (!resultUnit || normalizeLabUnit(suffix) !== normalizeLabUnit(resultUnit)))
+    return null;
+  const bound = referenceNumber(last);
+  if (!Number.isFinite(bound)) return null;
+  if (range) {
+    const low = referenceNumber(first);
+    if (low > bound) return null;
+    return value < low || value > bound;
+  }
+  switch (first.toLocaleLowerCase("pt-BR")) {
+    case "<":
+    case "abaixo de":
+      return value >= bound;
+    case ">":
+    case "acima de":
+      return value <= bound;
+    case "<=":
+    case "≤":
+    case "até":
+    case "ate":
+    case "máximo de":
+    case "maximo de":
+      return value > bound;
+    default:
+      return value < bound;
+  }
 }
 
 export function reviewRows(proposal: typeof LabExtractionProposal.Type) {

@@ -8,10 +8,7 @@ import {
   reportLockError,
   subscribeLockErrors,
 } from "../src/components/lock-feedback";
-import {
-  onboardingMasterPasswordMaxLength,
-  profilePasswordFromMaster,
-} from "../src/features/native-vault/profile-password";
+import { onboardingPasswordIssues } from "../src/features/native-vault/profile-password";
 import { safetyChipAppearance } from "../src/features/patient-detail/safety-chip";
 import { resolveLoadState } from "../src/lib/load-state";
 
@@ -23,13 +20,49 @@ test("A-01/A-02: erro de carregamento nunca vira loading nem vazio", () => {
   expect(resolveLoadState({ isError: false, isPending: false, isEmpty: false })).toBe("ready");
 });
 
-test("A-03: senha do perfil é a mestra inteira, sem truncagem silenciosa", async () => {
-  const atLimit = "a".repeat(onboardingMasterPasswordMaxLength);
-  expect(profilePasswordFromMaster(atLimit)).toBe(atLimit);
-  expect(profilePasswordFromMaster("senha-mestra-sintetica")).toBe("senha-mestra-sintetica");
-  expect(() =>
-    profilePasswordFromMaster("a".repeat(onboardingMasterPasswordMaxLength + 1)),
-  ).toThrow(/também será a senha do seu perfil/u);
+test("A-03: senha do perfil é própria e distinta da mestra no onboarding", async () => {
+  const base = {
+    masterPassword: "senha-mestra-sintetica",
+    masterConfirmation: "senha-mestra-sintetica",
+    profilePassword: "senha-perfil-sintetica",
+    profileConfirmation: "senha-perfil-sintetica",
+  };
+  expect(onboardingPasswordIssues(base).valid).toBe(true);
+  // Igualdade com a mestra é recusada: separação real, não nominal.
+  const same = onboardingPasswordIssues({
+    ...base,
+    profilePassword: base.masterPassword,
+    profileConfirmation: base.masterPassword,
+  });
+  expect(same.sameAsMaster).toBe(true);
+  expect(same.valid).toBe(false);
+  // Mestra longa (>128) não é mais truncada nem recusada por causa do perfil.
+  const longMaster = "a".repeat(200);
+  expect(
+    onboardingPasswordIssues({
+      ...base,
+      masterPassword: longMaster,
+      masterConfirmation: longMaster,
+    }).valid,
+  ).toBe(true);
+  // Limites próprios de cada senha e confirmações.
+  expect(
+    onboardingPasswordIssues({ ...base, profilePassword: "curta", profileConfirmation: "curta" })
+      .profileTooShort,
+  ).toBe(true);
+  expect(
+    onboardingPasswordIssues({
+      ...base,
+      profilePassword: "b".repeat(129),
+      profileConfirmation: "b".repeat(129),
+    }).profileTooLong,
+  ).toBe(true);
+  expect(
+    onboardingPasswordIssues({ ...base, masterConfirmation: "outra-senha-mestra" }).valid,
+  ).toBe(false);
+  expect(
+    onboardingPasswordIssues({ ...base, profileConfirmation: "outra-senha-perfil" }).valid,
+  ).toBe(false);
 
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   // Another test file may leave a partial window stub without location.
@@ -70,7 +103,11 @@ test("A-03: senha do perfil é a mestra inteira, sem truncagem silenciosa", asyn
       ),
     );
     const passwordInputs = html.match(/<input[^>]*autoComplete="new-password"[^>]*>/giu) ?? [];
-    expect(passwordInputs).toHaveLength(2);
+    // Perfil + confirmação e mestra + confirmação: dois segredos distintos.
+    expect(passwordInputs).toHaveLength(4);
+    expect(html).toContain("Senha do perfil (8 a 128 caracteres)");
+    expect(html).toContain("Senha mestra (mínimo 12 caracteres)");
+    expect(html).not.toContain("também será a senha do seu perfil");
     for (const input of passwordInputs) {
       expect(input).not.toMatch(/maxlength=/iu);
     }

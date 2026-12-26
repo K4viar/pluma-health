@@ -244,7 +244,7 @@ function McpDialog({ server, onClose }: { server: PublicMcpServer | null; onClos
           </Field>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" type="button" onClick={() => setShow(!show)}>
-              {show ? "Ocultar" : "Mostrar"}
+              {show ? "Ocultar segredo" : "Mostrar segredo"}
             </Button>
             {configured?.hasSecret && (
               <label className="flex items-center gap-2 text-sm">

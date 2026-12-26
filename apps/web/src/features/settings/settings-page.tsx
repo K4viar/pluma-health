@@ -6,6 +6,7 @@ import {
   Bell,
   BriefcaseMedical,
   CalendarClock,
+  ChevronRight,
   DatabaseBackup,
   FileText,
   Lock,
@@ -25,7 +26,8 @@ import {
   getSettingsStatus,
   queryKeys,
 } from "../../lib/api";
-import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
+import { Button, Panel } from "../../components/ui/primitives";
+import { RowsSkeleton } from "../ui-feedback";
 import { LazySection } from "../../components/lazy-section";
 import { lazy } from "react";
 import { nativeVault } from "../../lib/api/native-vault";
@@ -312,8 +314,10 @@ export function SettingsPage() {
           </nav>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-clinical-bg to-transparent lg:hidden"
-          />
+            className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-clinical-bg via-clinical-bg/80 to-transparent lg:hidden"
+          >
+            <ChevronRight size={16} className="text-clinical-muted" />
+          </div>
         </div>
 
         <div className="grid min-w-0 gap-6">
@@ -324,7 +328,10 @@ export function SettingsPage() {
               resetKey={activeSection}
               fallback={
                 <Panel>
-                  <LoadingNotice kind="load">Carregando seção…</LoadingNotice>
+                  <output className="mb-3 block text-sm text-clinical-muted">
+                    Carregando seção…
+                  </output>
+                  <RowsSkeleton label="Carregando seção" rows={4} />
                 </Panel>
               }
             >
@@ -408,7 +415,7 @@ export function SettingsPage() {
                   </Panel>
                 ) : (
                   <Panel>
-                    <LoadingNotice kind="load">Carregando cabeçalho de documentos...</LoadingNotice>
+                    <RowsSkeleton label="Carregando cabeçalho de documentos" rows={3} />
                   </Panel>
                 )
               ) : null}

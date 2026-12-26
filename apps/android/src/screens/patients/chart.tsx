@@ -141,7 +141,11 @@ function ClinicalHistory({
         ...context.vitals.map((item): Entry => ({
           id: item.id,
           kind: "Sinais vitais",
-          title: item.bloodPressure || "Medição registrada",
+          title: item.bloodPressure
+            ? /mmhg/i.test(item.bloodPressure)
+              ? item.bloodPressure
+              : `${item.bloodPressure} mmHg`
+            : "Medição registrada",
           date: item.takenAt,
         })),
         ...context.acceptedScores.map((item): Entry => ({

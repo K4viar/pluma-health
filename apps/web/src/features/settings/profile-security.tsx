@@ -69,7 +69,7 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
           <Field label="CRM / UF">
             <Input
               maxLength={120}
-              placeholder="CRM/SP 123456"
+              placeholder="Ex.: CRM/SP 000000"
               value={
                 documentProfile.enabled
                   ? [documentProfile.crmUf, documentProfile.crmNumber].filter(Boolean).join(" ")
@@ -82,7 +82,7 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
           <Field label="Especialidade">
             <Input
               maxLength={120}
-              placeholder="Clínica Médica"
+              placeholder="Ex.: Cardiologia"
               value={specialty}
               onChange={(event) => setSpecialty(event.target.value)}
             />

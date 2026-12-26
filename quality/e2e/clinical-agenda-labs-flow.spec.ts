@@ -178,12 +178,19 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await expect(newPending.getByText("Paciente Agenda Lab E2E")).toBeVisible();
   await newPending.getByLabel("Título").fill("Conferir exames do retorno");
   await newPending.getByLabel("Prioridade").selectOption("high");
-  await newPending.getByRole("button", { name: "Criar pendência" }).click();
+  const deadline = newPending.getByLabel("Prazo (opcional)", { exact: true });
+  const createPending = newPending.getByRole("button", { name: "Criar pendência" });
+  await deadline.fill("12/05");
+  await deadline.blur();
+  await expect(createPending).toBeDisabled();
+  await deadline.fill("12/05/2030 08:30");
+  await createPending.click();
   await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Pendências do paciente", exact: true }).click();
   await expect(page).toHaveURL(/\/pending\?patientId=/u);
   await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
   await expect(page.getByText("Pendência não vinculada", { exact: true })).toBeHidden();
+  await expect(page.getByText(/Prazo: 12\/05\/2030,? 08:30/u)).toBeVisible();
   await page.getByRole("button", { name: "Concluir", exact: true }).click();
   await expect(page.getByText("Nenhuma pendência encontrada.")).toBeVisible();
   await page.getByRole("link", { name: "Paciente Agenda Lab E2E", exact: true }).click();
@@ -204,7 +211,7 @@ test("clinician manages future agenda returns, corrects lab results with revisio
     "História clínica sintética",
   );
   await page.getByRole("button", { name: "Salvar resumo", exact: true }).click();
-  await expect(page.getByText("Resumo salvo agora.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Resumo clínico salvo.", { exact: true })).toBeVisible();
   await summaryDisclosure.press("Enter");
   await expect(
     page.getByText("História clínica sintética", { exact: true }).filter({ visible: true }),
@@ -218,7 +225,10 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await labsPanel.getByRole("button", { name: "Registrar resultado" }).click();
   await expect(labsPanel.getByText("1,2 mg/dL")).toBeVisible();
 
-  await labsPanel.getByRole("button", { name: "Corrigir", exact: true }).click();
+  await labsPanel
+    .getByRole("button", { name: "Ações do resultado de Creatinina sérica", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Corrigir resultado", exact: true }).click();
   const labItem = labsPanel.locator("li", { hasText: "Creatinina sérica" });
   await labItem.getByLabel("Valor", { exact: true }).fill("1.6");
   await labItem.getByLabel("Motivo da correção").fill("Retificação conforme laudo oficial");

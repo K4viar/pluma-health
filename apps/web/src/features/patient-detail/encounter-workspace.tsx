@@ -301,6 +301,9 @@ function reveal(section: HTMLElement | null) {
   section.scrollIntoView({ block: "start" });
 }
 
+const counted = (count: number, singular: string, plural: string) =>
+  `${count} ${count === 1 ? singular : plural}`;
+
 function formatLinkedRecordSummary(counts: {
   vitals: number;
   prescriptions: number;
@@ -308,10 +311,10 @@ function formatLinkedRecordSummary(counts: {
   certificates: number;
 }): string {
   const parts: string[] = [];
-  if (counts.vitals > 0) parts.push(`${counts.vitals} sinais`);
-  if (counts.prescriptions > 0) parts.push(`${counts.prescriptions} receitas`);
-  if (counts.examRequests > 0) parts.push(`${counts.examRequests} exames`);
-  if (counts.certificates > 0) parts.push(`${counts.certificates} atestados`);
+  if (counts.vitals > 0) parts.push(counted(counts.vitals, "sinal vital", "sinais vitais"));
+  if (counts.prescriptions > 0) parts.push(counted(counts.prescriptions, "receita", "receitas"));
+  if (counts.examRequests > 0) parts.push(counted(counts.examRequests, "exame", "exames"));
+  if (counts.certificates > 0) parts.push(counted(counts.certificates, "atestado", "atestados"));
   return parts.length > 0 ? parts.join(" · ") : "Nenhum registro vinculado";
 }
 
@@ -635,12 +638,19 @@ function ActiveEncounterWorkspace({
         </div>
       </header>
 
-      <div className="sticky top-11 z-[6] flex flex-wrap items-center justify-end gap-2 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-28">
+      {/* Idle, this bar is only its buttons: shrink it to fit instead of a
+          full-width empty strip above the consultation. It stretches again
+          when there is a recording/generation message to show. */}
+      <div
+        className={`sticky top-11 z-[6] flex flex-wrap items-center justify-end gap-2 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-28 ${recording || generation ? "" : "ml-auto w-fit max-w-full"}`}
+      >
         {canWrite && aiAllowed ? (
           <output
             data-testid="encounter-proposal-generation"
             aria-hidden={!recording && !generation ? true : undefined}
-            className="min-h-4 flex-1 px-2 text-xs text-clinical-muted"
+            className={
+              recording || generation ? "min-h-4 flex-1 px-2 text-xs text-clinical-muted" : "hidden"
+            }
           >
             {recording
               ? "Você pode escrever a evolução durante a gravação."
@@ -696,7 +706,7 @@ function ActiveEncounterWorkspace({
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-t-lg border border-clinical-border bg-clinical-surface p-1 sm:flex-nowrap">
             <div
-              className="relative flex min-w-0 basis-full flex-wrap sm:flex-1"
+              className="relative isolate flex min-w-0 basis-full flex-wrap sm:flex-1"
               role="tablist"
               tabIndex={-1}
               aria-label="Documentos do atendimento"

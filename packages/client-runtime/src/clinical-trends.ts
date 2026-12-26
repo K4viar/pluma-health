@@ -703,13 +703,23 @@ export function computeYDomain(
   }
   const span = max - min;
   const padding = span === 0 ? Math.max(Math.abs(min) * 0.08, 0.5) : span * 0.12;
-  const low = min >= 0 && min - padding < 0 ? 0 : min - padding;
-  const high = max + padding;
-  return {
-    low,
-    high,
-    ticks: [high, low + (high - low) * 0.75, (high + low) / 2, low + (high - low) * 0.25, low],
-  };
+  const rawLow = min >= 0 && min - padding < 0 ? 0 : min - padding;
+  const rawHigh = max + padding;
+  // Snap the domain to a 1/2/5 step so axis labels are round numbers
+  // (120, 100, 80…) instead of padded fractions (163,04).
+  const roughStep = (rawHigh - rawLow) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const step =
+    [1, 2, 2.5, 5, 10]
+      .map((factor) => factor * magnitude)
+      .find((candidate) => candidate >= roughStep) ?? 10 * magnitude;
+  const low = Math.floor(rawLow / step) * step;
+  const high = Math.ceil(rawHigh / step) * step;
+  const ticks: number[] = [];
+  for (let tick = high; tick >= low - step / 2; tick -= step) {
+    ticks.push(Math.round(tick / step) * step);
+  }
+  return { low, high, ticks };
 }
 
 export function buildEncounterLookup(

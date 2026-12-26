@@ -84,6 +84,8 @@ export function registerNativeVaultRoutes(
     if (!masterPassword) throw new AppError("Informe a senha mestra do cofre.", 400);
     allowVaultVerification(c);
     const profile = body.profile;
+    if (profile?.password === masterPassword)
+      throw new AppError("A senha do perfil deve ser diferente da senha mestra do cofre.", 400);
     const created = await execute(
       Effect.gen(function* () {
         return yield* (yield* VaultLifecycleService).create(
@@ -104,7 +106,7 @@ export function registerNativeVaultRoutes(
                   email: profile.email,
                   crm: profile.crm,
                   specialty: profile.specialty,
-                  password: profile.password ?? masterPassword.slice(0, 128),
+                  password: profile.password,
                   pin: profile.pin,
                 });
                 return createSessionForUser(

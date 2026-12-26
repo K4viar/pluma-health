@@ -64,7 +64,7 @@ export function CalculatorResult({
       tone={tone}
       className={cx(
         toneStyles.result,
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-700 dark:focus-visible:ring-sage-300",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary dark:focus-visible:ring-clinical-primary",
         className,
       )}
       {...props}

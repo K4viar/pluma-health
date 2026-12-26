@@ -42,3 +42,33 @@ export function CalculatorLoadingPanel({ label }: { label: string }) {
     </div>
   );
 }
+
+/**
+ * Chart-shaped waiting state (D-30 residual): reserves the plot area so the
+ * curve does not push the result when it arrives. Bars are axes-shaped
+ * placeholders only — they never imply a value, percentile or zone.
+ */
+export function CalculatorChartSkeleton({ label }: { label: string }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 150);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div className="relative grid min-h-64 content-start gap-3" aria-busy="true">
+      <output className="absolute" aria-label={label}>
+        <span className="sr-only">{label}</span>
+      </output>
+      <div
+        aria-hidden="true"
+        className={`grid content-start gap-3 transition-opacity duration-200 motion-reduce:transition-none ${
+          visible ? "opacity-100" : "opacity-0"
+        }`}
+      >
+        <Skeleton className="h-5 w-48 max-w-full" />
+        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
+    </div>
+  );
+}

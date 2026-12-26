@@ -274,7 +274,8 @@ export function RxReview({
                 />
                 {optionsError && <Message>{optionsError}</Message>}
                 <Action
-                  label="Revisar emissão proposta"
+                  label={review.isPending ? "Revisando emissão…" : "Revisar emissão proposta"}
+                  loading={review.isPending}
                   disabled={!canReview || busy || Boolean(optionsError)}
                   onPress={() => review.mutate(intent)}
                 />
