@@ -77,9 +77,10 @@ const RESULT_TONE_BY_URGENCY: Record<UrgencyLevel, "success" | "info" | "warning
 
 interface AapModeProps {
   shared: SharedBilirubinState;
+  version: string;
 }
 
-export default function AapMode({ shared }: AapModeProps) {
+export default function AapMode({ shared, version }: AapModeProps) {
   const {
     ga,
     setGa,
@@ -178,7 +179,7 @@ export default function AapMode({ shared }: AapModeProps) {
         : "Não disponível (apenas uma medição)";
 
     const lines = [
-      `Resumo de Tratamento — AAP 2022`,
+      `Resumo de Tratamento — AAP 2022 (versão ${version})`,
       "",
       "RESUMO DO PACIENTE:",
       `Idade Gestacional: ${ga ?? "não informada"} semanas`,
@@ -202,7 +203,9 @@ export default function AapMode({ shared }: AapModeProps) {
       ),
       ...clinicalResult.interpretation.warnings.map((warning) => `- ${warning.message}`),
       "",
-      `Gerado por MedCalc (${dateStr})`,
+      "Fonte: Kemper AR, et al. Clinical Practice Guideline Revision: Management of Hyperbilirubinemia in the Newborn Infant 35 or More Weeks of Gestation. Pediatrics. 2022;150(3):e2022058859.",
+      "",
+      `Gerado por MedCalc — neonatal-bilirubin v${version} (${dateStr})`,
     ];
     return lines.join("\n");
   }, [
@@ -217,6 +220,7 @@ export default function AapMode({ shared }: AapModeProps) {
     activeExchangeThreshold,
     clinicalResult,
     evaluationReason,
+    version,
   ]);
 
   const reviewState = clinicalResult

@@ -45,6 +45,7 @@ import {
   latestLabsByAnalyte,
   listEncounterTranscriptTurns,
 } from "@pluma/projections/longitudinal";
+import { getCalculator } from "@pluma/medcalc-core";
 import { RxProtocolEngine } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import { YjsRoomManager } from "@pluma/realtime-sync";
@@ -1033,6 +1034,14 @@ const makeEncounterAi = Effect.gen(function* () {
           repo: NativeClinicalRepository,
           verified: Extract<ScorePipelineCard, { kind: "computable" }>,
         ) => {
+          const registered = getCalculator(verified.calculatorId);
+          if (!registered)
+            throw new AppError("Calculadora não reconhecida no catálogo clínico.", 409);
+          if (
+            verified.engineStamp.calculatorVersion !== verified.calculatorVersion ||
+            verified.calculatorVersion !== registered.version
+          )
+            throw new AppError("A versão da calculadora mudou. Gere uma nova proposta.", 409);
           const { kind: _, fields: inputs, ...rest } = verified;
           const score = Schema.decodeUnknownSync(AcceptedScoreFactSchema)({
             ...rest,
@@ -1079,7 +1088,12 @@ const makeEncounterAi = Effect.gen(function* () {
           const { patient } = encounterContext(repo, id, true);
           const existing = existingScore(repo, patient.id);
           if (existing) return existing;
-          if (find(repo, id, proposalId) !== candidate || completed.patientId !== patient.id)
+          if (
+            find(repo, id, proposalId) !== candidate ||
+            completed.patientId !== patient.id ||
+            completed.calculatorId !== candidate.calculatorId ||
+            completed.calculatorVersion !== candidate.calculatorVersion
+          )
             throw new AppError("A proposta do escore mudou.", 409);
           return save(repo, completed);
         });

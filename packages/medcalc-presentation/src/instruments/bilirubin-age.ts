@@ -1,27 +1,50 @@
-import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import {
+  AMBIGUOUS_THOUSANDS_MESSAGE,
+  parseUnambiguousFiniteNumber,
+} from "@pluma/medcalc-core/shared/lib/numbers";
 import { parseLocalDateTime } from "@pluma/medcalc-core/shared/lib/localDateTime";
+import { BILIRUBIN_MAX_AGE_HOURS } from "./neonatal-bilirubin";
 
 export function parseBilirubinAgeFields(days: number | string, hours: number | string) {
-  const parsedDays = parseFiniteNumber(String(days));
-  const parsedHours = parseFiniteNumber(String(hours));
+  const parsedDays = parseUnambiguousFiniteNumber(String(days));
+  const parsedHours = parseUnambiguousFiniteNumber(String(hours));
   const fieldErrors: Record<string, string> = {};
-  if (parsedDays === null || !Number.isInteger(parsedDays) || parsedDays < 0) {
+  if (parsedDays.ambiguous) {
+    fieldErrors["days"] = `Dias completos: ${AMBIGUOUS_THOUSANDS_MESSAGE}`;
+  } else if (
+    parsedDays.value === null ||
+    !Number.isInteger(parsedDays.value) ||
+    parsedDays.value < 0
+  ) {
     fieldErrors["days"] = "Dias completos: informe um número inteiro não negativo.";
   }
-  if (
-    parsedHours === null ||
-    !Number.isInteger(parsedHours) ||
-    parsedHours < 0 ||
-    parsedHours > 23
+  if (parsedHours.ambiguous) {
+    fieldErrors["hours"] = `Horas: ${AMBIGUOUS_THOUSANDS_MESSAGE}`;
+  } else if (
+    parsedHours.value === null ||
+    !Number.isInteger(parsedHours.value) ||
+    parsedHours.value < 0 ||
+    parsedHours.value > 23
   ) {
     fieldErrors["hours"] = "Horas: informe um número inteiro de 0 a 23.";
   }
   const totalHours =
-    parsedDays !== null && parsedHours !== null ? parsedDays * 24 + parsedHours : null;
-  if (totalHours !== null && !Number.isFinite(totalHours)) {
-    fieldErrors["days"] = "Dias completos: informe um valor que produza uma idade finita em horas.";
+    parsedDays.value !== null && parsedHours.value !== null
+      ? parsedDays.value * 24 + parsedHours.value
+      : null;
+  if (
+    totalHours !== null &&
+    (!Number.isFinite(totalHours) || totalHours > BILIRUBIN_MAX_AGE_HOURS)
+  ) {
+    fieldErrors["days"] =
+      `Dias completos: a idade na coleta deve ficar entre 0 e ${BILIRUBIN_MAX_AGE_HOURS} horas.`;
   }
-  return { days: parsedDays, hours: parsedHours, ageHours: totalHours, fieldErrors };
+  return {
+    days: parsedDays.value,
+    hours: parsedHours.value,
+    ageHours: Object.keys(fieldErrors).length === 0 ? totalHours : null,
+    fieldErrors,
+  };
 }
 
 export function resolveBilirubinAge(
@@ -45,6 +68,14 @@ export function resolveBilirubinAge(
         ageError: "Informe data e hora de nascimento válidas, sem data futura.",
       };
     const totalHours = Math.floor(difference / 3_600_000);
+    if (totalHours > BILIRUBIN_MAX_AGE_HOURS) {
+      return {
+        days: "",
+        hours: "",
+        ageHours: null,
+        ageError: `A idade na coleta deve ficar entre 0 e ${BILIRUBIN_MAX_AGE_HOURS} horas.`,
+      };
+    }
     return {
       days: Math.floor(totalHours / 24),
       hours: totalHours % 24,
@@ -65,7 +96,9 @@ export function resolveBilirubinAge(
       days,
       hours,
       ageHours: null,
-      ageError: "Informe dias completos não negativos e horas inteiras de 0 a 23.",
+      ageError:
+        Object.values(parsed.fieldErrors)[0] ??
+        "Informe dias completos não negativos e horas inteiras de 0 a 23.",
     };
   return { days, hours, ageHours: parsed.ageHours, ageError: null };
 }

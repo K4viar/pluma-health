@@ -1,9 +1,6 @@
 import { firstBhutaniSample } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
 import type { BilirubinMeasurement } from "@pluma/medcalc-presentation/resultCharts";
-import {
-  parseFiniteNumber,
-  isAmbiguousThousandsGrouping,
-} from "@pluma/medcalc-core/shared/lib/numbers";
+import { validateBilirubinMeasurementDraft } from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 import type { Draft } from "./form";
 
 export interface MeasurementRecord {
@@ -53,15 +50,19 @@ export interface TrendDraft {
   type: BilirubinMeasurement["type"] | null;
 }
 
+export function validateTrendDraft(draft: TrendDraft | null): {
+  readonly sample: BilirubinMeasurement | null;
+  readonly errors: { readonly age?: string; readonly value?: string; readonly type?: string };
+} {
+  if (!draft) return { sample: null, errors: {} };
+  const validated = validateBilirubinMeasurementDraft(draft);
+  if (!validated.sample) return { sample: null, errors: validated.errors };
+  return {
+    sample: { id: draft.id, ...validated.sample },
+    errors: validated.errors,
+  };
+}
+
 export function readTrend(draft: TrendDraft | null): BilirubinMeasurement | null {
-  if (
-    !draft?.type ||
-    isAmbiguousThousandsGrouping(draft.age) ||
-    isAmbiguousThousandsGrouping(draft.value)
-  )
-    return null;
-  const ageHours = parseFiniteNumber(draft.age);
-  const value = parseFiniteNumber(draft.value);
-  if (ageHours === null || value === null || ageHours < 0 || value < 0) return null;
-  return { id: draft.id, ageHours, value, unit: "mg/dL", type: draft.type };
+  return validateTrendDraft(draft).sample;
 }

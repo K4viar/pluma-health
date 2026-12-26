@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { evaluateLeanEnvelope, getLeanCatalog } from "../src/lean/index";
 import { portedSchemas } from "../src/ported-schemas";
-import { calculatorRegistry } from "../src/registry";
+import { calculatorRegistry, priorityCalculators } from "../src/registry";
 import {
+  evaluateBmiApplicability,
   evaluateBmiGrowthChart,
   evaluateBmiUniversal,
 } from "../src/apps/neonatal-pediatrics/bmi-universal/calculate";
@@ -870,5 +872,147 @@ describe("MedCalc independent clinical reference fixtures", () => {
         6,
       );
     }
+  });
+
+  it("verifies Internal Medicine priority boundaries, contraindications, units and source references", async () => {
+    const catalog = await getLeanCatalog();
+    const byId = new Map(catalog.calculators.map((entry) => [entry.id, entry]));
+
+    for (const entry of priorityCalculators) {
+      const descriptor = byId.get(entry.id);
+      expect(descriptor, entry.id).toBeDefined();
+      expect(descriptor!.references.length, entry.id).toBeGreaterThanOrEqual(1);
+      expect(descriptor!.evidence?.publicDocs?.length ?? 0, entry.id).toBeGreaterThanOrEqual(1);
+      expect(
+        descriptor!.evidence?.claims.filter(
+          (claim) => claim.support === "unverified" && claim.kind !== "domain",
+        ) ?? [],
+        entry.id,
+      ).toHaveLength(0);
+    }
+
+    // QTc: HR vs RR equivalence, Bazett (60-90 bpm) vs Framingham (<60 or >90), sex-specific SBC limits, contraindications
+    const qtcBase = {
+      ageYears: 54,
+      qtMs: 400,
+      qrsDurationMs: 90,
+      rhythmContext: "regular-unpaced" as const,
+      sex: "male" as const,
+    };
+    const byHr = await eval_16({ ...qtcBase, heartRate: 60 });
+    const byRr = await eval_16({ ...qtcBase, rrMs: 1000 });
+    expect(byHr.ok && byRr.ok).toBe(true);
+    if (byHr.ok && byRr.ok) {
+      expect(byRr.value.primaryQtc).toBe(byHr.value.primaryQtc);
+      expect(byRr.value.primaryFormula).toBe("bazett");
+    }
+    const slowHr = await eval_16({ ...qtcBase, heartRate: 59.9 });
+    const upperBazett = await eval_16({ ...qtcBase, heartRate: 90 });
+    const fastHr = await eval_16({ ...qtcBase, heartRate: 90.1 });
+    expect(slowHr.ok && slowHr.value.primaryFormula).toBe("framingham");
+    expect(upperBazett.ok && upperBazett.value.primaryFormula).toBe("bazett");
+    expect(fastHr.ok && fastHr.value.primaryFormula).toBe("framingham");
+
+    const maleAtLimit = await eval_16({ ...qtcBase, qtMs: 450, heartRate: 60 });
+    const maleAbove = await eval_16({ ...qtcBase, qtMs: 451, heartRate: 60 });
+    const femaleAtLimit = await eval_16({ ...qtcBase, sex: "female", qtMs: 470, heartRate: 60 });
+    const femaleAbove = await eval_16({ ...qtcBase, sex: "female", qtMs: 471, heartRate: 60 });
+    const shortQt = await eval_16({ ...qtcBase, qtMs: 339, heartRate: 60 });
+    const markedQt = await eval_16({ ...qtcBase, qtMs: 500, heartRate: 60 });
+    expect(maleAtLimit.ok && maleAtLimit.value.category).toBe("at-or-below-brazilian-upper-limit");
+    expect(maleAbove.ok && maleAbove.value.category).toBe("above-brazilian-upper-limit");
+    expect(femaleAtLimit.ok && femaleAtLimit.value.category).toBe(
+      "at-or-below-brazilian-upper-limit",
+    );
+    expect(femaleAbove.ok && femaleAbove.value.category).toBe("above-brazilian-upper-limit");
+    expect(shortQt.ok && shortQt.value.category).toBe("short");
+    expect(markedQt.ok && markedQt.value.category).toBe("marked-prolongation");
+
+    expect((await eval_16({ ...qtcBase, qrsDurationMs: 120, heartRate: 70 })).ok).toBe(false);
+    expect(
+      (
+        await eval_16({
+          ...qtcBase,
+          rhythmContext: "irregular-or-ventricular-paced",
+          heartRate: 70,
+        })
+      ).ok,
+    ).toBe(false);
+    expect((await eval_16({ ...qtcBase, ageYears: 17, heartRate: 70 })).ok).toBe(false);
+    expect((await evaluateLeanEnvelope("qtc", { ...qtcBase, heartRate: 60, rrMs: 1000 })).ok).toBe(
+      false,
+    );
+
+    // CKD-EPI 2021 contraindications (pregnancy & unstable creatinine)
+    expect(
+      (
+        await eval_120({
+          ageYears: 45,
+          sex: "female",
+          serumCreatinineMgDl: 1.0,
+          isPregnant: true,
+          hasUnstableCreatinine: false,
+        })
+      ).ok,
+    ).toBe(false);
+    expect(
+      (
+        await eval_120({
+          ageYears: 45,
+          sex: "male",
+          serumCreatinineMgDl: 1.8,
+          isPregnant: false,
+          hasUnstableCreatinine: true,
+        })
+      ).ok,
+    ).toBe(false);
+
+    // Renal drug dosing contraindications (dialysis) and non-indexed eGFR unit conversion
+    expect(
+      (
+        await eval_122({
+          ageYears: 65,
+          sex: "male",
+          weightKg: 70,
+          heightCm: 170,
+          serumCreatinineMgDl: 2.0,
+          isPregnant: false,
+          hasUnstableCreatinine: false,
+          isReceivingKidneyReplacementTherapy: true,
+        })
+      ).ok,
+    ).toBe(false);
+    const nonIndexed = await eval_122({
+      ageYears: 65,
+      sex: "male",
+      weightKg: 90,
+      heightCm: 180,
+      serumCreatinineMgDl: 1.4,
+      indexedEgfr: 50,
+      isPregnant: false,
+      hasUnstableCreatinine: false,
+      isReceivingKidneyReplacementTherapy: false,
+    });
+    expect(nonIndexed.ok).toBe(true);
+    if (nonIndexed.ok) {
+      expect(nonIndexed.value.nonIndexedEgfr).toBeGreaterThan(50);
+    }
+
+    // Pediatric BMI historical measurement date applicability (referenceDate != today)
+    const historicalAge = await evaluateBmiApplicability({
+      population: "standard",
+      birthDate: "2024-01-15",
+      referenceDate: "2024-07-15",
+    });
+    expect(historicalAge).toEqual({
+      ok: true,
+      value: { ageMonths: 6, isPediatric: true, headCircumferenceAvailable: true },
+    });
+    const invalidDateOrder = await evaluateBmiApplicability({
+      population: "standard",
+      birthDate: "2025-07-15",
+      referenceDate: "2025-01-15",
+    });
+    expect(invalidDateOrder.ok).toBe(false);
   });
 });

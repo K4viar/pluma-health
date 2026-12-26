@@ -288,6 +288,7 @@ const changedQueries: Partial<
   savedPrompt: ["library", "prompts"],
   assistantMemory: ["library"],
   knowledgeDocument: ["library", "knowledge-search"],
+  clinicalLibraryReview: ["library", "clinical-reviews"],
   assistantThread: ["threads", "thread"],
   pendingItem: ["pending"],
   examOrderItem: ["pending"],

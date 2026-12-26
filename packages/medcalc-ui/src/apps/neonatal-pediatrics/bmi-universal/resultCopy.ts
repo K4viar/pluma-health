@@ -8,6 +8,7 @@ import type { Sex } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-unive
 interface BmiReviewValues {
   patientMode?: string;
   birthDate: string;
+  measurementDate?: string;
   weight: string;
   height: string;
   headCirc: string;
@@ -21,6 +22,9 @@ export function getBmiResultInputs(
   const type = result.isPediatric ? result.chartType : "bmi";
   return [
     ...(values.birthDate ? [{ label: "Data de Nascimento", value: values.birthDate }] : []),
+    ...(values.birthDate && values.measurementDate
+      ? [{ label: "Data da medida", value: values.measurementDate }]
+      : []),
     ...(result.isPediatric && values.birthDate
       ? [{ label: "Idade utilizada", value: String(result.ageMonths), unit: "meses" }]
       : []),

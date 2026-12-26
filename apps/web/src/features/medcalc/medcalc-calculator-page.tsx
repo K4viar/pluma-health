@@ -15,7 +15,9 @@ import {
 import { CatchBoundary, Link, getRouteApi, useLocation } from "@tanstack/react-router";
 import { Suspense, useCallback, useEffect } from "react";
 import { Skeleton } from "@pluma/ui";
+import { isEngineCalculatorId } from "@pluma/medcalc-core";
 import { EmptyState } from "../../components/ui/primitives";
+import { ClinicalReviewPanel } from "../library/clinical-review-panel";
 import { Delayed } from "../ui-feedback";
 import { CalculatorFavoriteButton } from "./calculator-favorite-button";
 
@@ -78,8 +80,17 @@ function CalculatorPage({ calculatorId }: { calculatorId: CalculatorId }) {
   const hubReturn = parseHubReturn(useLocation({ select: (location) => location.state.hubReturn }));
   const meta = getCalculatorMetadata(calculatorId);
   const tool = meta.tools?.find(({ id }) => id === toolId) ?? meta.tools?.[0];
+  const engineCalculatorId =
+    tool?.mode && isEngineCalculatorId(tool.mode)
+      ? tool.mode
+      : tool?.id && isEngineCalculatorId(tool.id)
+        ? tool.id
+        : meta.id;
+  const hasEngineReview = isEngineCalculatorId(engineCalculatorId);
   const key = catalogKey(meta.id, tool?.id);
   const name = tool?.name ?? meta.name;
+  const activeVersion = tool?.version ?? meta.version;
+  const defaultSourceReference = (tool?.references ?? meta.references)[0];
   const { favorites, loaded: preferencesLoaded } = useCalculatorPreferences();
   const App = lazyCalculators[calculatorId];
 
@@ -106,7 +117,7 @@ function CalculatorPage({ calculatorId }: { calculatorId: CalculatorId }) {
     <CalculatorLayout
       title={name}
       subtitle={tool?.description ?? meta.description}
-      version={tool?.version ?? meta.version}
+      version={activeVersion}
       hubReturn={hubReturn}
       actions={
         <CalculatorFavoriteButton
@@ -129,6 +140,18 @@ function CalculatorPage({ calculatorId }: { calculatorId: CalculatorId }) {
       <div className="mt-4">
         <CalculatorDocumentation key={key} meta={meta} tool={tool} />
       </div>
+      {hasEngineReview ? (
+        <div className="mx-auto mt-4 max-w-6xl">
+          <ClinicalReviewPanel
+            key={`${engineCalculatorId}/${activeVersion}`}
+            itemKind="medcalc"
+            itemId={engineCalculatorId}
+            currentVersion={activeVersion}
+            defaultSourceReference={defaultSourceReference}
+            defaultAssociatedCalculatorId={engineCalculatorId}
+          />
+        </div>
+      ) : null}
     </CalculatorLayout>
   );
 }

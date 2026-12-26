@@ -1,4 +1,8 @@
-import { fieldSchemas, missingInputs } from "@pluma/medcalc-core/calculator-fields";
+import {
+  conflictingInputs,
+  fieldSchemas,
+  missingInputs,
+} from "@pluma/medcalc-core/calculator-fields";
 import { Option, Schema, Struct } from "effect";
 import { heartScoreInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
 import { chadsVascInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
@@ -66,6 +70,7 @@ export default function FullCalculator({ card, initialValues }: Props) {
 function SchemaCalculator({ card, initialValues }: Props) {
   const metadata = useScoreFieldMetadata(card.calculatorId);
   const [values, setValues] = useState(initialValues);
+  const [invalidIds, setInvalidIds] = useState<readonly string[]>([]);
   const [calculation, setCalculation] = useState<ScoreCalculation>();
   const revision = useRef(0);
   const result =
@@ -104,6 +109,8 @@ function SchemaCalculator({ card, initialValues }: Props) {
   const ids = new Set(fieldSchemas(metadata.schema, values).map(([id]) => id));
   const input = Object.fromEntries(Object.entries(values).filter(([id]) => ids.has(id)));
   const missing = missingInputs(metadata.schema, input);
+  const conflicts = conflictingInputs(metadata.schema, input);
+  const hasFormatErrors = invalidIds.some((id) => ids.has(id));
   return (
     <CalculatorCanvas>
       <CalculatorPanel title="Entradas">
@@ -111,7 +118,7 @@ function SchemaCalculator({ card, initialValues }: Props) {
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!missing.length) void calculate(input);
+            if (!missing.length && !conflicts.length && !hasFormatErrors) void calculate(input);
           }}
         >
           <ScoreFieldInputs
@@ -119,10 +126,24 @@ function SchemaCalculator({ card, initialValues }: Props) {
             ids={[...ids]}
             values={values}
             onChange={update}
+            onFormatError={(id, hasError) => {
+              setInvalidIds((previous) =>
+                hasError
+                  ? previous.includes(id)
+                    ? previous
+                    : [...previous, id]
+                  : previous.filter((entry) => entry !== id),
+              );
+            }}
           />
+          {conflicts.length > 0 ? (
+            <p role="alert" className="text-xs text-clinical-danger-ink">
+              Informe apenas uma das medidas alternativas (ex.: FC ou RR, não ambos).
+            </p>
+          ) : null}
           <CalculatorActionButton
             type="submit"
-            disabled={missing.length > 0}
+            disabled={missing.length > 0 || conflicts.length > 0 || hasFormatErrors}
             variant="primary"
             tone="sage"
             loading={calculation?.kind === "pending"}

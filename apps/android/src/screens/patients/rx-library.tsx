@@ -16,6 +16,7 @@ import { Fragment, useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
 import type { PatientPanelProps } from "./types";
 import { Skeleton } from "../../skeleton";
+import { ClinicalReviewSection } from "./clinical-review-section";
 
 const emptyCatalog: readonly RxProtocol[] = [];
 
@@ -85,7 +86,14 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
           ]}
         />
       ) : null}
-      {selected ? <CatalogDetails key={selected.protocolId} protocol={selected} /> : null}
+      {selected ? (
+        <CatalogDetails
+          key={selected.protocolId}
+          protocol={selected}
+          hub={hub}
+          canWrite={canWrite}
+        />
+      ) : null}
       {canWrite ? (
         <Action
           secondary
@@ -100,12 +108,20 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
   );
 }
 
-function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
+function CatalogDetails({
+  protocol,
+  hub,
+  canWrite,
+}: {
+  protocol: RxProtocol;
+  hub: PatientPanelProps["hub"];
+  canWrite: boolean;
+}) {
   const [openSection, setOpenSection] = useState<string>();
   const [showAudit, setShowAudit] = useState(false);
   return (
     <Section title={protocol.name}>
-      <Message>{`${rxSettingLabel(protocol.careSetting)} · ${rxAuditLabel(protocol)}`}</Message>
+      <Message>{`v${protocol.version} · ${rxSettingLabel(protocol.careSetting)} · ${rxAuditLabel(protocol)}`}</Message>
       {protocol.sourcePages?.length ? (
         <Message>{`Páginas do guia ${protocol.sourcePages.map(({ page }) => page).join(", ")}`}</Message>
       ) : null}
@@ -156,6 +172,16 @@ function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
             </Fragment>
           ))
         : null}
+      <ClinicalReviewSection
+        key={`${protocol.protocolId}/${protocol.version}`}
+        hub={hub}
+        canWrite={canWrite}
+        itemKind="rx_protocol"
+        itemId={protocol.protocolId}
+        currentVersion={protocol.version}
+        consultativeOnly={!protocol.issuanceEligible}
+        defaultSourceReference={protocol.references[0]}
+      />
     </Section>
   );
 }

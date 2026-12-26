@@ -21,6 +21,7 @@ import {
 } from "@pluma/contracts/clinical/encounter-documents";
 import {
   assistantMemorySchema,
+  clinicalLibraryReviewSchema,
   documentTemplateSchema,
   knowledgeDocumentSchema,
   savedPromptSchema,
@@ -183,6 +184,11 @@ export const clinicalRecordDefinitions = {
     knowledgeDocumentSchema,
     ["KnowledgeDocumentCreated.v1", "KnowledgeDocumentUpdated.v1", "KnowledgeDocumentDeleted.v1"],
     { allowsTombstone: true },
+  ),
+  clinicalLibraryReview: recordDefinition(
+    clinicalLibraryReviewSchema,
+    ["ClinicalLibraryReviewRecorded.v1", "ClinicalLibraryReviewUpdated.v1"],
+    { permission: "clinical:write" },
   ),
   assistantThread: recordDefinition(
     storedAssistantThread,

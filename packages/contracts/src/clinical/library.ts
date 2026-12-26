@@ -1,6 +1,7 @@
 import { Schema, Struct } from "effect";
-import { withFieldDefault } from "../schema";
-import { idSchema, isoDateTimeSchema, jsonValueSchema } from "../shared";
+import { roleSchema } from "../permissions";
+import { NonEmptyString, withFieldDefault } from "../schema";
+import { calendarDateSchema, idSchema, isoDateTimeSchema, jsonValueSchema } from "../shared";
 import { purposeTemplateMetadataSchema } from "./document-purpose-fields";
 import { templateWorkflowSchema } from "./template-workflow";
 export * from "./template-workflow";
@@ -160,6 +161,94 @@ export const knowledgeSearchHitSchema = Schema.Struct({
   score: Schema.Finite,
 }).mapFields(Struct.map(Schema.mutableKey));
 
+export const clinicalLibraryItemKindSchema = Schema.Literals(["medcalc", "rx_protocol"]);
+export const clinicalLibraryReviewStatusSchema = Schema.Literals([
+  "pending",
+  "approved",
+  "limited",
+]);
+
+export const clinicalLibraryAssociatedCalculationSchema = Schema.Struct({
+  calculatorId: NonEmptyString,
+  calculatorVersion: NonEmptyString,
+  verificationStatus: Schema.optionalKey(
+    Schema.Literals(["source-verified", "partially-verified", "compiled-only", "unverified"]),
+  ),
+}).mapFields(Struct.map(Schema.mutableKey));
+
+export const clinicalLibraryTemporalProvenanceSchema = Schema.Struct({
+  reviewedAt: isoDateTimeSchema,
+  sourceCheckedAt: Schema.optionalKey(calendarDateSchema),
+  sourceReference: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(400))),
+  validUntil: Schema.optionalKey(calendarDateSchema),
+}).mapFields(Struct.map(Schema.mutableKey));
+
+const reviewConstraint = (review: {
+  readonly status: "pending" | "approved" | "limited";
+  readonly humanReviewConfirmed: boolean;
+  readonly divergenceReason?: string | undefined;
+  readonly sourceCheckedAt?: string | undefined;
+  readonly validUntil?: string | undefined;
+  readonly temporalProvenance?: {
+    readonly sourceCheckedAt?: string | undefined;
+    readonly validUntil?: string | undefined;
+  };
+}) => {
+  if (review.status === "approved" && !review.humanReviewConfirmed) {
+    return "Aprovação clínica exige confirmação explícita da revisão humana.";
+  }
+  if (review.status === "pending" && review.humanReviewConfirmed) {
+    return "Estado pendente não pode marcar revisão humana como concluída.";
+  }
+  if (review.status === "limited" && !review.divergenceReason?.trim()) {
+    return "Estado limitado exige motivo de divergência ou limitação.";
+  }
+  const checkedAt = review.temporalProvenance?.sourceCheckedAt ?? review.sourceCheckedAt;
+  const until = review.temporalProvenance?.validUntil ?? review.validUntil;
+  if (checkedAt && until && until < checkedAt) {
+    return "A data de reavaliação deve ser igual ou posterior à conferência da fonte.";
+  }
+  return undefined;
+};
+
+export const clinicalLibraryReviewSchema = Schema.Struct({
+  id: idSchema,
+  itemKind: clinicalLibraryItemKindSchema,
+  itemId: NonEmptyString,
+  itemVersion: NonEmptyString,
+  variantId: Schema.optionalKey(NonEmptyString),
+  status: clinicalLibraryReviewStatusSchema,
+  humanReviewConfirmed: Schema.Boolean,
+  divergenceReason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1000))),
+  associatedCalculation: Schema.optionalKey(clinicalLibraryAssociatedCalculationSchema),
+  temporalProvenance: clinicalLibraryTemporalProvenanceSchema,
+  reviewedByUserId: NonEmptyString,
+  reviewedByName: NonEmptyString,
+  reviewedByRole: roleSchema,
+  notes: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))),
+  createdAt: isoDateTimeSchema,
+  updatedAt: isoDateTimeSchema,
+})
+  .mapFields(Struct.map(Schema.mutableKey))
+  .check(Schema.makeFilter(reviewConstraint));
+
+export const recordClinicalLibraryReviewInputSchema = Schema.Struct({
+  itemKind: clinicalLibraryItemKindSchema,
+  itemId: NonEmptyString,
+  itemVersion: NonEmptyString,
+  variantId: Schema.optionalKey(NonEmptyString),
+  status: clinicalLibraryReviewStatusSchema,
+  humanReviewConfirmed: withFieldDefault(Schema.Boolean, () => false),
+  divergenceReason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1000))),
+  associatedCalculation: Schema.optionalKey(clinicalLibraryAssociatedCalculationSchema),
+  sourceCheckedAt: Schema.optionalKey(calendarDateSchema),
+  sourceReference: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(400))),
+  validUntil: Schema.optionalKey(calendarDateSchema),
+  notes: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))),
+})
+  .mapFields(Struct.map(Schema.mutableKey))
+  .check(Schema.makeFilter(reviewConstraint));
+
 export type LibraryScope = Schema.Schema.Type<typeof libraryScopeSchema>;
 export type DocumentTemplate = Schema.Schema.Type<typeof documentTemplateSchema>;
 export type CreateDocumentTemplateInput = Schema.Schema.Type<
@@ -183,3 +272,45 @@ export type CreateKnowledgeDocumentInput = Schema.Schema.Type<
   typeof createKnowledgeDocumentInputSchema
 >;
 export type KnowledgeSearchHit = Schema.Schema.Type<typeof knowledgeSearchHitSchema>;
+export type ClinicalLibraryItemKind = Schema.Schema.Type<typeof clinicalLibraryItemKindSchema>;
+export type ClinicalLibraryReviewStatus = Schema.Schema.Type<
+  typeof clinicalLibraryReviewStatusSchema
+>;
+export type ClinicalLibraryReview = Schema.Schema.Type<typeof clinicalLibraryReviewSchema>;
+export type RecordClinicalLibraryReviewInput = Schema.Schema.Type<
+  typeof recordClinicalLibraryReviewInputSchema
+>;
+
+export function resolveVersionedLibraryReview(
+  reviews: readonly ClinicalLibraryReview[],
+  target: {
+    readonly itemKind: ClinicalLibraryItemKind;
+    readonly itemId: string;
+    readonly currentVersion: string;
+    readonly variantId?: string | undefined;
+  },
+) {
+  const matching = reviews
+    .filter(
+      (review) =>
+        review.itemKind === target.itemKind &&
+        review.itemId === target.itemId &&
+        (target.variantId === undefined
+          ? review.variantId === undefined
+          : review.variantId === target.variantId),
+    )
+    .toSorted(
+      (a, b) =>
+        Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.updatedAt.localeCompare(a.updatedAt),
+    );
+  const currentReview =
+    matching.find((review) => review.itemVersion === target.currentVersion) ?? null;
+  const priorVersions = matching.filter((review) => review.itemVersion !== target.currentVersion);
+  const effectiveStatus: ClinicalLibraryReviewStatus = currentReview?.status ?? "pending";
+  return {
+    currentReview,
+    priorVersions,
+    effectiveStatus,
+    humanReviewConfirmed: currentReview?.humanReviewConfirmed === true,
+  };
+}

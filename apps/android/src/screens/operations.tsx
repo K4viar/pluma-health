@@ -54,6 +54,7 @@ const entityTypeLabels: Readonly<Partial<Record<string, string>>> = {
   savedPrompt: "Prompt salvo",
   assistantMemory: "Memória do assistente",
   knowledgeDocument: "Base de conhecimento",
+  clinicalLibraryReview: "Revisão da biblioteca clínica",
   assistantThread: "Conversa do assistente",
   clinicService: "Serviço da clínica",
   clinicLocation: "Local de atendimento",

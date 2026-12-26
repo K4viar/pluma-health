@@ -52,7 +52,7 @@ export default function PatientAgeInput({
               data-testid="days-input"
               inputMode="numeric"
               min={0}
-              max={30}
+              max={14}
               value={String(days)}
               unit="dias"
               onChange={setDays}

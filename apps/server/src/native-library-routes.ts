@@ -1,7 +1,10 @@
 import { Schema } from "effect";
 import type { Context, Hono } from "hono";
 import { idSchema } from "@pluma/contracts/shared";
-import { libraryScopeSchema } from "@pluma/contracts/clinical/library";
+import {
+  clinicalLibraryItemKindSchema,
+  libraryScopeSchema,
+} from "@pluma/contracts/clinical/library";
 import type { NativeClinicalRunner } from "./native-clinical-routes";
 
 const base = "/api/library";
@@ -31,6 +34,11 @@ const promptQuerySchema = Schema.Struct({
 });
 const reasonSchema = Schema.Struct({
   reason: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500))),
+});
+const clinicalReviewQuerySchema = Schema.Struct({
+  itemKind: Schema.optional(clinicalLibraryItemKindSchema),
+  itemId: Schema.optional(short),
+  itemVersion: Schema.optional(short),
 });
 
 const id = (c: Context) => Schema.decodeUnknownSync(idSchema)(c.req.param("id"));
@@ -197,5 +205,25 @@ export function registerNativeLibraryRoutes(app: Hono, run: NativeClinicalRunner
         return library.searchKnowledge(input.query, input.limit);
       }),
     });
+  });
+
+  app.get(`${base}/clinical-reviews`, async (c) =>
+    c.json({
+      reviews: await run(c, "records:read", ({ library }) => {
+        const query = Schema.decodeUnknownSync(clinicalReviewQuerySchema)(c.req.query());
+        return library.listClinicalLibraryReviews(query);
+      }),
+    }),
+  );
+  app.post(`${base}/clinical-reviews`, async (c) => {
+    const body: unknown = await c.req.json();
+    return c.json(
+      {
+        review: await run(c, "clinical:write", ({ library }) =>
+          library.recordClinicalLibraryReview(body),
+        ),
+      },
+      201,
+    );
   });
 }

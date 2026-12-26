@@ -185,6 +185,8 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "LetterheadCreated.v1": "Papel timbrado criado",
   "LetterheadUpdated.v1": "Papel timbrado atualizado",
   "LetterheadDeleted.v1": "Papel timbrado removido",
+  "ClinicalLibraryReviewRecorded.v1": "Revisão da biblioteca clínica registrada",
+  "ClinicalLibraryReviewUpdated.v1": "Revisão da biblioteca clínica atualizada",
   "ClinicServiceCreated.v1": "Serviço da clínica criado",
   "ClinicServiceUpdated.v1": "Serviço da clínica atualizado",
   "ClinicServiceDeleted.v1": "Serviço da clínica removido",

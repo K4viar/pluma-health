@@ -745,3 +745,91 @@ test("tracked exam opens an explicit result review without closing the identical
     "Aguardando resultado",
   );
 });
+
+test("Phase 5 contracts: pediatric BMI measurement date, bilirubin bounds, and versioned clinical library review", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+
+  // 1. Pediatric BMI uses explicit measurement date and rejects ambiguous thousands grouping
+  await page.goto("/calculators/bmi-universal");
+  await page.getByRole("button", { name: "Pediátrico", exact: true }).click();
+  await page.getByLabel("Data de Nascimento", { exact: true }).fill("2024-01-15");
+  const measurementDate = page.getByLabel("Data da medida", { exact: true });
+  await measurementDate.fill("2024-07-15");
+  await page.locator("#growth-weight").fill("3.200");
+  await page.locator("#growth-weight").blur();
+  await expect(
+    page.getByText(/Use vírgula para decimais e retire o separador de milhar\./u),
+  ).toBeVisible();
+  await page.locator("#growth-weight").fill("7.9");
+  await page.locator("#growth-height").fill("67.6");
+  await page.getByRole("button", { name: "Masculino", exact: true }).click();
+  await expect(page.getByText("0-23 meses (WHO) • IMC (kg/m²)")).toBeVisible();
+  await page.getByText("Entradas utilizadas", { exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Entradas utilizadas" }).getByText("6 meses", { exact: true }),
+  ).toBeVisible();
+  await measurementDate.fill("2023-12-01");
+  await measurementDate.blur();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "A data da medida não pode anteceder a data de nascimento." }),
+  ).toBeVisible();
+
+  // 2. Neonatal bilirubin rejects ambiguous thousands and >60 mg/dL, while accepting 0 mg/dL
+  await page.goto("/calculators/neonatal-bilirubin?tool=bhutani");
+  await page.getByTestId("days-input").fill("1");
+  await page.getByTestId("hours-input").fill("0");
+  const bilirubinInput = page.getByTestId("bilirubin-value-input");
+  const addBilirubinButton = page.getByTestId("add-measurement-button");
+  await bilirubinInput.fill("1.200");
+  await bilirubinInput.blur();
+  await expect(addBilirubinButton).toBeDisabled();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: /Use vírgula para decimais e retire o separador de milhar\./u }),
+  ).toBeVisible();
+  await bilirubinInput.fill("61");
+  await bilirubinInput.blur();
+  await expect(addBilirubinButton).toBeDisabled();
+  await expect(page.getByRole("alert").filter({ hasText: /entre 0 e 60 mg\/dL/u })).toBeVisible();
+  await bilirubinInput.fill("0");
+  await expect(addBilirubinButton).toBeEnabled();
+  await addBilirubinButton.click();
+  await expect(
+    page.getByRole("button", { name: "Remover medição 0.0 mg/dL em 24 horas" }),
+  ).toBeVisible();
+
+  // 3. Versioned clinical review on MedCalc QTc: requires explicit human confirmation, persists across reload, dark+mobile+a11y
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  await page.goto("/calculators/qtc-arrhythmia-risk");
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
+  const reviewPanel = page.getByTestId("clinical-library-review-panel");
+  await expect(reviewPanel).toBeVisible();
+  await expect(reviewPanel).toContainText("Revisão pendente");
+  const openBtn = reviewPanel.getByRole("button", { name: "Registrar revisão", exact: true });
+  await openBtn.focus();
+  await expect(openBtn).toBeFocused();
+  await openBtn.click();
+  await reviewPanel.getByLabel("Estado da revisão", { exact: true }).selectOption("approved");
+  await reviewPanel.getByRole("button", { name: "Salvar revisão da versão", exact: true }).click();
+  await expect(
+    reviewPanel.getByRole("alert").filter({ hasText: "Confirme explicitamente" }),
+  ).toBeVisible();
+  await reviewPanel.getByRole("checkbox").check();
+  await reviewPanel.getByLabel("Data da conferência da fonte", { exact: true }).fill("2026-12-20");
+  await reviewPanel.getByRole("button", { name: "Salvar revisão da versão", exact: true }).click();
+  await expect(reviewPanel).toContainText("Revisão humana registrada");
+  await page.reload();
+  await expect(page.getByTestId("clinical-library-review-panel")).toContainText(
+    "Revisão humana registrada",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await expectNoSeriousAccessibilityViolations(page);
+});
