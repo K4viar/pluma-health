@@ -254,18 +254,18 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
           result._tag === "None" ||
           result.value._tag === "Failure"
         ) {
-          if (queueFollowups) {
-            yield* authorize(recording.access, () => undefined);
-            yield* ai.reportProposalGeneration(
-              vault,
-              actor,
-              scope,
-              id,
-              recording.access.sessionId,
-              choiceAt,
-              "transcription_failed",
-            );
-          }
+          // Expiry has no waiting audio.stop client. Tell the authorized clinical
+          // workspace that the sealed audio has an incomplete transcript; do not queue inference.
+          yield* authorize(recording.access, () => undefined);
+          yield* ai.reportProposalGeneration(
+            vault,
+            actor,
+            scope,
+            id,
+            recording.access.sessionId,
+            choiceAt,
+            "transcription_failed",
+          );
           return {
             streamId: id,
             warning:
@@ -531,10 +531,18 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
             const access = { ...initial, scope: { ...scope, aiChoiceAt: choiceAt } };
             // New inference is distinct from sealing already accepted audio. A queued
             // retry or buffered frame cannot use a superseded session, choice or route.
-            const dispatch = <T>(work: (repo: NativeClinicalRepository) => T) =>
+            const expired = () => (access.captureExpiresAt ?? Infinity) <= Date.now();
+            let handedToRecognizer = false;
+            const withSpeechAuthority = <T>(
+              step: "dispatch" | "settle",
+              work: (repo: NativeClinicalRepository) => T,
+            ) =>
               authorize(access, (repo) => {
                 const { context } = repo;
-                if ((access.captureExpiresAt ?? Infinity) <= Date.now())
+                // Expiry closes the microphone, not the clinician's chart. Only an output
+                // from previously admitted input may settle; withdrawals of the clinical
+                // grant, changes of route, logout and vault changes are never exempt.
+                if (expired() && (step === "dispatch" || !handedToRecognizer))
                   throw new AppError("A autorização de captura expirou.", 401);
                 if (config.execution === "device") return work(repo);
                 const personal = aiSettings(context);
@@ -547,6 +555,8 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                   throw new AppError("A rota de transcrição mudou. Inicie uma nova gravação.", 409);
                 return work(repo);
               });
+            const dispatch = <T>(work: (repo: NativeClinicalRepository) => T) =>
+              withSpeechAuthority("dispatch", work);
             const verifyDispatch = dispatch(() => undefined);
             const beforeSend = (signal: AbortSignal) =>
               Effect.runPromise(verifyDispatch, { signal });
@@ -559,7 +569,16 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                 if (sequence < capture.nextSequence) {
                   return verifyDispatch.pipe(
                     Effect.andThen(audio.readStagedFrame(streamId, sequence)),
-                    Effect.map((frame) => [frame, sequence + 1] as const),
+                    Effect.flatMap((frame) => {
+                      if (expired()) {
+                        frame.fill(0);
+                        return Effect.fail(
+                          new AiPipelineError({ message: "A autorização de captura expirou." }),
+                        );
+                      }
+                      handedToRecognizer = true;
+                      return Effect.succeed([frame, sequence + 1] as const);
+                    }),
                     Effect.mapError(
                       () => new AiPipelineError({ message: "Falha ao ler o áudio temporário." }),
                     ),
@@ -612,7 +631,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                 const payload =
                   event.kind === "interim"
                     ? event
-                    : yield* dispatch(({ context }) =>
+                    : yield* withSpeechAuthority("settle", ({ context }) =>
                         transcripts.accept(
                           context,
                           deviceTurns ? { ...event, recognition: "device" as const } : event,
