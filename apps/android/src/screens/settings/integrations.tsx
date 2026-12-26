@@ -84,13 +84,12 @@ function ApiKeys({ hub }: { hub: Hub }) {
       />
 
       {apiKeyScopeSchema.literals.map((s) => (
-        <Action
+        <SwitchRow
           key={s}
-          secondary
-          checked={scopes.includes(s)}
           label={scopeLabels[s]}
-          onPress={() =>
-            setScopes(scopes.includes(s) ? scopes.filter((v) => v !== s) : [...scopes, s])
+          value={scopes.includes(s)}
+          onValueChange={(enabled) =>
+            setScopes(enabled ? [...scopes, s] : scopes.filter((v) => v !== s))
           }
         />
       ))}

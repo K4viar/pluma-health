@@ -460,7 +460,7 @@ export function VaultSecurity({ hub }: ScreenProps) {
                 />
               </Section>
               {s.methods.osKeyringAvailable && (
-                <Section title="Desbloqueio pelo sistema do hub">
+                <Section title="Desbloqueio pelo sistema do servidor">
                   <Field
                     label="Senha mestra atual para o desbloqueio pelo sistema"
                     secureTextEntry
@@ -471,11 +471,11 @@ export function VaultSecurity({ hub }: ScreenProps) {
                     variant="secondary"
                     label={
                       s.methods.osKeyring
-                        ? "Desativar desbloqueio pelo sistema do hub"
-                        : "Ativar desbloqueio pelo sistema do hub"
+                        ? "Desativar desbloqueio pelo sistema do servidor"
+                        : "Ativar desbloqueio pelo sistema do servidor"
                     }
                     disabled={!osPass}
-                    confirm="Alterar o desbloqueio pelo sistema do hub?"
+                    confirm="Alterar o desbloqueio pelo sistema do servidor?"
                     run={() =>
                       hub.vault.setOsUnlock({
                         currentPassword: osPass,

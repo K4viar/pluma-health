@@ -10,6 +10,7 @@ import {
   type PendingItem,
 } from "@pluma/contracts/clinical/workspace-ops";
 import type { ScreenProps } from "../navigation";
+import { useDisplayClock } from "../display-clock";
 import { useTheme } from "../theme";
 import {
   Action,
@@ -89,8 +90,28 @@ const entityTypeLabels: Readonly<Partial<Record<string, string>>> = {
   draft: "Rascunho",
 };
 
+const priorityRank: Record<PendingItem["priority"], number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+function comparePending(left: PendingItem, right: PendingItem, nowMs: number) {
+  const leftOverdue =
+    left.status === "open" && Boolean(left.dueAt && Date.parse(left.dueAt) < nowMs);
+  const rightOverdue =
+    right.status === "open" && Boolean(right.dueAt && Date.parse(right.dueAt) < nowMs);
+  if (leftOverdue !== rightOverdue) return leftOverdue ? -1 : 1;
+  if (priorityRank[left.priority] !== priorityRank[right.priority])
+    return priorityRank[left.priority] - priorityRank[right.priority];
+  if (left.dueAt && right.dueAt) return Date.parse(left.dueAt) - Date.parse(right.dueAt);
+  if (left.dueAt !== right.dueAt) return left.dueAt ? -1 : 1;
+  return Date.parse(right.createdAt) - Date.parse(left.createdAt);
+}
+
 export function Pending({ hub, user, open }: ScreenProps) {
   const { colors } = useTheme();
+  const nowMs = useDisplayClock(30_000);
   const [scope, setScope] = useState<"mine" | "area" | "all">("mine");
   const [status, setStatus] = useState<PendingItem["status"]>("open");
   const [title, setTitle] = useState("");
@@ -197,24 +218,26 @@ export function Pending({ hub, user, open }: ScreenProps) {
       ) : null}
 
       <Load query={list}>
-        {({ items }) =>
-          items.length ? (
+        {({ items }) => {
+          const ordered = items.toSorted((left, right) => comparePending(left, right, nowMs));
+          return ordered.length ? (
             <View style={styles.list}>
-              {items.map((item) => (
+              {ordered.map((item) => (
                 <Section key={item.id}>
                   <View style={styles.badgeRow}>
                     <Text style={[styles.metaText, { color: colors.muted }]}>
                       {areas.find(([v]) => v === item.area)?.[1] ?? item.area}
-                      {" · Prioridade "}
-                      {(
-                        priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority
-                      ).toLocaleLowerCase("pt-BR")}
+                      {item.priority === "high" && item.status === "open"
+                        ? ""
+                        : ` · Prioridade ${(
+                            priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority
+                          ).toLocaleLowerCase("pt-BR")}`}
                       {item.status === "done" ? " · Concluída" : ""}
                     </Text>
                     {item.priority === "high" && item.status === "open" ? (
                       <Badge tone="red">Prioridade alta</Badge>
                     ) : null}
-                    {item.status === "open" && item.dueAt && Date.parse(item.dueAt) < Date.now() ? (
+                    {item.status === "open" && item.dueAt && Date.parse(item.dueAt) < nowMs ? (
                       <Badge tone="amber">Atrasada</Badge>
                     ) : null}
                   </View>
@@ -274,8 +297,8 @@ export function Pending({ hub, user, open }: ScreenProps) {
             <EmptyState icon="list-todo" title="Nenhuma pendência neste filtro">
               Crie uma nova pendência ou altere o filtro de responsabilidade.
             </EmptyState>
-          )
-        }
+          );
+        }}
       </Load>
     </Screen>
   );
@@ -297,7 +320,7 @@ export function Audit({ hub, user }: ScreenProps) {
           {({ auditEvents }) => (
             <Section
               title="Eventos recentes"
-              description={`Últimos ${auditEvents.length} registros encadeados`}
+              description={`Últimos ${auditEvents.length} registros`}
               icon="file-clock"
             >
               {!auditEvents.length ? (
@@ -390,7 +413,7 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
                   size="sm"
                   variant="soft"
                   icon="check"
-                  label="Marcar todos"
+                  label="Marcar todos como lidos"
                   run={() => hub.request("/api/notifications/read-all", ok, { method: "POST" })}
                 />
               ) : undefined
@@ -440,7 +463,6 @@ export function Alerts({ hub }: Pick<ScreenProps, "hub">) {
                         </Text>
                       </View>
                       {a.body ? <Message muted>{a.body}</Message> : null}
-                      {unread ? <Message muted>Toque para marcar como lido</Message> : null}
                     </Pressable>
                   );
                 })}

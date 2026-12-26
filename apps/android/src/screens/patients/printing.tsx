@@ -60,7 +60,7 @@ export function PrintScreen(props: ScreenProps & { kind: Kind; id: string }) {
   if (epoch === null || !roleHasPermission(user.role, "records:read"))
     return (
       <Screen title={titles[kind]} icon="printer">
-        <Action label="Voltar" onPress={back} />
+        <Action variant="secondary" label="Voltar" onPress={back} />
         <Message error>Acesso indisponível.</Message>
       </Screen>
     );
@@ -400,7 +400,7 @@ function ChartSummaryScreen({ hub, id, back }: ScreenProps & { id: string }) {
   });
   return (
     <Screen title={titles.chartSummary} icon="printer">
-      <Action label="Voltar" icon="arrow-left" onPress={back} />
+      <Action variant="secondary" label="Voltar" icon="arrow-left" onPress={back} />
       {query.isPending && <Message activity="load">Preparando resumo…</Message>}
       {query.error && <Message error>{formatUserError(query.error)}</Message>}
       {query.data && (

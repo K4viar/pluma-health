@@ -190,7 +190,10 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                       {appointmentTime(appointment.startsAt)}
                     </Text>
                     <Text style={[styles.durationText, { color: colors.muted }]}>
-                      · {appointment.durationMinutes} min · {statusMeta.label}
+                      · {appointment.durationMinutes} min
+                      {appointment.status === "cancelled" || appointment.status === "no_show"
+                        ? ""
+                        : ` · ${statusMeta.label}`}
                     </Text>
                   </View>
                   <View style={styles.badgeCluster}>
@@ -542,11 +545,7 @@ export function AppointmentForm({
           setId(null);
         }}
       />
-      {patientId ? (
-        <Badge tone="green" icon="check">
-          Paciente vinculado ao prontuário
-        </Badge>
-      ) : null}
+      {patientId ? <Message muted>Paciente vinculado ao prontuário.</Message> : null}
       {!patientId && matches.data?.patients.length ? (
         <Section subtle title="Pacientes encontrados">
           {matches.data.patients.map((p, index) => (
@@ -564,7 +563,7 @@ export function AppointmentForm({
           ))}
         </Section>
       ) : null}
-      <Message>Horário da clínica: America/Sao_Paulo.</Message>
+      <Message>Horário de Brasília.</Message>
       <View style={styles.fieldRow}>
         <View style={styles.fieldHalf}>
           <DateField label="Data" value={day} onChangeText={setDay} clearable={false} />
@@ -1022,18 +1021,20 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                 }}
               />
             ) : null}
-            <SelectField
-              label="Profissionais"
-              value={clinician}
-              options={[
-                ["", "Todos"],
-                ...(professionals.data ?? []).map((p) => [p.id, p.name] as const),
-              ]}
-              onChange={(value) => {
-                setClinician(value);
-                setOffset(0);
-              }}
-            />
+            {(professionals.data?.length ?? 0) > 1 || clinician ? (
+              <SelectField
+                label="Profissionais"
+                value={clinician}
+                options={[
+                  ["", "Todos"],
+                  ...(professionals.data ?? []).map((p) => [p.id, p.name] as const),
+                ]}
+                onChange={(value) => {
+                  setClinician(value);
+                  setOffset(0);
+                }}
+              />
+            ) : null}
             {professionals.isError && (
               <Message error>Não foi possível carregar profissionais.</Message>
             )}
@@ -1228,19 +1229,13 @@ export function Encounters({ hub, user, open }: ScreenProps) {
                   <Row
                     avatar={e.patientName}
                     title={e.patientName}
-                    detail={`${e.title || "Consulta"} · ${dateTime(e.startedAt)}`}
+                    detail={`${e.title || "Consulta"} · ${dateTime(e.startedAt)}${filter !== "trash" && e.status === "completed" ? " · Concluído" : ""}`}
                     badge={
-                      <Badge
-                        tone={
-                          filter === "trash" ? "red" : e.status === "in_progress" ? "blue" : "green"
-                        }
-                      >
-                        {filter === "trash"
-                          ? "Lixeira"
-                          : e.status === "in_progress"
-                            ? "Em andamento"
-                            : "Concluído"}
-                      </Badge>
+                      filter === "trash" ? (
+                        <Badge tone="red">Lixeira</Badge>
+                      ) : e.status === "in_progress" ? (
+                        <Badge tone="blue">Em andamento</Badge>
+                      ) : undefined
                     }
                     last={index === encounters.length - 1 && !(canWrite && filter === "trash")}
                     onPress={

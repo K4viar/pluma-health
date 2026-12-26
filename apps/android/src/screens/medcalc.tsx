@@ -1129,7 +1129,9 @@ function ResultField({ title, value }: { title: string; value: unknown }) {
     if (typeof metric === "number" || typeof metric === "string") {
       const unit = typeof value.unit === "string" ? ` ${value.unit}` : "";
       const points =
-        typeof value.points === "number" ? ` (${displayValue(value.points)} pontos)` : "";
+        typeof value.points === "number"
+          ? ` (${displayValue(value.points)} ${Math.abs(value.points) === 1 ? "ponto" : "pontos"})`
+          : "";
       const details = Object.entries(value).filter(
         ([key]) => !["label", "value", "unit", "points"].includes(key),
       );

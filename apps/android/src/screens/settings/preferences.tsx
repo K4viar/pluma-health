@@ -35,14 +35,16 @@ export function Trash({ hub, user }: ScreenProps) {
               <Fragment key={t.entityType + t.entityId}>
                 <Row
                   title={t.title}
-                  detail={t.subtitle + " · " + dateTime(t.deletedAt) + " · " + t.deletedByName}
+                  detail={[t.subtitle, dateTime(t.deletedAt), t.deletedByName]
+                    .filter(Boolean)
+                    .join(" · ")}
                   last={index === r.items.length - 1}
                 />
                 {!!t.reason && <Message>{t.reason}</Message>}
                 {roleHasPermission(user.role, "clinical:write") && (
                   <Save
                     variant="secondary"
-                    label={"Restaurar " + t.title}
+                    label="Restaurar"
                     confirm={"Restaurar “" + t.title + "”?"}
                     run={() =>
                       hub.request("/api/trash/restore", ok, {
