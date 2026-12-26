@@ -53,15 +53,15 @@ export function EncounterCompletionReview({
           </p>
         </header>
         <div className="min-h-0 overflow-y-auto overscroll-contain p-4">
-          <ul className="grid gap-2">
+          <ul className="grid gap-1">
             {fields.map(({ label, complete }) => (
               <li
                 key={label}
-                className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${
+                className={
                   complete
-                    ? "border-clinical-border bg-clinical-surface text-clinical-text"
-                    : "border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink"
-                }`}
+                    ? "flex items-center gap-2 px-1 py-1 text-sm text-clinical-muted"
+                    : "flex items-center gap-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface px-3 py-2 text-sm text-clinical-warning-ink"
+                }
               >
                 {complete ? (
                   <CheckCircle2 size={16} aria-hidden="true" />

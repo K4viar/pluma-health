@@ -460,7 +460,7 @@ export function Dialog({
           </View>
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            style={styles.dialogScroll}
+            style={[styles.dialogScroll, { backgroundColor: colors.surfaceElevated }]}
             contentContainerStyle={styles.dialogContent}
           >
             {confirmation && finish ? (

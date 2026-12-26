@@ -20,6 +20,7 @@ import {
   CalculatorSegmentedControl,
   CalculatorResultNavigation,
   useAsyncClinicalEvaluation,
+  CalculatorChartSkeleton,
 } from "../../../../shared/components/calculator/index";
 import CopyButton from "../../../../shared/components/ui/CopyButton";
 import { AAP_RISK_FACTOR_LABELS } from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
@@ -517,7 +518,9 @@ export default function AapMode({ shared }: AapModeProps) {
             tone="periwinkle"
           >
             {chart?.ok && chart.value.protocol === "aap" ? (
-              <React.Suspense fallback={<output>Carregando gráfico…</output>}>
+              <React.Suspense
+                fallback={<CalculatorChartSkeleton label="Carregando gráfico de bilirrubina" />}
+              >
                 <ThresholdChart
                   chartMode="aap"
                   currentAgeHours={clinicalResult.latestMeasurement.ageHours}
@@ -526,8 +529,10 @@ export default function AapMode({ shared }: AapModeProps) {
                   exchange={chart.value.exchange}
                 />
               </React.Suspense>
+            ) : chart?.ok === false ? (
+              <p role="alert">{chart.reason}</p>
             ) : (
-              <p aria-live="polite">{chart?.ok === false ? chart.reason : "Carregando curva..."}</p>
+              <CalculatorChartSkeleton label="Carregando curva de bilirrubina" />
             )}
           </CalculatorChartPanel>
         ) : null}

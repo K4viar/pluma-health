@@ -151,7 +151,7 @@ export function PopoverLayer({
         : "origin-top-left";
   const overflowClassName = menu
     ? "max-h-[min(22rem,60dvh)] overflow-auto sm:max-h-none sm:overflow-visible"
-    : "max-h-[min(22rem,60dvh)] overflow-auto";
+    : "max-h-[min(36rem,calc(100dvh-4rem))] overflow-auto overscroll-contain";
   const panelClassName = `app-popover ${side === "top" ? "app-popover-top" : ""} ${originClassName} absolute z-30 m-0 ${overflowClassName} w-max min-w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-clinical-border bg-clinical-surface-elevated p-1.5 text-clinical-text shadow-md ${align === "end" ? "right-0 left-auto" : "left-0 right-auto"} ${side === "top" ? "bottom-full top-auto mb-1.5" : "top-full bottom-auto mt-1.5"} ${className}`;
 
   return (

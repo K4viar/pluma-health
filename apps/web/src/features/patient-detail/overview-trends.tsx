@@ -347,17 +347,21 @@ export function OverviewTrends({
   return (
     <div className="grid min-w-0 gap-2.5">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="min-w-0 flex-1 basis-48">
-          <Field label="Parâmetro">
-            <Select value={current.id} onChange={(event) => selectGroup(event.target.value)}>
-              {groups.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label} ({item.unit})
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
+        {groups.length > 8 ? (
+          <div className="min-w-0 flex-1 basis-64">
+            <Field label="Parâmetro">
+              <Select value={current.id} onChange={(event) => selectGroup(event.target.value)}>
+                {groups.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label} ({item.unit})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+        ) : (
+          <span className="text-xs font-medium text-clinical-muted">Parâmetro</span>
+        )}
         {hasReferenceBand ? (
           <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-xs text-clinical-text">
             <input

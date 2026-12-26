@@ -710,21 +710,20 @@ function ShellBody({
         <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
           <BrandMark size="sm" subtitle="Prontuário local" />
           <View style={styles.drawerHeaderRight}>
-            {width >= 380 ? (
-              <View>
-                <Badge tone={connected ? "green" : "amber"} dot>
-                  {connected ? "Online" : "Sinc."}
-                </Badge>
-              </View>
-            ) : (
-              <View
-                accessibilityLabel={connected ? "Online" : "Sincronizando"}
-                style={[
-                  styles.connectionDot,
-                  { backgroundColor: connected ? colors.success : colors.warning },
-                ]}
-              />
-            )}
+            {!connected ? (
+              width >= 380 ? (
+                <View>
+                  <Badge tone="amber" dot>
+                    Sinc.
+                  </Badge>
+                </View>
+              ) : (
+                <View
+                  accessibilityLabel="Sincronizando"
+                  style={[styles.connectionDot, { backgroundColor: colors.warning }]}
+                />
+              )
+            ) : null}
             <IconButton
               icon="x"
               label="Fechar menu"
@@ -893,7 +892,7 @@ function ShellBody({
               size="sm"
               variant="ghost"
               icon="log-out"
-              label="Trocar hub"
+              label="Trocar servidor"
               onPress={() => {
                 closeModals();
                 void hub.afterCapture(onDisconnect);

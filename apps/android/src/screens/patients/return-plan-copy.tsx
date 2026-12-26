@@ -72,7 +72,8 @@ export function ReturnPlanCopy({
             {formatDateTime(q.data.previous.completedAt)} · {q.data.previous.plan}
           </Message>
           <Action
-            label="Acrescentar ao rascunho"
+            label={apply.isPending ? "Acrescentando…" : "Acrescentar ao rascunho"}
+            loading={apply.isPending}
             disabled={disabled || q.isFetching || apply.isPending}
             onPress={() => apply.mutate()}
           />

@@ -125,24 +125,26 @@ export function PatientFilters({
             <option value="name">Nome A–Z</option>
           </Select>
           <div className="flex flex-wrap gap-2" aria-label="Dados cadastrais faltantes">
-            {fields.map(([field, label]) => (
-              <button
-                className={pillBase}
-                type="button"
-                key={field}
-                aria-pressed={missing === field}
-                disabled={!counts}
-                onClick={() => {
-                  setMissing(missing === field ? undefined : field);
-                  setOffset(0);
-                }}
-              >
-                {counts ? (
-                  <span className="font-semibold tabular-nums">{counts[field]}</span>
-                ) : null}{" "}
-                {label}
-              </button>
-            ))}
+            {fields
+              .filter(([field]) => !counts || counts[field] > 0 || missing === field)
+              .map(([field, label]) => (
+                <button
+                  className={pillBase}
+                  type="button"
+                  key={field}
+                  aria-pressed={missing === field}
+                  disabled={!counts}
+                  onClick={() => {
+                    setMissing(missing === field ? undefined : field);
+                    setOffset(0);
+                  }}
+                >
+                  {counts ? (
+                    <span className="font-semibold tabular-nums">{counts[field]}</span>
+                  ) : null}{" "}
+                  {label}
+                </button>
+              ))}
           </div>
         </div>
       </details>

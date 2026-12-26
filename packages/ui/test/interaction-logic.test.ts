@@ -8,6 +8,7 @@ import {
   pointInTriangle,
   runOptimistic,
   shouldKeepSubmenuOpen,
+  toastDismissesOnInteraction,
   toastLifetimeMs,
   toastStackTransform,
   tooltipDelayMs,
@@ -56,6 +57,17 @@ test("toast stack keeps only the front legible until expanded", () => {
   expect(toastStackTransform(2, true)).toEqual({ translateY: 0, scale: 1, opacity: 1 });
   expect(toastLifetimeMs(false, { plain: 6000, action: 12000 })).toBe(6000);
   expect(toastLifetimeMs(true, { plain: 6000, action: 12000 })).toBe(12000);
+});
+
+test("plain confirmation toasts dismiss on the next interaction; actions and errors stay", () => {
+  expect(toastDismissesOnInteraction({ tone: "success", hasAction: false })).toBe(true);
+  expect(toastDismissesOnInteraction({ hasAction: false })).toBe(true);
+  expect(toastDismissesOnInteraction({ tone: "success", hasAction: true })).toBe(false);
+  expect(toastDismissesOnInteraction({ tone: "danger", hasAction: false })).toBe(false);
+  expect(toastDismissesOnInteraction({ tone: "warning", hasAction: false })).toBe(false);
+  expect(toastDismissesOnInteraction({ tone: "success", hasAction: false, persistent: true })).toBe(
+    false,
+  );
 });
 
 test("optimistic change rolls back visibly when persistence fails", async () => {

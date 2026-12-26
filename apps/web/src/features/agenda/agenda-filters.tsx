@@ -34,7 +34,7 @@ export function AgendaFilters({
   setClinician: (clinician: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-end gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-3">
+    <div className="flex w-fit max-w-full flex-wrap items-end gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <fieldset
           aria-label="Visualização da agenda"

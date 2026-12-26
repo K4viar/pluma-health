@@ -314,7 +314,7 @@ export function PatientOverview({
       to="/patients/$patientId"
       params={{ patientId: patient.id }}
       search={{ tab: "consulta", encounterId }}
-      className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      className="inline-flex min-h-10 items-center gap-1 rounded-sm px-1 text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
     >
       {label}
       <ArrowRight size={12} aria-hidden="true" />
@@ -326,7 +326,7 @@ export function PatientOverview({
       params={{ patientId: patient.id }}
       search={{ tab }}
       hash={hash}
-      className="inline-flex min-h-9 items-center rounded-sm px-2 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      className="inline-flex min-h-10 items-center rounded-sm px-2 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
     >
       {label}
     </Link>
@@ -607,11 +607,19 @@ export function PatientOverview({
                     (a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt),
                   )[0];
                   const values = latestVitalValues(vitalSigns);
+                  const singleTakenAt =
+                    values.length > 1 && values.every((item) => item.takenAt === values[0]?.takenAt)
+                      ? values[0]?.takenAt
+                      : null;
                   return (
                     <>
                       {latest ? (
                         <>
-                          <Muted>Último valor de cada parâmetro, com sua data de aferição.</Muted>
+                          <Muted>
+                            {singleTakenAt
+                              ? `Último valor de cada parâmetro, aferido em ${formatDateTime(singleTakenAt)}.`
+                              : "Último valor de cada parâmetro, com sua data de aferição."}
+                          </Muted>
                           {values.length ? (
                             <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                               {values.map(({ label, values: readings, takenAt }) => (
@@ -620,17 +628,21 @@ export function PatientOverview({
                                   className="min-w-0 rounded-md bg-clinical-surface-subtle p-2"
                                 >
                                   <dt className="text-xs text-clinical-muted">{label}</dt>
-                                  <dd className="mt-1 break-words text-sm font-medium tabular-nums">
-                                    {readings.join(" · ")}
+                                  <dd className="mt-1 text-sm font-medium tabular-nums">
+                                    <span className="whitespace-nowrap">
+                                      {readings.join(" · ")}
+                                    </span>
                                     {readings.length > 1 ? (
                                       <span className="block text-xs font-normal text-clinical-muted">
                                         Registros no mesmo horário
                                       </span>
                                     ) : null}
                                   </dd>
-                                  <dd className="mt-0.5 text-[11px] tabular-nums text-clinical-muted">
-                                    {formatDateTime(takenAt)}
-                                  </dd>
+                                  {singleTakenAt ? null : (
+                                    <dd className="mt-0.5 text-[11px] tabular-nums text-clinical-muted">
+                                      {formatDateTime(takenAt)}
+                                    </dd>
+                                  )}
                                 </div>
                               ))}
                             </dl>
@@ -711,56 +723,77 @@ export function PatientOverview({
                 query={safety}
                 errorMessage="Segurança clínica indisponível. Não prescreva até recarregar."
               >
-                {({ entries, reviews }) => (
-                  <>
-                    <div className="divide-y divide-clinical-border">
-                      {safetySections.map(({ category, title }) => (
-                        <section key={category} className="min-w-0 py-2.5 first:pt-0 last:pb-0">
-                          <h3
-                            className={`mb-2 text-sm font-medium ${category === "allergy" || category === "alert" ? "text-clinical-danger-ink" : "text-clinical-text"}`}
-                          >
-                            {title}
-                          </h3>
-                          {reviews
-                            .filter((review) => review.category === category)
-                            .map((review) => (
-                              <p key={review.category} className="text-sm">
-                                {reviewPresentation(review).status}
-                              </p>
-                            ))}
-                          <PreviewList
-                            rows={entries
-                              .filter(
-                                (entry) => entry.category === category && entry.status === "active",
-                              )
-                              .map((entry) => ({
-                                id: entry.id,
-                                title: entry.label,
-                                detail: entry.details,
-                              }))}
-                            empty="Nenhum registro ativo."
-                            limit={
-                              category === "allergy" || category === "alert"
-                                ? Number.POSITIVE_INFINITY
-                                : 3
-                            }
-                          />
-                        </section>
-                      ))}
-                    </div>
-                    <Disclosure
-                      label={canWrite ? "Editar segurança" : "Ver histórico de segurança"}
-                    >
-                      <SafetyEntriesPanel
-                        canWrite={canWrite}
-                        patientId={patient.id}
-                        entries={entries}
-                        reviews={reviews}
-                        onSaved={refreshers.safety}
-                      />
-                    </Disclosure>
-                  </>
-                )}
+                {({ entries, reviews }) => {
+                  const needsReview = reviews.filter((review) => review.state === "needs_review");
+                  const bothNeedReview = needsReview.length > 1;
+                  return (
+                    <>
+                      {bothNeedReview ? (
+                        <p
+                          role="alert"
+                          className="mb-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-2.5 text-sm text-clinical-warning-ink"
+                        >
+                          Alergias e medicamentos: relato ou lista alterados; conciliação necessária
+                          antes de prescrever, em “Editar segurança” abaixo.
+                        </p>
+                      ) : null}
+                      <div className="divide-y divide-clinical-border">
+                        {safetySections.map(({ category, title }) => {
+                          const active = entries.filter(
+                            (entry) => entry.category === category && entry.status === "active",
+                          );
+                          const categoryReviews = reviews.filter(
+                            (review) => review.category === category,
+                          );
+                          return (
+                            <section key={category} className="min-w-0 py-2.5 first:pt-0 last:pb-0">
+                              <h3
+                                className={`mb-2 text-sm font-medium ${category === "allergy" || category === "alert" ? "text-clinical-danger-ink" : "text-clinical-text"}`}
+                              >
+                                {title}
+                              </h3>
+                              {categoryReviews
+                                .filter(
+                                  (review) => !(bothNeedReview && review.state === "needs_review"),
+                                )
+                                .map((review) => (
+                                  <p key={review.category} className="text-sm">
+                                    {reviewPresentation(review).status}
+                                  </p>
+                                ))}
+                              {active.length || !categoryReviews.length ? (
+                                <PreviewList
+                                  rows={active.map((entry) => ({
+                                    id: entry.id,
+                                    title: entry.label,
+                                    detail: entry.details,
+                                  }))}
+                                  empty="Nenhum registro ativo."
+                                  limit={
+                                    category === "allergy" || category === "alert"
+                                      ? Number.POSITIVE_INFINITY
+                                      : 3
+                                  }
+                                />
+                              ) : null}
+                            </section>
+                          );
+                        })}
+                      </div>
+                      <Disclosure
+                        label={canWrite ? "Editar segurança" : "Ver histórico de segurança"}
+                      >
+                        <SafetyEntriesPanel
+                          canWrite={canWrite}
+                          patientId={patient.id}
+                          entries={entries}
+                          reviews={reviews}
+                          onSaved={refreshers.safety}
+                        />
+                      </Disclosure>
+                    </>
+                  );
+                }}
               </ResourceContent>
             </Panel>
           </section>

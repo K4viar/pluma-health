@@ -226,6 +226,7 @@ test("Login recovery, local deidentifier settings, and Audit use the Brazilian P
 }) => {
   await expect(page).toHaveURL(/\/login$/u);
   await page.getByText("Esqueci minha senha", { exact: true }).click();
+  await page.getByText("Instruções para o administrador", { exact: true }).click();
   const recovery = page.locator("details").locator("code");
   await expect(recovery).toBeVisible();
   await expect(recovery).toContainText("bun run recover:admin");
@@ -279,9 +280,9 @@ test("Login recovery, local deidentifier settings, and Audit use the Brazilian P
   await expect(deidentifier.getByLabel("URL do provedor")).toHaveValue(localUrl);
   await expect(deidentifier.getByLabel("Modelo")).toHaveValue("test-deidentifier");
 
-  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  await page.getByRole("button", { name: "Buscar Ctrl+K", exact: true }).click();
   const paletteSearch = page.getByRole("combobox", {
-    name: "Buscar páginas, pacientes e ações",
+    name: "Buscar páginas, pacientes, calculadoras e ações",
   });
   await paletteSearch.fill("Auditoria");
   await page.getByRole("option", { name: "Auditoria", exact: true }).click();
@@ -358,7 +359,7 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
   await page.getByLabel("Peso kg", { exact: true }).fill("70");
   await page.getByLabel("Altura cm", { exact: true }).fill("170");
   await page.getByRole("button", { name: "Salvar sinais" }).click();
-  await expect(page.getByText("1 sinais", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 sinal vital", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Conectar celular (QR)" }).click();
   await page.getByRole("button", { name: "Microfone desta consulta" }).click();
@@ -443,7 +444,9 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     const collectedAt = clinicLocalDateTime(new Date(consultation.startedAt)).slice(0, 16);
     const setCollectionInstant = async () => {
       await labs.getByLabel("Precisão da coleta").selectOption("datetime");
-      await labs.getByLabel("Data e hora da medição (São Paulo)").fill(collectedAt);
+      await labs
+        .getByLabel("Data e hora da medição (São Paulo)", { exact: true })
+        .fill(collectedAt);
     };
     await labs.getByRole("button", { name: "Creatinina sérica", exact: true }).click();
     await setCollectionInstant();
@@ -543,9 +546,9 @@ test("Admin pairs mobile capture and approves Rx after labs, while viewer can re
     await expect(dialog).toBeHidden();
 
     const count = page.getByLabel("Registros vinculados");
-    await expect(count).toContainText("1 receitas");
+    await expect(count).toContainText("1 receita");
     await page.reload();
-    await expect(count).toContainText("1 receitas");
+    await expect(count).toContainText("1 receita");
     await page.getByRole("tab", { name: "Receitas", exact: true }).click();
     const prescription = page.getByRole("article").filter({ hasText: "amoxicilina" });
     await expect(prescription).toContainText("15 cápsulas");

@@ -1,4 +1,6 @@
 import { isValidCpf, PatientSexSchema } from "@pluma/contracts/patient";
+import { CalculatorDateInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateInput.tsx";
+import { validPatientBirthDate } from "../../components/patient-form";
 import { useToast } from "@pluma/ui";
 import { Schema } from "effect";
 import { useMutation } from "@tanstack/react-query";
@@ -15,6 +17,7 @@ import {
   SectionHeader,
   Textarea,
 } from "../../components/ui/primitives";
+import { formatCpf } from "@pluma/shared/patient-display";
 import { updatePatient } from "../../lib/api";
 import type { Patient } from "./types";
 const readPatientSex = Schema.decodeUnknownSync(PatientSexSchema);
@@ -32,7 +35,6 @@ export function PatientEditPanel({
   const [form, setForm] = useState(() => patientForm(patient));
   const [savedForm, setSavedForm] = useState(() => patientForm(patient));
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(patient.updatedAt);
-  const [message, setMessage] = useState("");
   const dirty = JSON.stringify(form) !== JSON.stringify(savedForm);
 
   const mutation = useMutation({
@@ -42,7 +44,6 @@ export function PatientEditPanel({
       setForm(next);
       setSavedForm(next);
       setExpectedUpdatedAt(saved.updatedAt);
-      setMessage("Cadastro salvo e revisão registrada.");
       toast({ title: "Cadastro atualizado", tone: "success" });
       await onSaved();
     },
@@ -56,18 +57,20 @@ export function PatientEditPanel({
     canWrite &&
     dirty &&
     form.fullName.trim().length >= 2 &&
-    Boolean(form.dateOfBirth) &&
+    validPatientBirthDate(form.dateOfBirth) &&
     isValidCpf(form.documentId);
 
   return (
     <Panel>
-      <SectionHeader title="Cadastro" />
+      <SectionHeader
+        title="Cadastro"
+        description="Identificação, contato e observações. Salva separado do perfil ampliado abaixo."
+      />
       {!canWrite ? <p className="text-sm text-clinical-muted">Modo somente leitura.</p> : null}
       <form
         onSubmit={(event) => {
           event.preventDefault();
           if (canSave) {
-            setMessage("");
             mutation.mutate();
           }
         }}
@@ -81,13 +84,17 @@ export function PatientEditPanel({
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Nascimento">
-              <Input
-                value={form.dateOfBirth}
-                type="date"
-                onChange={(event) => setForm({ ...form, dateOfBirth: event.target.value })}
-              />
-            </Field>
+            <CalculatorDateInput
+              label="Nascimento"
+              value={form.dateOfBirth}
+              required
+              error={
+                form.dateOfBirth && !validPatientBirthDate(form.dateOfBirth)
+                  ? "Informe uma data de nascimento válida até hoje."
+                  : undefined
+              }
+              onChange={(dateOfBirth) => setForm({ ...form, dateOfBirth })}
+            />
             <Field label="Sexo/gênero">
               <Select
                 value={form.sexGender}
@@ -100,7 +107,7 @@ export function PatientEditPanel({
                 <option value="male">Masculino</option>
                 <option value="intersex">Intersexo</option>
                 <option value="other">Outro</option>
-                <option value="unknown">Desconhecido</option>
+                <option value="unknown">Desconhecido (sem registro)</option>
               </Select>
             </Field>
             <Field label="CPF">
@@ -108,7 +115,9 @@ export function PatientEditPanel({
                 value={form.documentId}
                 placeholder="000.000.000-00"
                 aria-invalid={Boolean(form.documentId) && !isValidCpf(form.documentId)}
-                onChange={(event) => setForm({ ...form, documentId: event.target.value })}
+                onChange={(event) =>
+                  setForm({ ...form, documentId: formatCpf(event.target.value) })
+                }
               />
               {form.documentId && !isValidCpf(form.documentId) ? (
                 <span className="text-xs font-normal text-clinical-danger-ink">
@@ -160,9 +169,6 @@ export function PatientEditPanel({
               {mutation.error.message}
             </p>
           ) : null}
-          {message ? (
-            <output className="block text-sm text-clinical-success-ink">{message}</output>
-          ) : null}
           {canWrite ? (
             <Button
               className="mt-1 sm:justify-self-end"
@@ -193,7 +199,7 @@ function patientForm(patient: Patient) {
     fullName: patient.fullName,
     dateOfBirth: patient.dateOfBirth,
     sexGender: patient.sexGender,
-    documentId: patient.documentId,
+    documentId: formatCpf(patient.documentId),
     phone: patient.phone,
     email: patient.email,
     address: patient.address,

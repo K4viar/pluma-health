@@ -7,11 +7,11 @@ const themeOptions = [
 ] as const;
 
 const optionFocusClassName =
-  "focus-visible:ring-2 focus-visible:ring-sage-700 focus-visible:ring-offset-2 focus-visible:ring-offset-clinical-bg dark:focus-visible:ring-sage-300 dark:focus-visible:ring-offset-clinical-bg";
+  "focus-visible:ring-2 focus-visible:ring-clinical-primary focus-visible:ring-offset-2 focus-visible:ring-offset-clinical-bg dark:focus-visible:ring-clinical-primary dark:focus-visible:ring-offset-clinical-bg";
 const selectedOptionClassName =
-  "border-sage-800 bg-sage-800 text-sage-50 dark:border-sage-300 dark:bg-sage-800 dark:text-sage-50";
+  "border-clinical-primary bg-clinical-primary text-clinical-primary-foreground";
 const unselectedOptionClassName =
-  "border-transparent bg-transparent text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text dark:text-sage-100/80 dark:hover:bg-sage-950/40 dark:hover:text-sage-50";
+  "border-transparent bg-transparent text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text";
 
 function ThemeToggle() {
   const { theme, setTheme } = useTheme();

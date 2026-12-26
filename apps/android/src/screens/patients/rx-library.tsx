@@ -238,7 +238,8 @@ function PediatricCheck({
         />
       ))}
       <Action
-        label="Conferir cálculo"
+        label={check.isPending ? "Conferindo cálculo…" : "Conferir cálculo"}
+        loading={check.isPending}
         disabled={!weightReady || check.isPending}
         onPress={() => check.mutate(values)}
       />

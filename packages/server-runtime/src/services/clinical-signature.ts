@@ -21,5 +21,5 @@ export function makeSymbolicSignature(
 ): string {
   const roleLabel = roleLabels[actor.role] ?? actor.role;
   const formattedTime = formatSignatureTimestamp(timestamp);
-  return `Assinado eletronicamente por ${actor.name} (${roleLabel}) em ${formattedTime}. Assinatura simbólica do MVP, sem validade ICP-Brasil.`;
+  return `Assinado eletronicamente por ${actor.name} (${roleLabel}) em ${formattedTime}. Assinatura simbólica, sem validade ICP-Brasil.`;
 }

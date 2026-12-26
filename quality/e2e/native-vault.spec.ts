@@ -44,7 +44,21 @@ test("an open workstation adopts a shorter inactivity limit set by another works
     await idlePage.clock.runFor(2_000);
     await updatedStatus;
     await idlePage.clock.runFor(100);
-    await idlePage.clock.fastForward(5 * 60_000);
+    const help = idlePage.getByRole("button", { name: "Ajuda", exact: true });
+    const extend = idlePage.getByRole("button", { name: "Manter sessão ativa" });
+    await help.focus();
+    await idlePage.clock.fastForward(4 * 60_000);
+    await expect(extend).toBeVisible();
+    await expect(help).toBeFocused();
+    await idlePage.keyboard.press("Shift");
+    await expect(extend).toBeHidden();
+    await idlePage.clock.fastForward(4 * 60_000);
+    await expect(extend).toBeVisible();
+    await extend.press("Enter");
+    await expect(extend).toBeHidden();
+    await idlePage.clock.fastForward(4 * 60_000);
+    await expect(extend).toBeVisible();
+    await idlePage.clock.fastForward(60_000);
     await expect(idlePage).toHaveURL(/\/login$/u);
     await expect(idlePage.getByRole("heading", { name: "Painel do dia" })).toHaveCount(0);
   } finally {
@@ -58,21 +72,30 @@ async function initialize(page: Page, webUrl: string, administrator: string = ad
     page.getByRole("heading", { name: "Configurar cofre local", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Nome completo", { exact: true }).fill(administrator);
-  const masterInput = page.getByLabel("Senha mestra (12 a 128 caracteres)", { exact: true });
+  const masterInput = page.getByLabel("Senha mestra (mínimo 12 caracteres)", { exact: true });
   const confirmInput = page.getByLabel("Confirmar senha mestra", { exact: true });
+  const profileInput = page.getByLabel("Senha do perfil (8 a 128 caracteres)", { exact: true });
+  const profileConfirmInput = page.getByLabel("Confirmar senha do perfil", { exact: true });
   const submitButton = page.getByRole("button", {
     name: "Criar cofre e gerar chave de recuperação",
     exact: true,
   });
   const overlong = "a".repeat(129);
-  await masterInput.fill(overlong);
-  await confirmInput.fill(overlong);
-  await expect(masterInput).toHaveValue(overlong);
-  await expect(confirmInput).toHaveValue(overlong);
+  await profileInput.fill(overlong);
+  await profileConfirmInput.fill(overlong);
+  await expect(profileInput).toHaveValue(overlong);
+  await expect(profileConfirmInput).toHaveValue(overlong);
   await expect(page.getByRole("alert")).toContainText("no máximo 128 caracteres");
   await expect(submitButton).toBeDisabled();
+  // Profile password must differ from the master password.
+  await profileInput.fill(recovery);
+  await profileConfirmInput.fill(recovery);
   await masterInput.fill(recovery);
   await confirmInput.fill(recovery);
+  await expect(page.getByRole("alert")).toContainText("deve ser diferente da senha mestra");
+  await expect(submitButton).toBeDisabled();
+  await profileInput.fill(password);
+  await profileConfirmInput.fill(password);
   await submitButton.click();
   await expect(
     page.getByRole("heading", { name: "Guarde sua Chave de Recuperação", exact: true }),
@@ -331,12 +354,12 @@ test("native browser changes recovery and access secrets through real cofre cont
     expect(
       (
         await other.post(native.apiUrl + "/api/auth/sign-in/password", {
-          data: { password: recovery },
+          data: { password },
         })
       ).status(),
     ).toBe(200);
     await page.getByRole("button", { name: "Perfil", exact: true }).click();
-    await page.getByLabel("Senha atual", { exact: true }).fill(recovery);
+    await page.getByLabel("Senha atual", { exact: true }).fill(password);
     await page
       .getByLabel("Nova senha (mínimo 8 caracteres)", { exact: true })
       .fill(password + "NEW");
@@ -358,6 +381,7 @@ test("native browser changes recovery and access secrets through real cofre cont
       page.getByRole("status").filter({ hasText: "Senha do perfil alterada." }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Cofre e segurança", exact: true }).click();
+    await expect(page.getByText("Senha do perfil alterada.", { exact: true })).toBeHidden();
     let delayVaultStatus = true;
     await page.route(native.apiUrl + "/api/vault/status", async (route) => {
       if (delayVaultStatus) {

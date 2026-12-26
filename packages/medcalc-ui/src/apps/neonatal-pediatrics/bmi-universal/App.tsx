@@ -18,6 +18,7 @@ import {
   CalculatorFormStatus,
   CalculatorResultNavigation,
   useCalculatorCaseState,
+  CalculatorChartSkeleton,
 } from "../../../shared/components/calculator/index";
 
 import { CHART_TYPES, POPULATIONS } from "./content";
@@ -338,7 +339,9 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
             calc.sex &&
             result?.measurementValue != null &&
             result.measurementValue > 0 ? (
-              <React.Suspense fallback={<output>Carregando gráfico…</output>}>
+              <React.Suspense
+                fallback={<CalculatorChartSkeleton label="Carregando gráfico de crescimento" />}
+              >
                 <GrowthChart
                   sex={calc.sex}
                   ageMonths={calc.ageMonths}

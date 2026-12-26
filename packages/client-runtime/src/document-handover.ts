@@ -52,16 +52,15 @@ export function classifyHandoverResource(
 export function handoverStatusMessage(state: Exclude<HandoverState, { kind: "ready" }>): string {
   const title =
     state.kind === "partial"
-      ? "Parte dos documentos ainda não foi confirmada."
+      ? "Ainda estamos conferindo parte dos documentos."
       : state.kind === "unavailable"
-        ? "Não foi possível confirmar os documentos."
+        ? "Não foi possível conferir os documentos."
         : "Carregando documentos…";
   return [
     title,
-    ...(state.confirmed.length ? [`Listas confirmadas: ${state.confirmed.join(", ")}.`] : []),
-    ...(state.failed.length ? [`Falha: ${state.failed.join(", ")}.`] : []),
-    ...(state.pending.length ? [`Aguardando: ${state.pending.join(", ")}.`] : []),
-    "As ações para todos os documentos aguardam a conferência completa.",
+    ...(state.failed.length ? [`Não carregou: ${state.failed.join(", ")}.`] : []),
+    ...(state.pending.length ? [`Falta conferir: ${state.pending.join(", ")}.`] : []),
+    "Imprimir e entregar ficam disponíveis quando a conferência terminar.",
   ].join(" ");
 }
 

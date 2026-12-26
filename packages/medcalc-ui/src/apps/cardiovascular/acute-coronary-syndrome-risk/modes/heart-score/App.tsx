@@ -289,11 +289,16 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
             ) : null}
 
             <CalculatorNote title="Limitações" tone="danger">
-              <ul className="list-inside list-disc space-y-1">
-                {LIMITATIONS.map((limitation) => (
-                  <li key={limitation}>{limitation}</li>
-                ))}
-              </ul>
+              <details>
+                <summary className="min-h-10 cursor-pointer py-1 font-medium">
+                  Ver limitações ({LIMITATIONS.length})
+                </summary>
+                <ul className="list-inside list-disc space-y-1">
+                  {LIMITATIONS.map((limitation) => (
+                    <li key={limitation}>{limitation}</li>
+                  ))}
+                </ul>
+              </details>
             </CalculatorNote>
 
             <CalculatorNote title="SBC 2025: aplicação do escore" tone="info">

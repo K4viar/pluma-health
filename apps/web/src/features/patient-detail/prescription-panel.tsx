@@ -542,7 +542,9 @@ export function PrescriptionPanel({
   };
 
   return (
-    <Panel className="print:border-0 print:shadow-none print:[background:var(--clinical-print-bg)] print:[color:var(--clinical-print-text)] print:[color-scheme:light]">
+    <Panel
+      className={`print:border-0 print:shadow-none print:[background:var(--clinical-print-bg)] print:[color:var(--clinical-print-text)] print:[color-scheme:light] ${consultationId ? "" : "max-w-3xl"}`}
+    >
       {formDraft.discardDialog}
       {canWrite && !consultationId && (
         <p className="print:hidden text-xs text-clinical-muted">
@@ -559,7 +561,7 @@ export function PrescriptionPanel({
           action={
             showHistory && !consultationId ? (
               <SectionJump id="prescriptions-history">
-                Ver receitas emitidas ({prescriptions.length})
+                Ver receitas emitidas{prescriptions.length ? ` (${prescriptions.length})` : ""}
               </SectionJump>
             ) : undefined
           }
@@ -567,7 +569,7 @@ export function PrescriptionPanel({
       </div>
 
       <details className="mb-3 text-sm text-clinical-muted">
-        <summary className="min-h-9 cursor-pointer list-none rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
+        <summary className="min-h-10 cursor-pointer list-none rounded-sm py-2 focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
           O Pluma não integra o SNCR — receitas controladas ou com retenção exigem receituário
           regulamentar. <span className="font-medium text-clinical-primary">Ver detalhes</span>
         </summary>
@@ -577,26 +579,26 @@ export function PrescriptionPanel({
       </details>
       {canWrite ? (
         <>
-          <div className="grid min-h-16 content-center">
+          <div className="grid min-h-16 content-start gap-2 pb-3">
             {draftSource ? (
-              <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+              <div className="rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
                 Rascunho preenchido a partir de <strong>{draftSource}</strong>. Revise dose, via,
                 frequência, duração, alergias e interações antes de emitir.
               </div>
             ) : null}
             {editingId ? (
-              <div className="mb-3 rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
+              <div className="rounded-md border border-clinical-info/35 bg-clinical-info-surface p-3 text-sm text-clinical-info-ink">
                 Editando uma receita emitida. A alteração criará uma revisão auditável.
               </div>
             ) : null}
             {consultationId ? (
-              <output className="block mb-3 text-xs text-clinical-muted">
+              <output className="block text-xs text-clinical-muted">
                 {clinicalFormDraftLabel(formDraft.status)}
               </output>
             ) : null}
             {formDraft.error ? (
               <div
-                className="mb-3 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+                className="rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
                 role="alert"
               >
                 <p>{formDraft.error}</p>
@@ -610,21 +612,25 @@ export function PrescriptionPanel({
               </div>
             ) : null}
             {copiedFrom ? (
-              <div className="mb-3 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
+              <div className="rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink">
                 Dados copiados da receita de {copiedFrom}. Revise cada campo antes de emitir.
               </div>
             ) : null}
           </div>
           <div className="grid gap-3">
+            {frequent.length > 0 && (
+              <p className="text-xs font-medium text-clinical-muted">Medicamentos frequentes</p>
+            )}
             <div className="flex flex-wrap gap-2">
               {frequent.map((item) => (
                 <Button
                   key={item}
                   type="button"
                   variant="secondary"
-                  disabled={!selection.rowId}
                   onClick={() => {
-                    const id = selected.current.rowId;
+                    // Fill the selected row, or the first row when none was
+                    // focused yet — the chips are never dead controls.
+                    const id = selected.current.rowId ?? medicationRows[0]?.key;
                     if (id) updateMedication(id, { medicationName: item });
                   }}
                 >
@@ -634,7 +640,7 @@ export function PrescriptionPanel({
               {prescriptions.length > 0 && (
                 <Field label="Renovar a partir de uma receita">
                   <select
-                    className="rounded-md border p-2"
+                    className="min-h-10 rounded-md border p-2"
                     value=""
                     disabled={
                       !!editingId ||
@@ -720,7 +726,7 @@ export function PrescriptionPanel({
                     </Button>
                   </div>
                 ) : null}
-                <Field label={`Medicamento ${index + 1}`}>
+                <Field label="Nome do medicamento">
                   <Input
                     aria-label={index === 0 ? "Medicamento" : `Medicamento ${index + 1}`}
                     ref={(element) => {
@@ -762,21 +768,25 @@ export function PrescriptionPanel({
                 medicationReferencesQuery.data &&
                 sameReferenceTicket(ticket, medicationReferencesQuery.data.ticket) &&
                 medicationReferencesQuery.data.result.items.length ? (
-                  <div className="grid gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-2 text-sm">
-                    <div className="text-xs font-medium uppercase text-clinical-muted">
-                      Referência local
+                  <div className="grid gap-1 rounded-md border border-clinical-border bg-clinical-surface-subtle p-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-xs font-medium text-clinical-muted">
+                        Referência local:
+                      </span>
+                      {medicationReferencesQuery.data.result.items.map((item) => (
+                        <button
+                          key={item.name}
+                          className="rounded-md px-2 py-1 text-left hover:bg-clinical-surface"
+                          type="button"
+                          onClick={() =>
+                            applyReference(item, medicationReferencesQuery.data.ticket)
+                          }
+                        >
+                          <span className="font-medium text-clinical-text">{item.name}</span>
+                          <span className="ml-2 text-clinical-muted">{item.route}</span>
+                        </button>
+                      ))}
                     </div>
-                    {medicationReferencesQuery.data.result.items.map((item) => (
-                      <button
-                        key={item.name}
-                        className="rounded-md p-2 text-left hover:bg-clinical-surface"
-                        type="button"
-                        onClick={() => applyReference(item, medicationReferencesQuery.data.ticket)}
-                      >
-                        <span className="font-medium text-clinical-text">{item.name}</span>
-                        <span className="ml-2 text-clinical-muted">{item.route}</span>
-                      </button>
-                    ))}
                     <p className="text-xs text-clinical-muted">
                       {medicationReferencesQuery.data.result.source}
                     </p>
@@ -929,6 +939,11 @@ export function PrescriptionPanel({
                 )}
                 {previewMutation.isPending ? "Preparando revisão..." : "Revisar receita"}
               </Button>
+              {allergyWarnings.length > 0 ? (
+                <p className="self-center text-sm font-medium text-clinical-warning-ink">
+                  Possível alergia. A emissão será bloqueada se a revisão confirmar o conflito.
+                </p>
+              ) : null}
               {editingId ? (
                 <Button
                   variant="secondary"
@@ -972,8 +987,14 @@ export function PrescriptionPanel({
               <div className="grid gap-2">
                 {keyedJsonItems(prescription.medications).map(({ item, key }) => (
                   <p key={key}>
-                    <strong>{item.medicationName}</strong> · {item.dosage} · {item.route} ·{" "}
-                    {item.frequency} · {item.duration} · {item.quantity}
+                    <strong>{item.medicationName}</strong>
+                    {item.dosage &&
+                    !item.medicationName
+                      .toLocaleLowerCase("pt-BR")
+                      .includes(item.dosage.toLocaleLowerCase("pt-BR"))
+                      ? ` · ${item.dosage}`
+                      : ""}{" "}
+                    · {item.route} · {item.frequency} · {item.duration} · {item.quantity}
                   </p>
                 ))}
                 {prescription.interactionWarnings.length > 0 ? (
@@ -1000,7 +1021,9 @@ export function PrescriptionPanel({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Abrir documento e opções de entrega
+                    {prescription.issue && prescription.issue.mode !== "clinical_record"
+                      ? "Abrir documento e opções de entrega"
+                      : "Abrir documento"}
                   </a>
                 </div>
               </div>

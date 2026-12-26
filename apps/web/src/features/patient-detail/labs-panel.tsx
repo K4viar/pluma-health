@@ -1,6 +1,10 @@
 import { useChartCommitGuard } from "./chart-commit-guard";
 import { buildLabChartGroups } from "@pluma/client-runtime/clinical-trends";
-import { labCollectionDateLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
+import {
+  labCollectionDateLabel,
+  labOutsideReferenceRange,
+  labValueLabel,
+} from "@pluma/client-runtime/lab-review";
 import { labAnalyteLabel } from "@pluma/contracts/clinical/lab-measurement";
 import type { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
 import {
@@ -18,7 +22,11 @@ import {
 import { useAccessScope } from "../../lib/access-scope";
 import { LabImport } from "./lab-import";
 import { OverviewTrends } from "./overview-trends";
+import { CalculatorDateInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateInput.tsx";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ellipsis } from "lucide-react";
 import { useState } from "react";
 import {
   Badge,
@@ -133,16 +141,21 @@ function LabFields({ form, update }: { form: LabForm; update: (patch: Partial<La
           ))}
         </Select>
       </Field>
-      <Field
-        label={form.dateKind === "date" ? "Data da coleta" : "Data e hora da medição (São Paulo)"}
-      >
-        <Input
+      {form.dateKind === "date" ? (
+        <CalculatorDateInput
+          label="Data da coleta"
           required
-          type={form.dateKind === "date" ? "date" : "datetime-local"}
           value={form.measuredAt}
-          onChange={(e) => update({ measuredAt: e.target.value })}
+          onChange={(measuredAt) => update({ measuredAt })}
         />
-      </Field>
+      ) : (
+        <CalculatorDateTimeInput
+          label="Data e hora da medição (São Paulo)"
+          required
+          value={form.measuredAt}
+          onChange={(measuredAt) => update({ measuredAt })}
+        />
+      )}
     </div>
   );
 }
@@ -371,13 +384,29 @@ function ScopedLabsPanel({
             <ul className="mt-2 grid gap-2 text-sm">
               {visibleLabs.map((lab) => {
                 const editForm = correction?.labId === lab.id ? correction : null;
+                const outsideRange = labOutsideReferenceRange(
+                  lab.value,
+                  lab.ocrSource?.referenceRange,
+                  lab.unit,
+                );
                 return (
                   <li key={lab.id} className="rounded-md border border-clinical-border p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <strong>{labAnalyteLabel(lab.analyte)}</strong>
-                          <span>{labValueLabel(lab.value, lab.unit)}</span>
+                          <span
+                            className={
+                              outsideRange ? "font-semibold text-clinical-danger-ink" : undefined
+                            }
+                          >
+                            {labValueLabel(lab.value, lab.unit)}
+                          </span>
+                          {outsideRange ? (
+                            <span className="text-xs font-medium text-clinical-danger-ink">
+                              Fora da faixa de referência do laudo
+                            </span>
+                          ) : null}
                           {lab.pendingConflict && (
                             <output>
                               Versão comum anterior; há correções divergentes. Consulte as versões
@@ -398,26 +427,43 @@ function ScopedLabsPanel({
                         ) : null}
                       </div>
                       {canWrite && !editForm ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="h-8"
-                          disabled={!!correction || !lab.sourceHead || !!lab.pendingConflict}
-                          onClick={() => {
-                            correct.reset();
-                            setCorrection({
-                              ...manualLabForm(lab),
-                              original: lab,
-                              labId: lab.id,
-                              requestId: crypto.randomUUID(),
-                              reason: "",
-                            });
-                          }}
+                        <DropdownMenu
+                          label={`Ações do resultado de ${labAnalyteLabel(lab.analyte)}`}
+                          align="end"
+                          triggerClassName="grid size-10 place-items-center hover:bg-clinical-surface-subtle lg:size-9"
+                          trigger={<Ellipsis size={19} aria-hidden="true" />}
                         >
-                          Corrigir
-                        </Button>
+                          <DropdownMenuItem
+                            disabled={!!correction || !lab.sourceHead || !!lab.pendingConflict}
+                            onClick={() => {
+                              correct.reset();
+                              setCorrection({
+                                ...manualLabForm(lab),
+                                original: lab,
+                                labId: lab.id,
+                                requestId: crypto.randomUUID(),
+                                reason: "",
+                              });
+                            }}
+                          >
+                            Corrigir resultado
+                          </DropdownMenuItem>
+                        </DropdownMenu>
                       ) : null}
                     </div>
+                    {canWrite && !editForm && !lab.sourceHead && !lab.pendingConflict ? (
+                      <p className="mt-1 text-xs text-clinical-muted">
+                        Correção indisponível: a revisão de origem deste resultado não foi
+                        confirmada.{" "}
+                        <button
+                          type="button"
+                          className="min-h-10 font-medium text-clinical-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                          onClick={() => void context.refetch()}
+                        >
+                          Atualizar histórico
+                        </button>
+                      </p>
+                    ) : null}
                     {canWrite && editForm ? (
                       <form
                         className="mt-3 grid gap-3 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3"

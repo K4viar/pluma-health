@@ -3,7 +3,7 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { Dialog, Skeleton } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { UserRoundPlus, UsersRound } from "lucide-react";
+import { UserRoundPlus } from "lucide-react";
 import { useState } from "react";
 import { ListSkeleton, UpdatingNotice } from "../../components/page-skeleton";
 import { Button, Field, Textarea } from "../../components/ui/primitives";
@@ -59,9 +59,6 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
     <div className="grid w-full gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="grid size-12 place-items-center rounded-2xl bg-clinical-accent-surface text-clinical-primary">
-            <UsersRound size={21} />
-          </span>
           <div>
             <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
               Pacientes
@@ -132,9 +129,14 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
           group={groupEditor === "new" ? null : groupEditor}
           onClose={() => setGroupEditor(null)}
           onSaved={(id) => {
+            const created = groupEditor === "new";
             setGroupEditor(null);
-            setGroupId(id);
-            setOffset(0);
+            // A brand-new group is empty: filtering to it makes the list
+            // "disappear". Only follow the filter when editing a group.
+            if (!created && id) {
+              setGroupId(id);
+              setOffset(0);
+            }
           }}
         />
       )}
@@ -197,7 +199,7 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
       {archived && (
         <div className="fixed inset-x-3 bottom-3 z-30 mx-auto max-w-lg rounded-xl border border-clinical-border bg-clinical-surface-elevated p-4 shadow-lg">
           <output className="block text-sm font-semibold">
-            {archived.name} foi enviado à lixeira.
+            Paciente enviado à lixeira: {archived.name}.
           </output>
           {restore.error && <p role="alert">{restore.error.message}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-2">

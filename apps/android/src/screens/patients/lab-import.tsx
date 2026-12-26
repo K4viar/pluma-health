@@ -152,7 +152,7 @@ function LabImportDialog({
         onPress={() => void choose()}
       />
       <SwitchRow
-        label="Revisar rótulos incomuns com IA após desidentificação local (nuvem ZDR)"
+        label="Revisar rótulos incomuns com IA após desidentificação local, em nuvem sem retenção"
         value={refineLabels}
         onValueChange={setRefineLabels}
         disabled={reading || save.isPending}

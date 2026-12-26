@@ -4,6 +4,7 @@ import { listReviewLetterheads } from "../../lib/api/encounter-documents";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import {
   canonicalReviewSections,
+  documentModeDescriptions,
   documentModeLabels,
   type DocumentReviewSubject,
   type ReviewOptions,
@@ -67,6 +68,7 @@ export function DocumentReviewOptions({
           ))}
         </Select>
       </Field>
+      <p className="text-xs text-clinical-muted">{documentModeDescriptions[options.mode]}</p>
       {options.mode !== "clinical_record" && (
         <>
           <Field label="Timbrado decorativo (opcional)">

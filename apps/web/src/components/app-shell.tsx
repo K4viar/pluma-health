@@ -1,3 +1,4 @@
+import { inactivityWarningDelayMs } from "@pluma/client-runtime/session-lock";
 import { withAsyncCleanup } from "../lib/async-cleanup";
 import type { Role } from "@pluma/contracts/permissions";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -275,11 +276,42 @@ function useSessionLock(variant: AppShellVariant) {
   useEffect(() => {
     if (variant.kind !== "clinical" || !inactivityMinutes) return undefined;
     const timeoutMs = inactivityMinutes * 60_000;
-    let timer = window.setTimeout(() => triggerSessionLock(), timeoutMs);
-    const reset = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => triggerSessionLock(), timeoutMs);
+    const warningDelayMs = inactivityWarningDelayMs(inactivityMinutes);
+    let dismissWarning: (() => void) | undefined;
+    let warningTimer: number | undefined;
+    let timer: number;
+    const clearWarning = () => {
+      dismissWarning?.();
+      dismissWarning = undefined;
     };
+    function schedule() {
+      timer = window.setTimeout(() => {
+        clearWarning();
+        triggerSessionLock();
+      }, timeoutMs);
+      if (warningDelayMs !== null) {
+        warningTimer = window.setTimeout(() => {
+          // Non-interruptive: a persistent toast (role=status, no focus
+          // steal) one minute before the lock. Any activity — including
+          // the action itself — extends the session and removes it.
+          dismissWarning = toast({
+            title: "A sessão será bloqueada em 1 minuto",
+            description:
+              "Bloqueio automático por inatividade. Qualquer atividade mantém a sessão aberta.",
+            tone: "warning",
+            persistent: true,
+            action: { label: "Manter sessão ativa", onClick: reset },
+          });
+        }, warningDelayMs);
+      }
+    }
+    function reset() {
+      window.clearTimeout(timer);
+      if (warningTimer !== undefined) window.clearTimeout(warningTimer);
+      clearWarning();
+      schedule();
+    }
+    schedule();
     const events: ReadonlyArray<keyof WindowEventMap> = [
       "pointerdown",
       "keydown",
@@ -290,9 +322,11 @@ function useSessionLock(variant: AppShellVariant) {
     for (const name of events) window.addEventListener(name, reset, { passive: true });
     return () => {
       window.clearTimeout(timer);
+      if (warningTimer !== undefined) window.clearTimeout(warningTimer);
+      clearWarning();
       for (const name of events) window.removeEventListener(name, reset);
     };
-  }, [variant.kind, inactivityMinutes, triggerSessionLock]);
+  }, [variant.kind, inactivityMinutes, triggerSessionLock, toast]);
 
   return { triggerSessionLock, lockingSession, inactivityMinutes, vaultStatusQuery };
 }
@@ -438,18 +472,19 @@ function Shell({ userName, role, variant = clinicalShellVariant }: AppShellProps
               <Menu size={18} />
             </Button>
             {clinical ? (
-              <Button
-                className="shrink-0"
-                size="icon"
-                variant="ghost"
-                aria-label="Buscar"
+              <button
+                type="button"
+                className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-sm text-clinical-muted hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                aria-keyshortcuts="Control+k"
                 title={`Buscar (${searchShortcut})`}
                 onClick={openPalette}
               >
-                <Search size={18} />
-              </Button>
+                <Search size={15} aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">Buscar</span>
+                <kbd className="hidden text-[10px] lg:inline">{searchShortcut}</kbd>
+              </button>
             ) : null}
-            <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-text">
+            <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-muted">
               {contextLabel ?? "Pluma Health"}
             </p>
             <DesktopRemoteBadge />
@@ -716,7 +751,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
           items={[
             `${lockShortcut} bloqueia a sessão atual`,
             "Ctrl+S salva a evolução ou documento adicional aberto",
-            `${searchShortcut} abre a busca global, o Omni no prontuário ou a busca de calculadoras`,
+            `${searchShortcut} abre a busca global, o comando rápido no prontuário ou a busca de calculadoras`,
             "Esc fecha painéis abertos",
             "Alt+N inicia uma nova consulta",
             "Alt+P abre receitas",
@@ -735,11 +770,11 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
         <HelpGroup
           title="Consulta"
           items={[
-            "Modelos iniciam SOAP rapidamente",
+            "Modelos iniciam a nota clínica estruturada",
             "Tabelas têm barra contextual para editar linhas e colunas",
             "Use listas de tarefas e insira links pelo popover",
             "Microfone insere ditado quando disponível",
-            "Estruturar SOAP pede confirmação antes de alterar o texto",
+            "Estruturar a nota pede confirmação antes de alterar o texto",
             "Preferências do editor ajustam a leitura e o modo foco amplia a área de escrita",
             "Imprimir/PDF usa saída local do navegador",
           ]}
@@ -750,7 +785,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
           items={[
             "Banco local permanece criptografado",
             `${lockShortcut} encerra sua sessão sem derrubar o cofre`,
-            "Trancar cofre fecha o SQLite e zera a chave em memória",
+            "Trancar o cofre fecha o banco local e apaga a chave da memória",
             "Auditoria registra ações principais",
           ]}
         />
@@ -771,7 +806,7 @@ function HelpGroup({ title, items }: { title: string; items: string[] }) {
   return (
     <div className="rounded-md border border-clinical-border p-3">
       <h3 className="mb-2 text-sm font-semibold text-clinical-text">{title}</h3>
-      <ul className="grid gap-1 text-sm text-clinical-muted">
+      <ul className="grid list-disc gap-1.5 pl-4 text-sm leading-relaxed text-clinical-muted">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}

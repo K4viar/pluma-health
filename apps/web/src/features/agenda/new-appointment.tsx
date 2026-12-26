@@ -105,7 +105,7 @@ export function NewAppointment({
   };
   const review = useScheduleReview(
     conflictInput,
-    Boolean(startsAt && validDuration && form.clinicianUserId),
+    Boolean(patient && startsAt && validDuration && form.clinicianUserId),
   );
   const slotQuery = { ...selection, fromDate: slotDate, toDate: slotDate };
   const slots = useQuery({

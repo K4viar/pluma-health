@@ -25,7 +25,21 @@ export function PatientDirectory({
   openPatient: (patientId: string) => Promise<unknown>;
   openArchive: (target: { id: string; name: string }) => void;
 }) {
-  const { patientsQuery, patients, memberships, total, offset, setOffset } = directory;
+  const {
+    patientsQuery,
+    patients,
+    memberships,
+    total,
+    offset,
+    setOffset,
+    search,
+    setSearch,
+    groupId,
+    setGroupId,
+    missing,
+    setMissing,
+  } = directory;
+  const hasFilters = Boolean(search.trim() || groupId || missing);
   const allSelected =
     patients.length > 0 && patients.every((patient) => selected.includes(patient.id));
   return (
@@ -81,10 +95,10 @@ export function PatientDirectory({
                   <th className="px-3 py-3" scope="col">
                     Paciente
                   </th>
-                  <th className="hidden w-1/4 px-3 py-3 md:table-cell" scope="col">
+                  <th className="hidden w-1/4 px-3 py-3 md:table-cell xl:w-60" scope="col">
                     Contato
                   </th>
-                  <th className="hidden w-1/4 px-3 py-3 sm:table-cell" scope="col">
+                  <th className="hidden w-1/4 px-3 py-3 sm:table-cell xl:w-52" scope="col">
                     Grupos
                   </th>
                   <th className="w-14 p-3" scope="col">
@@ -201,7 +215,27 @@ export function PatientDirectory({
             {patientsQuery.isPending ? (
               <LoadingNotice kind="load">Carregando pacientes...</LoadingNotice>
             ) : (
-              <EmptyState>Nenhum paciente encontrado.</EmptyState>
+              <EmptyState>
+                <p>
+                  {hasFilters
+                    ? "Nenhum paciente corresponde à busca ou aos filtros."
+                    : "Nenhum paciente cadastrado."}
+                </p>
+                {hasFilters ? (
+                  <Button
+                    className="mt-3"
+                    variant="secondary"
+                    onClick={() => {
+                      setSearch("");
+                      setGroupId(undefined);
+                      setMissing(undefined);
+                      setOffset(0);
+                    }}
+                  >
+                    Limpar busca e filtros
+                  </Button>
+                ) : null}
+              </EmptyState>
             )}
           </div>
         )}

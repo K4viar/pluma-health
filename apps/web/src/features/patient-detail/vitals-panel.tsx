@@ -149,7 +149,7 @@ export function VitalsPanel({
             <Field label="PA">
               <Input
                 value={form.bloodPressure}
-                placeholder="120/80"
+                placeholder="Ex.: 120/80"
                 onChange={(event) => setForm({ ...form, bloodPressure: event.target.value })}
               />
             </Field>

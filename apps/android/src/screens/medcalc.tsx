@@ -28,6 +28,7 @@ import {
   Section,
   SegmentedControl,
 } from "../ui";
+import { DateField } from "../date-field";
 import { Load, Row } from "./controls";
 import { InstrumentChart } from "./medcalc/charts";
 import { ResultDetails, ResultMetrics } from "./medcalc/result-layout";
@@ -605,25 +606,35 @@ export function Control({
     );
   }
   const numeric = node.kind === "number" && !node.signed;
+  const dateFormat =
+    node.kind === "local-minute"
+      ? "datetime-space"
+      : node.kind === "text" && node.format === "date"
+        ? "date"
+        : null;
   return (
     <View style={styles.stack}>
-      <Field
-        label={label}
-        value={raw}
-        onChangeText={(value) => change(path, value)}
-        inputMode={numeric ? (node.integer ? "numeric" : "decimal") : "text"}
-        autoCorrect={false}
-        multiline={path.endsWith("/untestableJustification")}
-        helper={node.helper}
-        error={error}
-        placeholder={
-          node.kind === "local-minute"
-            ? "AAAA-MM-DD HH:mm"
-            : node.kind === "text" && node.format === "date"
-              ? "AAAA-MM-DD"
-              : undefined
-        }
-      />
+      {dateFormat ? (
+        <DateField
+          label={label}
+          format={dateFormat}
+          value={raw}
+          helper={node.helper}
+          error={error}
+          onChangeText={(value) => change(path, value)}
+        />
+      ) : (
+        <Field
+          label={label}
+          value={raw}
+          onChangeText={(value) => change(path, value)}
+          inputMode={numeric ? (node.integer ? "numeric" : "decimal") : "text"}
+          autoCorrect={false}
+          multiline={path.endsWith("/untestableJustification")}
+          helper={node.helper}
+          error={error}
+        />
+      )}
       {instrumentId === "neonatal-bilirubin" && path.endsWith("/ageHours") && (
         <BilirubinAgeInput apply={(value) => change(path, value)} />
       )}
@@ -1118,7 +1129,9 @@ function ResultField({ title, value }: { title: string; value: unknown }) {
     if (typeof metric === "number" || typeof metric === "string") {
       const unit = typeof value.unit === "string" ? ` ${value.unit}` : "";
       const points =
-        typeof value.points === "number" ? ` (${displayValue(value.points)} pontos)` : "";
+        typeof value.points === "number"
+          ? ` (${displayValue(value.points)} ${Math.abs(value.points) === 1 ? "ponto" : "pontos"})`
+          : "";
       const details = Object.entries(value).filter(
         ([key]) => !["label", "value", "unit", "points"].includes(key),
       );

@@ -1,5 +1,5 @@
 import { Skeleton } from "@pluma/ui";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Panel } from "./ui/primitives";
 
 /**
@@ -10,26 +10,16 @@ import { Panel } from "./ui/primitives";
  * screen-reader announcement. `Skeleton` already respects
  * prefers-reduced-motion via `motion-safe:animate-pulse`.
  *
- * A short delay keeps fast loads from flashing a skeleton: the shape is
- * rendered invisible (reserving its layout) and only becomes visible if the
- * wait outlasts the threshold.
+ * The shape is visible immediately: an invisible reserved box reads as a
+ * broken/empty panel, which is worse than a brief skeleton on a fast load.
  */
-const SKELETON_DELAY_MS = 150;
-
 function DelayedSkeleton({ label, children }: { label: string; children: ReactNode }) {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setVisible(true), SKELETON_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
   return (
     <div className="relative" aria-busy="true">
       <output className="absolute" aria-label={label}>
         <span className="sr-only">{label}...</span>
       </output>
-      <div aria-hidden="true" className={visible ? undefined : "invisible"}>
-        {children}
-      </div>
+      <div aria-hidden="true">{children}</div>
     </div>
   );
 }
@@ -209,32 +199,14 @@ export function CalendarSkeleton({ columns = 7 }: { columns?: number }) {
   );
 }
 
-/** Dashboard shape: today's queue beside the new-appointment form. */
-export function DashboardSkeleton({ withForm = true }: { withForm?: boolean }) {
+/** Dashboard shape: today's queue only; the form opens on demand. */
+export function DashboardSkeleton() {
   return (
     <DelayedSkeleton label="Carregando painel">
-      <div
-        className={
-          withForm ? "grid gap-2.5 md:gap-3 xl:grid-cols-[1.25fr_0.75fr]" : "grid gap-2.5 md:gap-3"
-        }
-      >
-        <Panel>
-          <PanelLines rows={1} />
-          <ListRows rows={4} />
-        </Panel>
-        {withForm ? (
-          <Panel className="grid content-start gap-4">
-            <Skeleton className="h-5 w-32" />
-            {Array.from({ length: 3 }, (_, index) => (
-              <div key={index} className="grid gap-2">
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-            ))}
-            <Skeleton className="h-10 w-full" />
-          </Panel>
-        ) : null}
-      </div>
+      <Panel>
+        <PanelLines rows={1} />
+        <ListRows rows={4} />
+      </Panel>
     </DelayedSkeleton>
   );
 }

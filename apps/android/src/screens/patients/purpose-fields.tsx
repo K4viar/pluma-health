@@ -1,4 +1,5 @@
 import { Field, Message, Section, SwitchRow } from "../../ui";
+import { DateField } from "../../date-field";
 import { Choices } from "../controls";
 import {
   absentDiagnosisDisclosure,
@@ -157,25 +158,24 @@ export function CertificatePurposeFields({
     <>
       {purpose.kind === "attendance" && (
         <>
-          <Field
-            label="Data de comparecimento (AAAA-MM-DD)"
+          <DateField
+            label="Data de comparecimento"
             value={purpose.attendanceDate ?? ""}
-            maxLength={10}
-            editable={!disabled}
+            disabled={disabled}
             onChangeText={(value) => onChange({ ...purpose, attendanceDate: value || null })}
           />
-          <Field
-            label="Entrada (HH:MM, opcional)"
+          <DateField
+            label="Entrada (opcional)"
+            format="time"
             value={purpose.startTime ?? ""}
-            maxLength={5}
-            editable={!disabled}
+            disabled={disabled}
             onChangeText={(value) => onChange({ ...purpose, startTime: value || null })}
           />
-          <Field
-            label="Saída (HH:MM, opcional)"
+          <DateField
+            label="Saída (opcional)"
+            format="time"
             value={purpose.endTime ?? ""}
-            maxLength={5}
-            editable={!disabled}
+            disabled={disabled}
             onChangeText={(value) => onChange({ ...purpose, endTime: value || null })}
           />
           <Message muted>
@@ -185,11 +185,10 @@ export function CertificatePurposeFields({
       )}
       {purpose.kind === "medical_leave" && (
         <>
-          <Field
-            label="Início (AAAA-MM-DD)"
+          <DateField
+            label="Início"
             value={purpose.startDate ?? ""}
-            maxLength={10}
-            editable={!disabled}
+            disabled={disabled}
             onChangeText={(startDate) =>
               onChange({
                 ...purpose,
@@ -215,11 +214,10 @@ export function CertificatePurposeFields({
       )}
       {purpose.kind === "accompaniment" && (
         <>
-          <Field
-            label="Data de acompanhamento (AAAA-MM-DD)"
+          <DateField
+            label="Data de acompanhamento"
             value={purpose.attendanceDate ?? ""}
-            maxLength={10}
-            editable={!disabled}
+            disabled={disabled}
             onChangeText={(value) => onChange({ ...purpose, attendanceDate: value || null })}
           />
           <Field
@@ -235,11 +233,10 @@ export function CertificatePurposeFields({
       )}
       {purpose.kind === "health_statement" && (
         <>
-          <Field
-            label="Data da avaliação (AAAA-MM-DD)"
+          <DateField
+            label="Data da avaliação"
             value={purpose.evaluationDate ?? ""}
-            maxLength={10}
-            editable={!disabled}
+            disabled={disabled}
             onChangeText={(value) => onChange({ ...purpose, evaluationDate: value || null })}
           />
           <Field
@@ -402,11 +399,10 @@ export function RichPurposeFields({
               })
             }
           />
-          <Field
-            label="Início do acompanhamento (AAAA-MM-DD)"
+          <DateField
+            label="Início do acompanhamento"
             value={purpose.followUpStart ?? ""}
-            maxLength={10}
-            editable={!disabled}
+            disabled={disabled}
             onChangeText={(followUpStart) =>
               onChange({ ...purpose, followUpStart: followUpStart || null })
             }

@@ -126,7 +126,6 @@ export function ApiKeysPanel() {
 
 function NewKeyDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient();
-  const { toast } = useToast();
   const [name, setName] = useState("");
   const [keyType, setKeyType] = useState<"member" | "system">("member");
   const [selected, setSelected] = useState<ApiKeyScope[]>([]);
@@ -145,7 +144,6 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
             scopes: selected,
           });
           setToken(result.token);
-          toast({ title: "Chave de API criada.", tone: "success" });
           void client.invalidateQueries({ queryKey: workspaceKey("keys") });
         } catch {
           setFeedback("Não foi possível gerar a chave. Confira os dados e tente novamente.");
@@ -274,6 +272,13 @@ function NewKeyDialog({ onClose }: { onClose: () => void }) {
               )}
             </Button>
           </div>
+          {!name.trim() || !selected.length ? (
+            <p className="text-sm text-clinical-muted">
+              {!name.trim()
+                ? "Informe um nome para a chave."
+                : "Selecione ao menos uma permissão para gerar a chave."}
+            </p>
+          ) : null}
         </form>
       )}
     </Dialog>

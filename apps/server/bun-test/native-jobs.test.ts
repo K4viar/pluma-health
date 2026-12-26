@@ -14,6 +14,7 @@ import { publishSnapshot } from "@pluma/vault-store";
 import { DateTimeString } from "@pluma/contracts/schema";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 import { NativeActorSchema } from "@pluma/contracts/native-patient";
+import { AppError } from "@pluma/shared/errors";
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];
 afterEach(async () => {
@@ -102,6 +103,18 @@ test("native scoped jobs persist progress, bind retries, sanitize failure text a
   );
   expect(failed.status).toBe("failed");
   expect(failed.error).toBe("Não foi possível concluir a operação.");
+  const domainFailed = await api.runtime.runPromise(
+    Effect.gen(function* () {
+      const jobs = yield* NativeJobsService;
+      const domainFailedId = crypto.randomUUID();
+      yield* jobs.enqueue(api.actor, "vault.restore.preflight", domainFailedId, {}, () =>
+        Effect.fail(new AppError("A cópia enviada não é válida para restauração.", 422)),
+      );
+      return yield* jobs.await(api.actor, domainFailedId);
+    }),
+  );
+  expect(domainFailed.status).toBe("failed");
+  expect(domainFailed.error).toBe("A cópia enviada não é válida para restauração.");
   expect(JSON.stringify(failed)).not.toContain("SYNTHETIC_SECRET");
   for (const name of readdirSync(api.directory))
     expect(

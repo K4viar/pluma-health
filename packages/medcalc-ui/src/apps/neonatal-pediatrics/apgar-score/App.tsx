@@ -125,7 +125,6 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
                       id={option.value === 0 ? `apgar-${component.key}` : undefined}
                       title={`${component.title} ${option.value}`}
                       description={option.label}
-                      tone="success"
                       selected={input[component.key] === String(option.value)}
                       onClick={() => updateField(component.key, String(option.value))}
                     />

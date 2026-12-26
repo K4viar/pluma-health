@@ -79,7 +79,7 @@ export function DashboardPage() {
       </div>
 
       {dashboard.isLoading ? (
-        <DashboardSkeleton withForm={canWrite} />
+        <DashboardSkeleton />
       ) : (
         <div
           className={

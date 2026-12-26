@@ -767,7 +767,13 @@ function Collection({
                           size="sm"
                           variant="danger"
                           icon="trash-2"
-                          label="Excluir item"
+                          label={
+                            kind === "templates"
+                              ? "Excluir modelo"
+                              : kind === "prompts"
+                                ? "Excluir prompt"
+                                : "Excluir item"
+                          }
                           holdToConfirm
                           confirm={"Excluir “" + row.title + "”?"}
                           run={() => hub.request(url, ok, { method: "DELETE", body: {} })}

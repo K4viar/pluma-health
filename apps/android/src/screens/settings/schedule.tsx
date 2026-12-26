@@ -21,7 +21,8 @@ import {
 } from "@pluma/contracts/clinical/schedule";
 import type { ScreenProps } from "../../navigation";
 import type { Hub } from "../../hub";
-import { Action, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
+import { Action, ActionRow, EmptyState, Field, Message, Section, SwitchRow } from "../../ui";
+import { DateField } from "../../date-field";
 import { Choices, Load, Row, Save, localDay } from "../controls";
 const path = "/api/schedule/";
 const removed = Schema.Struct({ deleted: Schema.Literal(true) });
@@ -164,8 +165,9 @@ export function Services({ hub, user }: ScreenProps) {
                   onPress={write ? () => setEdit(s) : undefined}
                 />
                 {write && (
-                  <>
+                  <ActionRow>
                     <Save
+                      size="sm"
                       variant="secondary"
                       label={(s.active ? "Desativar " : "Ativar ") + s.name}
                       run={() =>
@@ -176,6 +178,7 @@ export function Services({ hub, user }: ScreenProps) {
                       }
                     />
                     <Save
+                      size="sm"
                       variant="danger"
                       label={"Excluir serviço " + s.name}
                       confirm={"Excluir “" + s.name + "”?"}
@@ -183,7 +186,7 @@ export function Services({ hub, user }: ScreenProps) {
                         hub.request(path + "services/" + s.id, removed, { method: "DELETE" })
                       }
                     />
-                  </>
+                  </ActionRow>
                 )}
               </Fragment>
             ))
@@ -287,14 +290,18 @@ function Availability({
               ))}
               {edit ? (
                 <Section title="Faixa de atendimento">
-                  <Field
-                    label="Início (HH:MM)"
+                  <DateField
+                    label="Início"
+                    format="time"
                     value={edit.startTime}
+                    clearable={false}
                     onChangeText={(v) => setEdit({ ...edit, startTime: v })}
                   />
-                  <Field
-                    label="Fim (HH:MM)"
+                  <DateField
+                    label="Fim"
+                    format="time"
                     value={edit.endTime}
+                    clearable={false}
                     onChangeText={(v) => setEdit({ ...edit, endTime: v })}
                   />
                   <SelectMany
@@ -411,6 +418,7 @@ function Blocks({
                 />
                 {!b.external && (manage || (write && b.clinicianUserId === user.id)) && (
                   <Save
+                    size="sm"
                     variant="danger"
                     label={"Excluir bloqueio " + b.reason}
                     confirm="Liberar este período?"
@@ -433,8 +441,8 @@ function Blocks({
       )}
       {write && formOpen && (
         <>
-          <Field label="Data inicial (AAAA-MM-DD)" value={start} onChangeText={setStart} />
-          <Field label="Data final (AAAA-MM-DD)" value={end} onChangeText={setEnd} />
+          <DateField label="Data inicial" value={start} onChangeText={setStart} clearable={false} />
+          <DateField label="Data final" value={end} onChangeText={setEnd} clearable={false} />
           <Field label="Motivo" value={reason} onChangeText={setReason} />
           <SwitchRow
             label="Mostrar motivo ao paciente"
@@ -466,8 +474,20 @@ function Blocks({
           />
           {kind === "daily_window" && (
             <>
-              <Field label="Das (HH:MM)" value={from} onChangeText={setFrom} />
-              <Field label="Até (HH:MM)" value={to} onChangeText={setTo} />
+              <DateField
+                label="Das"
+                format="time"
+                value={from}
+                onChangeText={setFrom}
+                clearable={false}
+              />
+              <DateField
+                label="Até"
+                format="time"
+                value={to}
+                onChangeText={setTo}
+                clearable={false}
+              />
               <SelectMany options={days} selected={week} change={setWeek} />
             </>
           )}

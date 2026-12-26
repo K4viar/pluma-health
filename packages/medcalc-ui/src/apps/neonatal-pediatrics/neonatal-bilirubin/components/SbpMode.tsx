@@ -26,6 +26,7 @@ import {
   CalculatorFormStatus,
   CalculatorResultNavigation,
   useAsyncClinicalEvaluation,
+  CalculatorChartSkeleton,
 } from "../../../../shared/components/calculator/index";
 import CopyButton from "../../../../shared/components/ui/CopyButton";
 import {
@@ -600,7 +601,9 @@ export default function SbpMode({ shared }: SbpModeProps) {
           tone="periwinkle"
         >
           {clinicalResult && chart?.ok && chart.value.protocol === "sbp" ? (
-            <React.Suspense fallback={<output>Carregando gráfico…</output>}>
+            <React.Suspense
+              fallback={<CalculatorChartSkeleton label="Carregando gráfico de bilirrubina" />}
+            >
               <ThresholdChart
                 chartMode="sbp"
                 stepThresholds={isPreterm}
@@ -610,8 +613,10 @@ export default function SbpMode({ shared }: SbpModeProps) {
                 exchange={chart.value.exchange}
               />
             </React.Suspense>
+          ) : clinicalResult && chart?.ok !== false ? (
+            <CalculatorChartSkeleton label="Carregando curva de bilirrubina" />
           ) : (
-            <p className="text-sm text-clinical-muted" aria-live="polite">
+            <p className="text-sm text-clinical-muted" role={clinicalResult ? "alert" : undefined}>
               {clinicalResult
                 ? chart?.ok === false
                   ? chart.reason

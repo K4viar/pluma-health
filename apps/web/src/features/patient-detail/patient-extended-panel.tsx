@@ -348,6 +348,7 @@ function ProfileSections({
               <Field label="Data">
                 <Input
                   type="date"
+                  lang="pt-BR"
                   value={row.administeredOn ?? ""}
                   onChange={(event) =>
                     edit(
@@ -477,7 +478,7 @@ function ProfileSections({
         <output className="block">
           O perfil mudou em outra sessão. Copie as alterações que deseja manter antes de recarregar.{" "}
           <Button type="button" variant="secondary" onClick={() => setDraft(null)}>
-            Recarregar perfil
+            Descartar alterações e recarregar perfil
           </Button>
         </output>
       )}

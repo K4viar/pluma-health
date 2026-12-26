@@ -319,13 +319,20 @@ test.skipIf(!existsSync(chromium.executablePath()))(
           timeout: 2000,
         });
 
-        // Toast stack: front legible, behind hidden until hover expands.
+        // Toast stack: front legible, behind hidden until hover expands;
+        // interacting outside dismisses plain confirmations while keeping action toasts.
         await page.getByRole("button", { name: "Disparar avisos" }).click();
         await browserExpect(page.getByText("Aviso três")).toBeVisible();
         await browserExpect(page.getByRole("button", { name: "Desfazer aviso" })).toBeVisible();
+        await page.getByText("Aviso três").hover();
+        await browserExpect(page.getByText("Aviso um")).toBeVisible();
+        await browserExpect(page.getByText("Aviso dois")).toBeVisible();
         // Confirmation feedback: pulse once, rolling delta as text, blur
         // swap label, shake beside a persistent error message.
         await page.getByRole("button", { name: "Adicionar favorito" }).click();
+        await browserExpect(page.getByText("Aviso um")).toBeHidden();
+        await browserExpect(page.getByText("Aviso dois")).toBeHidden();
+        await browserExpect(page.getByText("Aviso três")).toBeVisible();
         await browserExpect(page.getByTestId("fav-count")).toHaveText("3");
         await browserExpect(page.locator("[data-pulse-count='1']")).toBeVisible();
         await browserExpect(page.getByText("↑1")).toBeVisible();
@@ -342,10 +349,6 @@ test.skipIf(!existsSync(chromium.executablePath()))(
         await page.getByRole("button", { name: "Tentar PIN" }).dispatchEvent("click");
         await browserExpect(page.locator(".app-error-shake-alt")).toBeVisible();
         await browserExpect(pinInput).toBeFocused();
-
-        await page.getByText("Aviso três").hover();
-        await browserExpect(page.getByText("Aviso um")).toBeVisible();
-        await browserExpect(page.getByText("Aviso dois")).toBeVisible();
       } finally {
         await browser.close();
       }

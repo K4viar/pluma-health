@@ -21,6 +21,7 @@ import {
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { listPatients, queryKeys } from "../lib/api";
 import { useDebouncedValue } from "../lib/use-debounced-value";
+import { calculatorPaletteItems } from "./command-palette-items";
 import { Kbd } from "./ui/primitives";
 
 type NavigationTarget = {
@@ -131,7 +132,16 @@ export function useCommandPaletteShortcut(pathname: string | null, onOpen: () =>
   }, [pathname, onOpen]);
 }
 
-type Command = { id: string; label: string; icon: ReactNode; run: () => void };
+type Command = { id: string; label: string; detail?: string; icon: ReactNode; run: () => void };
+
+type CatalogModule = typeof import("@pluma/medcalc-ui/registry/catalog");
+// Module-level so the React Compiler never sees the import() expression.
+async function loadCatalog(): Promise<CatalogModule> {
+  const catalog = await import("@pluma/medcalc-ui/registry/catalog");
+  // Exact matches remain available if the optional fuzzy index fails.
+  await catalog.loadFuzzySearch().catch(() => {});
+  return catalog;
+}
 const createLabels: Readonly<Record<string, string>> = {
   Atendimento: "Novo atendimento",
   Paciente: "Novo paciente",
@@ -156,6 +166,24 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
     enabled: canSearchPatients && term === debouncedTerm,
     retry: false,
   });
+  // The calculator catalog loads lazily with the palette (which only mounts
+  // when opened), keeping it out of the initial bundle.
+  const {
+    data: catalog,
+    isPending: catalogPending,
+    isError: catalogError,
+  } = useQuery({
+    queryKey: ["calculator-catalog"],
+    queryFn: loadCatalog,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const calculatorItems =
+    catalog && term.length >= 2
+      ? calculatorPaletteItems(
+          catalog.searchCatalog(catalog.CATALOG, { search: term, category: null }).slice(0, 6),
+        )
+      : [];
   const staticCommand = (target: NavigationTarget, label?: string): Command => {
     const title = label ?? target.label;
     return {
@@ -175,6 +203,21 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
         .filter((target) => canSeeTarget(role, target))
         .map((target) => staticCommand(target))
         .filter(filter),
+    },
+    {
+      label: "Calculadoras",
+      commands: calculatorItems.map((item) => ({
+        id: item.id,
+        label: item.label,
+        detail: item.detail,
+        icon: <Calculator size={17} />,
+        run: () =>
+          void navigate({
+            to: "/calculators/$calculatorId",
+            params: { calculatorId: item.calculatorId },
+            search: { tool: item.toolId },
+          }),
+      })),
     },
     {
       label: "Pacientes",
@@ -204,7 +247,9 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
   );
   const activeCommand = commands[activeIndex];
   const activeOptionId = activeCommand ? `${listId}-${activeIndex}` : undefined;
-  const waiting = canSearchPatients && (term !== debouncedTerm || patients.isFetching);
+  const waiting =
+    (canSearchPatients && (term !== debouncedTerm || patients.isFetching)) ||
+    (term.length >= 2 && catalogPending);
   const searchError = canSearchPatients && term === debouncedTerm && patients.isError;
 
   useEffect(() => {
@@ -232,14 +277,14 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
         )}
         <input
           role="combobox"
-          aria-label="Buscar páginas, pacientes e ações"
+          aria-label="Buscar páginas, pacientes, calculadoras e ações"
           aria-expanded="true"
           aria-autocomplete="list"
           aria-controls={listId}
           aria-activedescendant={activeOptionId}
           autoComplete="off"
           data-dialog-initial-focus
-          placeholder="Buscar páginas, pacientes e ações…"
+          placeholder="Buscar páginas, pacientes, calculadoras e ações…"
           value={query}
           className="min-h-11 min-w-0 flex-1 rounded-md px-2 text-base outline-none placeholder:text-clinical-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-clinical-primary"
           onChange={(event) => {
@@ -262,6 +307,11 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
           }}
         />
       </div>
+      {term.length === 1 && roleHasPermission(role, "records:read") && commands.length ? (
+        <output className="block border-b border-clinical-border px-5 py-2 text-xs text-clinical-muted">
+          Digite ao menos 2 letras para buscar pacientes e calculadoras.
+        </output>
+      ) : null}
       {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The command palette uses rich grouped options with icons and active-descendant keyboard navigation. */}
       <div
         id={listId}
@@ -302,7 +352,12 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
                     <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center">
                       {command.icon}
                     </span>
-                    <span className="min-w-0 break-words">{command.label}</span>
+                    <span className="min-w-0 break-words">
+                      {command.label}
+                      {command.detail ? (
+                        <span className="block text-xs text-clinical-muted">{command.detail}</span>
+                      ) : null}
+                    </span>
                   </button>
                 );
               })}
@@ -312,7 +367,7 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
       {/* eslint-enable jsx-a11y/prefer-tag-over-role */}
       {waiting ? (
         <output className="sr-only" aria-live="polite">
-          Buscando pacientes…
+          Buscando…
         </output>
       ) : searchError ? (
         <div className="flex items-center gap-3 px-5 py-3 text-sm text-clinical-muted">
@@ -325,10 +380,14 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
             Tentar novamente
           </button>
         </div>
+      ) : term.length >= 2 && catalogError ? (
+        <output className="block px-5 py-3 text-sm text-clinical-muted">
+          Não foi possível buscar calculadoras.
+        </output>
       ) : !commands.length ? (
         <output className="block px-5 py-3 text-sm text-clinical-muted">
           {term.length === 1 && roleHasPermission(role, "records:read")
-            ? "Digite ao menos 2 letras para buscar pacientes."
+            ? "Digite ao menos 2 letras para buscar pacientes e calculadoras."
             : "Nenhum resultado encontrado."}
         </output>
       ) : null}

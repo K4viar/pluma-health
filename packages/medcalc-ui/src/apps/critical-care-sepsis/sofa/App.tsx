@@ -65,7 +65,10 @@ const App: React.FC<CalculatorAppProps> = ({ meta, tool, onToolChange }) => {
   const parsedQSofa = useMemo(() => buildQSofaInput(qsofaForm), [qsofaForm]);
   const { input, errors } =
     mode === "sofa" ? parsedSofa : hasConfirmedQSofa ? parsedQSofa : unansweredQSofa;
-  const { evaluation, isLoading } = useAsyncClinicalEvaluation(evaluateSofaForm, input);
+  const { evaluation, isLoading, isRuntimeError, retry } = useAsyncClinicalEvaluation(
+    evaluateSofaForm,
+    input,
+  );
   const focusAfterConfirmation = useFocusAfterConfirmation(input, evaluation !== null);
   const {
     classicReadiness,
@@ -251,7 +254,11 @@ const App: React.FC<CalculatorAppProps> = ({ meta, tool, onToolChange }) => {
             message={
               mode === "sofa" && state !== "current"
                 ? state === "invalid"
-                  ? (failureReason ?? "Revise os campos sinalizados nos sistemas abaixo.")
+                  ? // A runtime failure is reported once, with retry, in the
+                    // result panel; repeating it here only duplicates it.
+                    isRuntimeError
+                    ? "Revise os campos sinalizados nos sistemas abaixo."
+                    : (failureReason ?? "Revise os campos sinalizados nos sistemas abaixo.")
                   : "Avalie os seis sistemas para obter o total SOFA-1; sistemas individuais podem ser exibidos antes disso."
                 : undefined
             }
@@ -394,23 +401,41 @@ const App: React.FC<CalculatorAppProps> = ({ meta, tool, onToolChange }) => {
             <CalculatorEmptyState title="Calculando…" density="compact" />
           ) : (
             <CalculatorEmptyState
-              title={mode === "sofa" ? "Nenhum sistema SOFA-1 avaliado" : "qSOFA incompleto"}
+              title={
+                isRuntimeError
+                  ? "Erro ao calcular"
+                  : mode === "sofa"
+                    ? "Nenhum sistema SOFA-1 avaliado"
+                    : "qSOFA incompleto"
+              }
               description={
                 failureReason ??
                 (mode === "sofa"
                   ? "Informe dados de pelo menos um sistema. O total e a interpretação clínica aparecem somente com 6 de 6 sistemas avaliados."
                   : errors["qsofa"])
               }
+              action={
+                isRuntimeError ? (
+                  <CalculatorActionButton size="sm" onClick={retry}>
+                    Tentar novamente
+                  </CalculatorActionButton>
+                ) : undefined
+              }
               density="compact"
             />
           )}
 
           <CalculatorPanel title="Limitações" tone="danger" padding="compact">
-            <ul className={calculatorListClassName}>
-              {LIMITATIONS.map((limitation) => (
-                <li key={limitation}>{limitation}</li>
-              ))}
-            </ul>
+            <details>
+              <summary className="min-h-10 cursor-pointer py-1 text-sm font-medium">
+                Ver limitações ({LIMITATIONS.length})
+              </summary>
+              <ul className={calculatorListClassName}>
+                {LIMITATIONS.map((limitation) => (
+                  <li key={limitation}>{limitation}</li>
+                ))}
+              </ul>
+            </details>
           </CalculatorPanel>
         </CalculatorStack>
       </CalculatorGrid>

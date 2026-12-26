@@ -15,17 +15,26 @@ import {
   type CareKind,
 } from "@pluma/client-runtime/care-plan";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
-import { Button, Field, Input, Panel, SectionHeader, Select } from "../../components/ui/primitives";
+import {
+  Button,
+  EmptyState,
+  Field,
+  Input,
+  Panel,
+  SectionHeader,
+  Select,
+} from "../../components/ui/primitives";
 import { PanelSkeleton } from "../../components/page-skeleton";
 
 export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canWrite: boolean }) {
   const queries = useQueryClient(),
     key = workspaceKey("profile", patientId, "care-plan");
-  const { data, error, isPending } = useQuery({
+  const { data, error, isPending, refetch } = useQuery({
     queryKey: key,
     queryFn: () => workspaceApi.carePlan(patientId),
   });
   const [draft, setDraft] = useState<CareDraft | null>(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const safety = useQuery({
     queryKey: queryKeys.patientSafety(patientId),
     queryFn: () => listPatientSafetyEntries(patientId),
@@ -37,6 +46,7 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
       await queries.invalidateQueries({ queryKey: workspaceKey("profile", patientId) });
       await queries.invalidateQueries({ queryKey: workspaceKey("return-review", patientId) });
       setDraft(null);
+      setConfirmingDiscard(false);
     },
     onError: () => queries.invalidateQueries({ queryKey: key }),
   });
@@ -51,15 +61,37 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
     <Panel>
       <SectionHeader title="Plano longitudinal" />
       {isPending && <PanelSkeleton rows={3} label="Carregando plano" />}
-      {error && <p role="alert">{error.message}</p>}
+      {error && (
+        <div className="grid justify-items-start gap-2">
+          <p role="alert" className="text-sm text-clinical-danger-ink">
+            Não foi possível carregar o plano longitudinal. {error.message}
+          </p>
+          <Button type="button" variant="secondary" onClick={() => void refetch()}>
+            Tentar novamente
+          </Button>
+        </div>
+      )}
       {data?.conflicted ? (
-        <p role="alert">Há versões divergentes do plano. Resolva o conflito antes de editar.</p>
+        <p role="alert" className="text-sm text-clinical-warning-ink">
+          Há versões divergentes do plano longitudinal. A edição está bloqueada até o conflito ser
+          resolvido na revisão de conflitos de sincronização (Configurações › Backup e dados);
+          nenhuma versão foi escolhida automaticamente.
+        </p>
       ) : (
         data && (
           <>
             {(["goal", "intervention"] as const).map((kind) => (
               <section className="mb-4 grid gap-2" key={kind}>
-                <h3>{kind === "goal" ? "Metas de cuidado" : "Intervenções"}</h3>
+                <h3 className="text-sm font-semibold">
+                  {kind === "goal" ? "Metas de cuidado" : "Intervenções"}
+                </h3>
+                {(kind === "goal" ? data.goals : data.interventions).length === 0 && (
+                  <EmptyState>
+                    {kind === "goal"
+                      ? "Nenhuma meta de cuidado registrada."
+                      : "Nenhuma intervenção registrada."}
+                  </EmptyState>
+                )}
                 {(kind === "goal" ? data.goals : data.interventions).map((row) => (
                   <div key={row.id}>
                     {row.title} · {careStatusLabel(row.status)} {row.course?.purpose}{" "}
@@ -68,6 +100,7 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
                       <Button
                         type="button"
                         variant="ghost"
+                        aria-label={`Revisar ${careKindLabel(kind).toLowerCase()}: ${row.title}`}
                         disabled={!!draft || save.isPending}
                         onClick={() => edit(kind, row.id)}
                       >
@@ -103,6 +136,7 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
                       disabled={save.isPending}
                       required={k === "title" || k === "reason"}
                       type={["start", "end", "target"].includes(k) ? "date" : "text"}
+                      lang="pt-BR"
                       maxLength={maxLength}
                       value={draft[k]}
                       onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
@@ -180,6 +214,11 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
                           </option>
                         ))}
                     </Select>
+                    {safety.isPending && (
+                      <span className="text-xs text-clinical-muted">
+                        Carregando problemas para vincular…
+                      </span>
+                    )}
                     {safety.error && <span role="alert">{safety.error.message}</span>}
                   </Field>
                 )}
@@ -192,14 +231,38 @@ export function CarePlanPanel({ patientId, canWrite }: { patientId: string; canW
                 <Button type="submit" disabled={!!stale || save.isPending}>
                   Confirmar alteração
                 </Button>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={save.isPending}
-                  onClick={() => setDraft(null)}
-                >
-                  Descartar edição
-                </Button>
+                {confirmingDiscard ? (
+                  <span className="flex flex-wrap items-center gap-2 text-sm">
+                    Descartar esta edição do plano?
+                    <Button
+                      variant="danger"
+                      type="button"
+                      disabled={save.isPending}
+                      onClick={() => {
+                        setDraft(null);
+                        setConfirmingDiscard(false);
+                      }}
+                    >
+                      Descartar edição
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      onClick={() => setConfirmingDiscard(false)}
+                    >
+                      Continuar editando
+                    </Button>
+                  </span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={save.isPending}
+                    onClick={() => setConfirmingDiscard(true)}
+                  >
+                    Descartar edição
+                  </Button>
+                )}
               </form>
             )}
           </>
@@ -226,7 +289,9 @@ export function ReturnReviewPanel({
       onToggle={(e) => setExpanded(e.currentTarget.open)}
       className="rounded-lg border border-clinical-border p-3"
     >
-      <summary>Desde o último atendimento concluído</summary>
+      <summary className="min-h-10 cursor-pointer py-2 font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary">
+        Desde o último atendimento concluído
+      </summary>
       {review.error ? (
         <p role="alert">{review.error.message}</p>
       ) : review.data ? (
@@ -240,7 +305,9 @@ export function ReturnReviewPanel({
                 ))}
               </ul>
             ) : (
-              <p>Nenhum registro.</p>
+              <p className="text-sm text-clinical-muted">
+                Nenhum registro nesta seção desde o último atendimento concluído.
+              </p>
             )}
           </section>
         ))

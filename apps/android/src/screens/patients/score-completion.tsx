@@ -138,7 +138,8 @@ export function ScoreCompletion({
         </>
       ) : (
         <Action
-          label="Calcular para revisão"
+          label={evaluation.isPending ? "Calculando…" : "Calcular para revisão"}
+          loading={evaluation.isPending}
           secondary
           disabled={disabled || evaluation.isPending || review.missing.length > 0}
           onPress={() => evaluation.mutate()}

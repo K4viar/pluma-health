@@ -50,7 +50,7 @@ export function DocumentationContent({ doc }: { doc: ResolvedInstrumentDocumenta
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="break-words text-sage-800 underline underline-offset-2 dark:text-sage-200"
+                    className="break-words text-clinical-primary underline underline-offset-2"
                   >
                     {source.citation}
                     <span className="sr-only"> (abre em nova aba)</span>
@@ -197,7 +197,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
                 href={evidenceHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-block min-h-11 py-3 text-sage-800 underline underline-offset-2 dark:text-sage-200"
+                className="inline-block min-h-11 py-3 text-clinical-primary underline underline-offset-2"
               >
                 Fundamentação científica: regras, fontes e provas
                 <span className="sr-only"> (abre em nova aba)</span>
@@ -211,7 +211,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
               aria-live="polite"
               aria-atomic="true"
               tabIndex={-1}
-              className="flex items-center gap-2 rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-sage-500 focus:ring-offset-2 focus:ring-offset-clinical-bg"
+              className="flex items-center gap-2 rounded text-xs text-clinical-muted focus:outline-none focus:ring-2 focus:ring-clinical-primary focus:ring-offset-2 focus:ring-offset-clinical-bg"
             >
               {state.status === "loading" ? (
                 <CalculatorLoadingInline>{statusMessage}</CalculatorLoadingInline>
@@ -228,7 +228,7 @@ function LoadedDocumentation({ meta, tool }: DocumentationProps) {
               aria-disabled={state.status === "loading"}
               aria-controls="references-content"
               aria-describedby="references-status"
-              className="min-h-11 rounded text-sage-800 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500 aria-disabled:cursor-wait aria-disabled:opacity-60 dark:text-sage-200"
+              className="min-h-11 rounded text-clinical-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary aria-disabled:cursor-wait aria-disabled:opacity-60"
               onClick={retry}
             >
               Tentar carregar a documentação novamente

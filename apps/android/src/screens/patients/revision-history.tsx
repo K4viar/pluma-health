@@ -6,6 +6,7 @@ import { formatDateTime } from "@pluma/shared/patient-display";
 import type { Hub } from "../../hub";
 import { Action, Message, Section } from "../../ui";
 import { Skeleton } from "../../skeleton";
+import { snapshotChanges } from "../../humanize-value";
 
 /** Shared historical snapshots. Expansion is local to the selected record. */
 export function RevisionEntries({ revisions }: { revisions: readonly ClinicalRevision[] }) {
@@ -43,14 +44,13 @@ export function RevisionEntries({ revisions }: { revisions: readonly ClinicalRev
                     {identity.kind === "reviewed" && (
                       <Message>{"Origem: " + identity.origin}</Message>
                     )}
-                    <Message>
-                      {"Ator registrado: " + (identity.actorUserId ?? "Não registrado")}
-                    </Message>
-                    {identity.sourceHead && (
-                      <Message>{"Revisão exata: " + identity.sourceHead}</Message>
-                    )}
                   </>
                 )}
+                {snapshotChanges(item.previousSnapshot, item.nextSnapshot).map((change) => (
+                  <Message key={change.key}>
+                    {`${change.key}: ${change.before} → ${change.after}`}
+                  </Message>
+                ))}
                 <Action
                   label={
                     technical === item.id
@@ -62,6 +62,14 @@ export function RevisionEntries({ revisions }: { revisions: readonly ClinicalRev
                 />
                 {technical === item.id && (
                   <>
+                    {identity && (
+                      <Message>
+                        {"Ator registrado: " + (identity.actorUserId ?? "Não registrado")}
+                      </Message>
+                    )}
+                    {identity?.sourceHead && (
+                      <Message>{"Revisão exata: " + identity.sourceHead}</Message>
+                    )}
                     <Message>{"Antes\n" + JSON.stringify(item.previousSnapshot, null, 2)}</Message>
                     <Message>{"Depois\n" + JSON.stringify(item.nextSnapshot, null, 2)}</Message>
                   </>

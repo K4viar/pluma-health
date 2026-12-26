@@ -84,6 +84,11 @@ export function TodayQueue({
                         <span className="break-words">{appointment.patientName}</span>
                       )}
                       {late ? <Badge tone="amber">Atrasado</Badge> : null}
+                      {next && !late ? (
+                        <span className="text-xs font-medium text-clinical-primary">
+                          Próximo atendimento
+                        </span>
+                      ) : null}
                     </div>
                     {appointment.reason ? (
                       <div className="break-words text-sm text-clinical-muted">
@@ -103,6 +108,7 @@ export function TodayQueue({
                     canWrite={canWrite}
                     actions={actions}
                     align="start"
+                    primaryStart={next}
                   />
                 </div>
               </ClickableItem>

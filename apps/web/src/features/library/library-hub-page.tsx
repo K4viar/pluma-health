@@ -113,7 +113,7 @@ export function LibraryHubPage({
       <div
         role="tablist"
         aria-label="Seções da biblioteca"
-        className="relative flex gap-1 overflow-x-auto border-b border-clinical-border pb-2"
+        className="relative flex gap-1 overflow-x-auto border-b border-clinical-border pb-2 max-lg:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
       >
         <SlidingIndicator activeKey={active} className="rounded-md bg-clinical-surface-subtle" />
         {sections.map(({ id, label }, index) => (

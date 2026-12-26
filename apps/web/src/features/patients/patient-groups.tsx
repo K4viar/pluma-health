@@ -204,8 +204,8 @@ export function GroupEditor({
             />
           </Field>
           {save.error && <p role="alert">{save.error.message}</p>}
-          <div className="flex flex-wrap justify-between gap-2">
-            {group && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {group ? (
               <Button
                 ref={removeButtonRef}
                 type="button"
@@ -215,10 +215,17 @@ export function GroupEditor({
               >
                 Remover grupo
               </Button>
+            ) : (
+              <span />
             )}
-            <Button type="submit" disabled={!name.trim() || save.isPending}>
-              Salvar grupo
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" disabled={save.isPending} onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={!name.trim() || save.isPending}>
+                Salvar grupo
+              </Button>
+            </div>
           </div>
         </form>
       )}

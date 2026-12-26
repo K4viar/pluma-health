@@ -213,7 +213,7 @@ test.describe("One-time QR connect, voice meter, delta sync UI, and post-signing
       await page.getByRole("button", { name: "Revisar receita" }).click();
       const rxDialog = page.getByRole("dialog", { name: /Revisar e emitir/u });
       await rxDialog.getByRole("button", { name: "Confirmar emissão" }).click();
-      await expect(page.getByText("1 receitas", { exact: true })).toBeVisible();
+      await expect(page.getByText("1 receita", { exact: true })).toBeVisible();
 
       const scope = await readActiveSyntheticEditorScope(
         send,
