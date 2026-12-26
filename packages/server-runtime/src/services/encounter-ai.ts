@@ -1317,7 +1317,10 @@ const makeEncounterAi = Effect.gen(function* () {
       _command: typeof ApprovePrescriptionInput.Type,
     ): Effect.Effect<Prescription, AppError> =>
       Effect.fail(new AppError("Revise e confirme o documento antes de registrar.", 409)),
-    clear: Effect.sync(() => proposals.clear()),
+    clear: Effect.sync(() => {
+      proposals.clear();
+      scribeDecisions.clear();
+    }),
   };
 });
 

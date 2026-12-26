@@ -167,6 +167,7 @@ export const ScribeServiceLive = Layer.effect(
             .filter((text) => text.trim())
             .map((text): ClaimSource => ({
               text,
+              documentedOnly: true,
               ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
             }));
           const recorded =
@@ -720,6 +721,7 @@ export const ScribeServiceLive = Layer.effect(
               );
               if (
                 claim?.status === "supported" ||
+                claim?.status === "documented" ||
                 (claim?.status === "held" &&
                   (item.fallback || sourceTurns.some((turn) => turn.uncertainties?.length)))
               )

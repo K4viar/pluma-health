@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect, Layer, Schema } from "effect";
 import { MockLanguageModelV4 } from "ai/test";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { scribeInsertionAllowed } from "@pluma/contracts/ai/scribe-decision";
 import { EncounterId, PatientId, TranscriptTurnId } from "@pluma/contracts/primitives/ids";
 import { ScribeService, ScribeServiceLive, ModelRegistry, makeModelRegistry } from "../src";
 import type { ScribeInput } from "../src/scribe";
@@ -394,4 +395,81 @@ test("typed values cannot migrate to a different analyte, and a verifier cannot 
   );
   expect(d.grounding?.claims[0]).toMatchObject({ status: "held", reason: "manual_precedence" });
   expect(d.sections.nota).toBeUndefined();
+});
+
+test("anaphoric medication follow-ups cannot split a turn and unrelated manual notes do not certify audio claims", async () => {
+  // Independent dosed medication lists remain selectable.
+  expect(
+    decide(
+      "Paciente usa captopril 25 mg.",
+      source("Paciente usa captopril 25 mg. Paciente usa furosemida 40 mg."),
+    ),
+  ).toMatchObject({ status: "supported", basis: "literal" });
+  // Follow-up discontinuation or adverbial/quantifier statements must keep the full turn together.
+  for (const [original, unsafe] of [
+    ["Usa captopril 25 mg. Não usa mais.", "Usa captopril 25 mg."],
+    ["Paciente toma furosemida 40 mg. Não toma hoje.", "Paciente toma furosemida 40 mg."],
+    ["Usa captopril 25 mg. Usa apenas 12,5 mg.", "Usa captopril 25 mg."],
+    [
+      "Paciente usa espironolactona 25 mg. Não usa mais 25 mg.",
+      "Paciente usa espironolactona 25 mg.",
+    ],
+    ["Paciente toma sinvastatina 40 mg. Toma raramente.", "Paciente toma sinvastatina 40 mg."],
+  ] as const)
+    expect(decide(unsafe, source(original, unsafe))?.status).toBe("held");
+
+  // Undosed manual denial vs dosed audio use (and vice versa) must still enforce manual precedence.
+  for (const [manualText, audioText] of [
+    ["Paciente não usa propranolol.", "Paciente usa propranolol 40 mg."],
+    ["Paciente usa propranolol 40 mg.", "Paciente não usa propranolol."],
+    ["Em uso de propranolol 40 mg.", "Paciente não usa propranolol."],
+  ] as const) {
+    const field = { id: 1, status: "filled", text: audioText, sources: [2] };
+    const result = await draft(
+      {
+        templateFieldInstructions: { medicacoes: "Descreva medicações em uso." },
+        manualSections: { historico: manualText },
+        transcriptTurns: [{ turnId: turn, text: audioText, startedAtMs: 0, speaker: "patient" }],
+      },
+      { fields: [field] },
+      {
+        fields: [
+          {
+            ...field,
+            fulfillment: "complete",
+            reason: "Citado pelo modelo",
+            conflicts: [],
+            uncertainties: [],
+          },
+        ],
+      },
+    );
+    expect(result.grounding?.claims[0]).toMatchObject({
+      status: "held",
+      reason: "manual_precedence",
+    });
+    expect(result.sections.medicacoes).toBeUndefined();
+  }
+
+  // An existing manual section must remain non-insertable ("documented"), never promoted to an AI-supported insertion.
+  const crossSection = await draft(
+    {
+      manualSections: { "Queixa principal": "Vertigem postural há 3 dias." },
+      transcriptTurns: [
+        { turnId: turn, text: "Tudo bem doutor.", startedAtMs: 0, speaker: "patient" },
+      ],
+    },
+    {
+      sections: [
+        {
+          section: "Avaliação",
+          content: "Vertigem postural há 3 dias.",
+          citations: [{ turnIndex: 0, excerpt: "Tudo bem doutor." }],
+        },
+      ],
+    },
+  );
+  const crossClaim = crossSection.grounding?.claims.find((claim) => claim.section === "Avaliação");
+  expect(crossClaim).toMatchObject({ status: "documented", basis: "existing_record" });
+  expect(crossClaim ? scribeInsertionAllowed(crossSection, crossClaim) : true).toBe(false);
 });

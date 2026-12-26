@@ -85,6 +85,12 @@ type Lease = {
 };
 export class ScribeDecisions {
   private readonly leases = new Map<string, Lease>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  clear() {
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+    this.leases.clear();
+  }
   register(ctx: ClinicalContext, lease: Omit<Lease, "expiresAt" | "actorId" | "vaultId">) {
     const p = lease.proposal;
     const generation: ScribeGeneration = {
@@ -113,16 +119,27 @@ export class ScribeDecisions {
       },
     );
     const oldest = this.leases.keys().next();
-    if (this.leases.size >= 512 && !oldest.done) this.leases.delete(oldest.value);
+    if (this.leases.size >= 512 && !oldest.done) {
+      clearTimeout(this.timers.get(oldest.value));
+      this.timers.delete(oldest.value);
+      this.leases.delete(oldest.value);
+    }
     this.leases.set(p.proposalId, {
       ...lease,
       actorId: ctx.actor.id,
       vaultId: vaultAccessId(ctx.vault),
       expiresAt: Date.now() + leaseDurationMs,
     });
-    // No transcript or proposal is retained past expiry, even if the app goes idle.
+    // No transcript or proposal is retained past expiry or lock, even if the app goes idle.
     const id = p.proposalId;
-    setTimeout(() => this.leases.delete(id), leaseDurationMs).unref();
+    clearTimeout(this.timers.get(id));
+    this.timers.set(
+      id,
+      setTimeout(() => {
+        this.timers.delete(id);
+        this.leases.delete(id);
+      }, leaseDurationMs).unref(),
+    );
   }
   decide(
     ctx: ClinicalContext,

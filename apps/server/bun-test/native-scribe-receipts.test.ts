@@ -19,6 +19,7 @@ import {
 import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import { readYjsNote, yjsChildren } from "@pluma/realtime-sync/browser";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
 import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
 import { readVaultSession } from "@pluma/server-runtime/native-auth";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
@@ -460,6 +461,9 @@ test("a template revision during inference or before decision invalidates the ex
     expect((await decide(refusal)).status).toBe(409);
     expect((await reviewList(api, path)).receipts).toEqual([]);
     expect(await exportUses(api, patient.id)).toEqual([]);
+    const cleared = await next();
+    await api.runtime.runPromise(Effect.flatMap(EncounterAiService, (service) => service.clear));
+    expect((await decide(cleared)).status).toBe(409);
   } finally {
     finish.resolve();
     await api.close();

@@ -9,6 +9,8 @@ export interface ClaimSource {
   readonly locus?: string;
   readonly uncertain?: boolean;
   readonly sourceState?: string;
+  /** Existing manual/chart record that may only corroborate as non-insertable documented content. */
+  readonly documentedOnly?: boolean;
   /** Reviewed wording is not a literal excerpt of the original ASR turn. */
   readonly originalTranscript?: ClaimSource;
 }
@@ -91,6 +93,11 @@ function bounded(text: string, speaker: EvidenceRef["speaker"], from: "claim" | 
   return (named || self ? "paciente " : "") + s;
 }
 
+// Adverbs, quantifiers and pronouns can follow "usa/toma" as anaphoric qualifiers ("Não usa mais.",
+// "Usa apenas 25 mg.") and must never be mistaken for an independent medication identity.
+const nonMedicationWord =
+  /^(?:mais|menos|apenas|somente|só|agora|hoje|nunca|jamais|nem|nada|tudo|tanto|assim|isso|isto|aquilo|ele|ela|nenhum|nenhuma|outro|outra|mesmo|mesma|metade|quase|até|cerca|uns|umas|pouco|muito|bem|mal|direito|antes|depois|ainda|sempre|cedo|tarde|ontem|aqui|ali|lá|errado)|mente$/iu;
+
 // Only split complete, bounded lists. A first-person prefix does not establish
 // independence: an earlier sentence can introduce someone else's quoted speech.
 function listEntry(text: string) {
@@ -101,13 +108,19 @@ function listEntry(text: string) {
     );
   const subject = symptom?.[1] ?? symptom?.[2] ?? symptom?.[3];
   if (subject) return { kind: "symptom", subject, selectable: true };
+  // Negated medications may omit a dose ("Não usa varfarina."), while affirmative entries require
+  // an explicit dose+unit so bare adverbial/anaphoric follow-ups never split a turn.
   const drug =
-    /^(?:(?:[oa] paciente|paciente|eu) )?(?:não )?(?:usa|toma|uso|tomo) ([\p{L}-]+)(?: \d+(?:[.,]\d+)? (?:mg|g|mcg|mL))?\.?$/iu.exec(
+    /^(?:(?:[oa] paciente|paciente|eu) )?(?:não (?:usa|toma|uso|tomo) ([\p{L}-]+)(?: \d+(?:[.,]\d+)? (?:mg|g|mcg|mL))?|(?:usa|toma|uso|tomo) ([\p{L}-]+) \d+(?:[.,]\d+)? (?:mg|g|mcg|mL))\.?$/iu.exec(
       text,
     );
-  if (drug?.[1]) return { kind: "medication", subject: drug[1], selectable: true };
+  const drugName = drug?.[1] ?? drug?.[2];
+  if (drugName && !nonMedicationWord.test(drugName))
+    return { kind: "medication", subject: drugName, selectable: true };
   const dose = /^([\p{L}-]+) \d+(?:[.,]\d+)? (?:mg|g|mcg|mL)\.?$/u.exec(text);
-  return dose?.[1] ? { kind: "medication", subject: dose[1], selectable: false } : null;
+  return dose?.[1] && !nonMedicationWord.test(dose[1])
+    ? { kind: "medication", subject: dose[1], selectable: false }
+    : null;
 }
 
 function candidatePassages(source: ClaimSource) {
@@ -208,10 +221,14 @@ function assertionKey(text: string) {
     .toLocaleLowerCase("pt-BR")
     .replace(/^(?:(?:[oa] )?paciente |eu )/u, "")
     .replace(
-      /^(?:(?:não )?(?:tem|tenho|refere|relata|apresenta|sente|sinto|usa|usava|utiliza|toma|tomava|teve) |nega (?:ter |usar |uso de )?|sem |ausência de |suspeita de |hipótese de )/u,
+      /^(?:(?:não )?(?:tem|tenho|refere|relata|apresenta|sente|sinto|usa|usava|utiliza|toma|tomava|teve) |(?:em |faz )?uso de |nega (?:ter |usar |uso de )?|sem |ausência de |suspeita de |hipótese de )/u,
       "",
     )
-    .replace(/(?:[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*(?:mg|mcg|g|kg|mL|mmol|h|UI|mmHg))?)/giu, "#")
+    .replace(
+      /(?:[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*(?:mg|mcg|g|kg|mL|mmol|mEq|ng|L|h|UI|mmHg|bpm|irpm|%)(?:\/(?:dL|mL|L|min|h|dia))?)?)/giu,
+      "",
+    )
+    .replaceAll(/\s+/gu, " ")
     .trim();
 }
 const flags = (s: string) => [
@@ -270,6 +287,18 @@ export function createScribeGrounding(records: readonly ClaimSource[] = []) {
       for (const passage of candidatePassages(source)) {
         const ref = evidence(source, passage, snapshots);
         if (!ref) continue;
+        if (source.documentedOnly) {
+          if (!force && !source.uncertain && basis(text, passage, source, typedFieldLabel)) {
+            const claim: ScribeClaim = {
+              ...identity,
+              status: "documented",
+              basis: "existing_record",
+              evidence: [ref],
+            };
+            return keep(claim);
+          }
+          continue;
+        }
         if (
           !refs.some((r) => r.sourceSnapshot === ref.sourceSnapshot && r.excerpt === ref.excerpt) &&
           refs.length < maxSources
