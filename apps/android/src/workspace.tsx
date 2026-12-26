@@ -1115,13 +1115,15 @@ export function Workspace({
           // Private form editors observe their own author-scoped events; do not refresh the whole chart.
           return;
         }
+        const patientId =
+          event.patientId ?? (event.entityType === "patient" ? event.entityId : null);
         const prefixes = changedQueries[event.entityType] ?? [];
         const predicate = (q: { queryKey: readonly unknown[] }) => {
           const [group, id] = q.queryKey;
           return (
             typeof group === "string" &&
             (prefixes.includes(group) ||
-              (group === "chart" && id === event.patientId) ||
+              (patientId !== null && group === "chart" && id === patientId) ||
               (group === "print" && q.queryKey[2] === event.entityId) ||
               group === "audit")
           );

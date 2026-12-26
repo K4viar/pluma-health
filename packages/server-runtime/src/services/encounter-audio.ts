@@ -646,7 +646,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                   });
               }),
             );
-            let transcribe = authorize(access, () => undefined).pipe(Effect.andThen(work));
+            let transcribe = verifyDispatch.pipe(Effect.andThen(work));
             if (!deviceTurns && provider.kind === "nemotron") {
               transcribe = transcribe.pipe(
                 Effect.retry({ times: 1, while: (error) => error instanceof AiPipelineError }),

@@ -104,7 +104,7 @@ test("a narrative lead-in is not independent evidence of a patient's condition",
   ).toBe("held");
 });
 
-test("a bounded cough qualifier stays attached in an independent clinical list", () => {
+test("a bounded symptom qualifier stays attached in an independent clinical list", () => {
   const text = "Paciente refere tosse seca. Nega febre.";
   expect(
     decide("Paciente refere tosse seca.", source(text, "Paciente refere tosse seca.")),
@@ -114,21 +114,52 @@ test("a bounded cough qualifier stays attached in an independent clinical list",
     decide("Paciente refere tosse produtiva.", source("Paciente refere tosse produtiva. Nega dor."))
       ?.status,
   ).toBe("supported");
+  const respiratory = "Paciente relata dispneia em repouso. Paciente refere tosse seca.";
+  expect(
+    decide("Paciente refere tosse seca.", source(respiratory, "Paciente refere tosse seca.")),
+  ).toMatchObject({ status: "supported", basis: "literal" });
+  expect(
+    decide(
+      "Paciente relata dispneia em repouso.",
+      source(respiratory, "Paciente relata dispneia em repouso."),
+    ),
+  ).toMatchObject({ status: "supported", basis: "literal" });
+  expect(
+    decide(
+      "Paciente relata dispneia aos esforços.",
+      source("Paciente relata dispneia aos esforços. Nega febre."),
+    )?.status,
+  ).toBe("supported");
   for (const unsafe of [
     "Paciente refere tosse produtiva.",
     "Paciente refere tosse.",
     "Apresenta febre.",
   ])
     expect(decide(unsafe, source(text))?.status).toBe("held");
+  for (const unsafe of [
+    "Paciente relata dispneia.",
+    "Paciente relata dispneia aos esforços.",
+    "Paciente refere tosse.",
+    "Apresenta tosse seca relatada durante a consulta.",
+  ])
+    expect(decide(unsafe, source(respiratory))?.status).toBe("held");
   for (const contextual of [
     "Paciente refere tosse seca da vizinha. Nega febre.",
     "Eu estou repetindo outra pessoa. Paciente refere tosse seca.",
     "Paciente refere tosse seca. Nega tosse produtiva.",
     "Paciente refere tosse seca no passado. Nega febre.",
+    "Paciente relata dispneia em repouso da vizinha. Paciente refere tosse seca.",
+    "Paciente relata dispneia em repouso ontem. Paciente refere tosse seca.",
+    "Paciente relata dispneia em repouso. Nega dispneia.",
+    "Paciente relata dispneia em repouso. Nega dispneia aos esforços.",
   ])
     expect(
       decide(
-        contextual.includes("Nega febre.") ? "Nega febre." : "Paciente refere tosse seca.",
+        contextual.includes("Nega febre.")
+          ? "Nega febre."
+          : contextual.includes("tosse seca.")
+            ? "Paciente refere tosse seca."
+            : "Paciente relata dispneia em repouso.",
         source(contextual),
       )?.status,
     ).toBe("held");

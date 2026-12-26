@@ -94,12 +94,12 @@ function bounded(text: string, speaker: EvidenceRef["speaker"], from: "claim" | 
 // Only split complete, bounded lists. A first-person prefix does not establish
 // independence: an earlier sentence can introduce someone else's quoted speech.
 function listEntry(text: string) {
-  // A cough quality is part of the required source wording, not a new symptom identity.
+  // Symptom qualifiers stay attached to the required source wording, not a new symptom identity.
   const symptom =
-    /^(?:(?:[oa] paciente|paciente|eu) )?(?:nega|refere|relata|apresenta|tenho|sinto) (?:(tosse)(?: (?:seca|produtiva))?|(febre|cefaleia|náusea|dispneia|dor|asma))\.?$/iu.exec(
+    /^(?:(?:[oa] paciente|paciente|eu) )?(?:nega|refere|relata|apresenta|tenho|sinto) (?:(tosse)(?: (?:seca|produtiva))?|(dispneia)(?: (?:em repouso|aos esforços))?|(febre|cefaleia|náusea|dor|asma))\.?$/iu.exec(
       text,
     );
-  const subject = symptom?.[1] ?? symptom?.[2];
+  const subject = symptom?.[1] ?? symptom?.[2] ?? symptom?.[3];
   if (subject) return { kind: "symptom", subject, selectable: true };
   const drug =
     /^(?:(?:[oa] paciente|paciente|eu) )?(?:não )?(?:usa|toma|uso|tomo) ([\p{L}-]+)(?: \d+(?:[.,]\d+)? (?:mg|g|mcg|mL))?\.?$/iu.exec(
