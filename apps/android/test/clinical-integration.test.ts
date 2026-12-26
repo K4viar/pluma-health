@@ -1,3 +1,10 @@
+import { createScribeClaimReview, insertScribeDecision } from "@pluma/client-runtime/scribe-review";
+import type { ScribeDecisionInput } from "@pluma/contracts/ai/scribe-decision";
+import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { VaultLifecycleService } from "../../../packages/server-runtime/src/services/vault-lifecycle";
+import { readVaultSession } from "../../../packages/server-runtime/src/auth/local-auth";
+import { prepareTranscriptFinal } from "../../../packages/clinical-facts/src/record";
+import { nativeVaultReducer } from "../../../packages/projections/src/system-audit";
 import {
   editSummaryField,
   rebaseSummary,
@@ -725,3 +732,167 @@ test("Android manual lab preserves censored and zero values over the native hub"
     await fixture.close();
   }
 }, 20000);
+
+test("Android reviews sourced claims at the hub, inserts the clinician's edit once and attributes only an explicit save", async () => {
+  const sections = [
+    {
+      section: "História",
+      content: "Paciente refere tosse seca.",
+      citations: [{ turnIndex: 0, excerpt: "Paciente refere tosse seca." }],
+    },
+    {
+      section: "História",
+      content: "Apresenta febre.",
+      citations: [{ turnIndex: 0, excerpt: "Nega febre." }],
+    },
+  ];
+  const fixture = await createAndroidFixture({
+    models: {
+      models: {
+        scribe: new MockLanguageModelV4({
+          doGenerate: async () => ({
+            content: [{ type: "text", text: JSON.stringify({ sections }) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: {
+              inputTokens: { total: 12, noCache: 12, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 6, text: 6, reasoning: undefined },
+            },
+            warnings: [],
+          }),
+        }),
+      },
+    },
+  });
+  const { hub, api } = fixture;
+  let client: ReturnType<typeof createEncounterRealtimeClient> | undefined;
+  try {
+    await fixture.login();
+    const patient = await api.patient();
+    const { consultation } = await hub.consultations.startConsultation({
+      patientId: patient.id,
+      aiPreference: "informed",
+      appointmentId: null,
+    });
+    await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (l) =>
+        l.withVault((v) =>
+          Effect.sync(() => {
+            const actor = readVaultSession(v, new Headers({ Cookie: fixture.cookie() }))!.user;
+            v.append(
+              prepareTranscriptFinal(
+                { id: actor.id, name: actor.name, role: actor.role },
+                {
+                  factType: "transcript_final",
+                  turnId: crypto.randomUUID(),
+                  streamId: crypto.randomUUID(),
+                  patientId: patient.id,
+                  encounterId: consultation.id,
+                  sequence: 0,
+                  text: "Paciente refere tosse seca. Nega febre.",
+                  speaker: "patient",
+                  startedAtMs: 0,
+                  endedAtMs: 1500,
+                  diarizationReconciled: false,
+                  recordedAt: new Date().toISOString(),
+                },
+                crypto.randomUUID(),
+              ),
+              nativeVaultReducer,
+            );
+          }),
+        ),
+      ),
+    );
+    client = createEncounterRealtimeClient({
+      baseUrl: hub.origin,
+      encounterId: consultation.id,
+      deviceKind: "mobile",
+      http: hub.http,
+      createWebSocket: fixture.openSocket,
+    });
+    const mobile = client;
+    mobile.connect();
+    await eventually(() => expect(mobile.getConnectionState()).toBe("connected"));
+    const draft = await hub.clinical.proposeScribe(consultation.id);
+    const supported = draft.grounding?.claims.find(
+      (c) => c.text === "Paciente refere tosse seca." && c.status === "supported",
+    );
+    const held = draft.grounding?.claims.find(
+      (c) => c.text === "Apresenta febre." && c.status === "held",
+    );
+    if (!supported || !held)
+      throw new Error("Expected a sourced and a held claim: " + JSON.stringify(draft.grounding));
+    const scope = {
+      epoch: hub.http.accessEpoch()!,
+      choiceAt: consultation.aiPreferenceRecordedAt ?? null,
+    };
+    const review = createScribeClaimReview(draft);
+    review.choose(held.id, { claimId: held.id, action: "accept" });
+    expect(review.getSnapshot()).toEqual({ kind: "choose", choices: [] });
+    review.choose(held.id, { claimId: held.id, action: "reject" });
+    review.choose(supported.id, {
+      claimId: supported.id,
+      action: "edit",
+      text: "Tosse seca referida na consulta.",
+    });
+    let command: ScribeDecisionInput | undefined;
+    await review.submit({
+      newId: hub.newRequestId,
+      destination: {
+        current: () => mobile.getConnectionState() === "connected",
+        insert: (r) => insertScribeDecision(mobile.doc, draft, r, {}, scope),
+      },
+      authorize: async () =>
+        matchesConsultationAiGrant(
+          (await hub.consultations.getConsultation(consultation.id)).consultation,
+          draft.aiChoiceAt,
+        ),
+      decide: (c) => {
+        command = c;
+        return hub.clinical.decideScribe(consultation.id, c);
+      },
+    });
+    expect(review.getSnapshot()).toMatchObject({
+      kind: "receipt",
+      message: "Texto inserido no rascunho desta consulta.",
+      receipt: { status: "draft_only" },
+    });
+    const local = noteText(mobile.doc.getXmlFragment("default"));
+    expect(local).toContain("Tosse seca referida na consulta.");
+    expect(local).not.toContain("Apresenta febre.");
+    if (!command) throw new Error("Missing review request");
+    const replay = await hub.clinical.decideScribe(consultation.id, command);
+    expect(replay).toMatchObject({
+      replayed: true,
+      insertions: [],
+      receipt: { status: "draft_only" },
+    });
+    expect(
+      (await hub.consultations.getConsultation(consultation.id)).consultation.renderedHtml,
+    ).not.toContain("Tosse seca referida na consulta.");
+    await eventually(async () => {
+      await saveReviewedEncounter(
+        hub,
+        mobile,
+        consultation,
+        encounterForm(consultation),
+        false,
+        () => {},
+        null,
+      );
+    });
+    expect(
+      (await hub.consultations.getConsultation(consultation.id)).consultation.renderedHtml,
+    ).toContain("Tosse seca referida na consulta.");
+    expect((await hub.clinical.scribeReceipts(consultation.id)).receipts).toMatchObject([
+      {
+        id: replay.receipt.id,
+        status: "recorded",
+        recordedRevision: { revisionId: expect.any(String) },
+      },
+    ]);
+  } finally {
+    client?.dispose();
+    await fixture.close();
+  }
+}, 30_000);

@@ -70,6 +70,10 @@
       "file": "apps/server/bun-test/native-clinical-api.test.ts",
       "name": "encounter AI choice is encrypted, revisioned and does not stop manual care"
     },
+    "uso-scribe": {
+      "file": "apps/server/bun-test/native-scribe-receipts.test.ts",
+      "name": "only a confirmed Yjs revision records a reviewed Scribe use and restores its evidence"
+    },
     "pdf": {
       "file": "apps/server/bun-test/native-external-signed-pdf.test.ts",
       "name": "external import archives only a matching whole-document ICP-Brasil signature"
@@ -249,9 +253,12 @@
         "cfm-ia": "art. 4º, I, II e V; art. 5º, §§ 1º–3º"
       },
       "status": "partial",
-      "controls": ["packages/contracts/src/clinical/encounter.ts#consultationAllowsAi"],
-      "cases": ["preferencia"],
-      "limit": "A recusa explícita e a ausência de escolha bloqueiam IA no atendimento; atendimento manual continua. Registrar preferência não equivale a registrar cada uso clínico. Fase 4."
+      "controls": [
+        "packages/contracts/src/clinical/encounter.ts#consultationAllowsAi",
+        "packages/server-runtime/src/native-clinical/scribe-review.ts#recordScribeApplications"
+      ],
+      "cases": ["preferencia", "uso-scribe"],
+      "limit": "A recusa e a ausência de escolha bloqueiam a IA; o atendimento manual continua. No Scribe, geração e revisão não equivalem a uso gravado. A exportação vincula somente o conteúdo confirmado na revisão clínica, sem os itens rejeitados. O teste sintético não comprova todos os usos de IA nem a conformidade da conduta profissional."
     },
     {
       "id": "ia-dados",

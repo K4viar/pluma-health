@@ -1,3 +1,4 @@
+import { LongitudinalSelection } from "./longitudinal-selection";
 import { SafetyCourse } from "./safety-course";
 import {
   reviewPresentation,
@@ -623,6 +624,7 @@ export function OverviewPanel(
       {summary.data && (
         <SummaryEditor key={patient.id} props={props} summary={summary.data.clinicalSummary} />
       )}
+      {props.canWrite && <LongitudinalSelection key={patient.id} {...props} />}
       <VitalsPanel {...props} />
       <SafetyPanel {...props} />
       <Section title="Resultados laboratoriais">

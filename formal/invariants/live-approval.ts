@@ -11,6 +11,7 @@ import {
 import { LabExtractionProposal } from "@pluma/contracts/ai/ocr";
 import { createOcrSidecarFixture, ocrTestUpload } from "../../apps/server/bun-test/fixtures/ocr";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { parseClinicalEntity } from "../../packages/clinical-facts/src/record";
 import { clinicalSummaryOutputSchema } from "@pluma/contracts/clinical-summary";
 import {
   consultationOutputSchema,
@@ -218,10 +219,35 @@ export async function verifyLiveApproval(
         );
     };
 
-    const scribe = (label: string) =>
-      step(label, () => post("/scribe/propose", {}), 200).then((response) =>
-        read(ScribeDraftProposal, response),
+    const scribe = async (label: string) => {
+      const proposal = await read(
+        ScribeDraftProposal,
+        await step(label, () => post("/scribe/propose", {}), 200, {
+          type: "ScribeGenerated.v1",
+          actorId: author.id,
+        }),
       );
+      const audit = (await api.clinicalFacts()).at(-1)?.content;
+      const { entity: rawEntity } = Schema.decodeUnknownSync(
+        Schema.Struct({ kind: Schema.Literal("scribeGeneration"), entity: Schema.Unknown }),
+      )(audit?.payload);
+      const entity = parseClinicalEntity("scribeGeneration", rawEntity);
+      check.require(
+        entity.id === proposal.proposalId &&
+          entity.patientId === patient.id &&
+          entity.consultationId === consultation.id &&
+          entity.actorId === author.id &&
+          entity.claimCount === (proposal.grounding?.claims.length ?? 0) &&
+          entity.claimOrigins.length === entity.claimCount &&
+          new Set(entity.claimOrigins).size === entity.claimCount &&
+          entity.claimOrigins.every((origin) => /^[0-9a-f]{64}$/u.test(origin)) &&
+          !JSON.stringify(audit?.payload).includes(scribeText) &&
+          !JSON.stringify(audit?.payload).includes(originalNote),
+        { proposalId: proposal.proposalId, audit },
+        "Generation audit did not bind the exact proposal or retained clinical wording",
+      );
+      return proposal;
+    };
     const score = async (label: string) => {
       const [card] = await read(
         Schema.Array(ScoreProposalCard),

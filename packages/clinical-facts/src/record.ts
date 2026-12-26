@@ -1,3 +1,4 @@
+import { ScribeDecisionReceipt, ScribeGeneration } from "@pluma/contracts/ai/scribe-decision";
 import { UuidString } from "@pluma/contracts/schema";
 import { StoredClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
 import { Effect, Record as EffectRecord, Schema } from "effect";
@@ -112,7 +113,43 @@ const storedAssistantThread = Schema.Struct({
   history: Schema.optionalKey(assistantHistoryHead),
 });
 
+const scribeNoteAnchor = Schema.Struct({
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  digest: Schema.String,
+});
 export const clinicalRecordDefinitions = {
+  scribeGeneration: recordDefinition(
+    Schema.Struct({
+      ...ScribeGeneration.fields,
+      decisionId: UuidString,
+      claimOrigins: Schema.Array(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))).check(
+        Schema.isMaxLength(128),
+      ),
+    }),
+    ["ScribeGenerated.v1"],
+    { strict: true },
+  ),
+  scribeDecision: recordDefinition(
+    Schema.Struct({
+      ...ScribeDecisionReceipt.fields,
+      sessionBinding: Schema.String,
+      grantAt: Schema.String,
+      clinicalStamp: Schema.String,
+      recordingRoom: Schema.NullOr(Schema.String),
+      draftBasis: Schema.Struct({
+        head: Schema.NullOr(Schema.String),
+        form: Schema.String,
+        privateNote: scribeNoteAnchor,
+        roomNote: scribeNoteAnchor,
+      }),
+      recordedSnapshotDigest: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+      ),
+      templateId: Schema.optionalKey(UuidString),
+    }),
+    ["ScribeDecisionReviewed.v1", "ScribeDecisionRecorded.v1"],
+    { strict: true },
+  ),
   appointment: recordDefinition(
     appointmentSchema,
     [
@@ -430,6 +467,7 @@ export function prepareClinicalRecord<K extends ClinicalRecordKind>(
   const entity = parseClinicalEntity(input.kind, input.entity);
   validateLongitudinalRecord(entity, input.entityId, actor, input.previous ?? null, input.type);
   const type = input.type ?? (input.previous ? (events[1] ?? events[0]) : events[0]);
+  validateScribeRecord(input.kind, entity, input.previous, actor.id, type);
   validateExamTracking(entity, input.previous, actor.id, type);
   validateVitalsCorrection(entity, input.previous, type, input.reason);
   validateArchiveGovernance(entity, actor, input.previous, type);
@@ -497,6 +535,7 @@ export function reduceClinicalRecord(
         fact.content.type,
         payload.tombstone,
       );
+    validateScribeRecord(payload.kind, entity, previous, payload.actor.id, fact.content.type);
     validateExamTracking(entity, previous, payload.actor.id, fact.content.type);
     validateVitalsCorrection(entity, previous, fact.content.type, payload.reason);
     validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
@@ -956,4 +995,75 @@ function validateExamTracking(
       ))
   )
     invalidExamFact();
+}
+
+function validateScribeRecord(
+  kind: ClinicalRecordKind,
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actor: string,
+  event: string,
+) {
+  if (kind === "scribeGeneration") {
+    if (
+      previous ||
+      !("claimOrigins" in entity) ||
+      entity.claimCount !== entity.claimOrigins.length ||
+      new Set(entity.claimOrigins).size !== entity.claimCount ||
+      (entity.generation === "sources" && entity.configuredModel !== null) ||
+      entity.actorId !== actor ||
+      event !== "ScribeGenerated.v1"
+    )
+      throw new ClinicalFactError("invalid-fact");
+  }
+  if (kind !== "scribeDecision") return;
+  if (
+    !("sessionBinding" in entity) ||
+    !("items" in entity) ||
+    !("evidenceDigest" in entity) ||
+    entity.actorId !== actor
+  )
+    throw new ClinicalFactError("invalid-fact");
+  const insertion = entity.items.some((i) => i.insertion !== null);
+  if (
+    new Set(entity.items.map((i) => i.claimId)).size !== entity.items.length ||
+    entity.items.some(
+      (i) =>
+        (i.action === "reject") !== (i.insertion === null) ||
+        (i.action !== "reject" && (i.support !== "supported" || !i.evidence.length)) ||
+        (i.action === "accept" && i.insertion?.digest !== i.proposedDigest),
+    )
+  )
+    throw new ClinicalFactError("invalid-fact");
+  if (!previous) {
+    if (
+      event !== "ScribeDecisionReviewed.v1" ||
+      entity.recordedRevision ||
+      entity.recordedSnapshotDigest ||
+      entity.status !== (insertion ? "draft_only" : "reviewed_only")
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  if (
+    event !== "ScribeDecisionRecorded.v1" ||
+    !insertion ||
+    !entity.recordingRoom ||
+    !entity.recordedRevision ||
+    !entity.recordedSnapshotDigest ||
+    entity.status !== "recorded" ||
+    !("sessionBinding" in previous.entity) ||
+    !("items" in previous.entity) ||
+    !("evidenceDigest" in previous.entity) ||
+    previous.entity.status !== "draft_only"
+  )
+    throw new ClinicalFactError("invalid-fact");
+  const { recordedRevision: _revision, recordedSnapshotDigest: _snapshot, ...fields } = entity;
+  if (
+    !Schema.toEquivalence(clinicalRecordDefinitions.scribeDecision.schema)(
+      { ...fields, status: "draft_only" },
+      previous.entity,
+    )
+  )
+    throw new ClinicalFactError("invalid-fact");
 }

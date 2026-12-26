@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { Effect } from "effect";
@@ -60,9 +60,10 @@ try {
             vault,
             new Headers({ Cookie: client.sessionCookie }),
           )!.user;
-          const pcm = Buffer.alloc(128000);
-          for (let sample = 0; sample < pcm.length / 2; sample++)
-            pcm.writeInt16LE(Math.round(1200 * Math.sin((sample * Math.PI) / 40)), sample * 2);
+          // This archived four-second slice exercises clip bounds and transport, not speech recognition.
+          const pcm = readFileSync(
+            new URL("../../apps/local-ai/portable/speech-test.pcm", import.meta.url),
+          ).subarray(0, 128000);
           vault.writeBlob(patient.id, streamId, [pcm], {
             retentionPolicy: "ephemeral_audio",
             expiresAt: new Date(Date.now() + 3600000).toISOString(),

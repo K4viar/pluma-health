@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { Schema } from "effect";
 
-export const transcript = "Dispneia em repouso. Tosse seca.";
+export const transcript = "Paciente relata dispneia em repouso. Paciente refere tosse seca.";
 export const manualReason =
   "Pneumonia. CURB-65. Nega confusão. FR 22; PAS 120; PAD 70; idade 70; ureia 5 mmol/L.";
 
@@ -25,6 +25,14 @@ function completeChat(body: unknown, acoustic: boolean) {
   const { model, messages } = chatRequest(body);
   switch (model) {
     case "scribe":
+      if (
+        messages.some(
+          (m) =>
+            m.role === "system" &&
+            m.content.startsWith("Selecione fontes para uma síntese longitudinal breve"),
+        )
+      )
+        return { items: [{ sourceNumbers: [1] }] };
       if (acoustic) {
         const quote = messages.some(({ content }) =>
           content.includes("Fico insegura para sair sozinha."),
@@ -42,12 +50,17 @@ function completeChat(body: unknown, acoustic: boolean) {
           {
             section: "avaliação",
             content: "Paciente relata dispneia em repouso.",
-            citations: [{ turnIndex: 0, excerpt: "Dispneia em repouso." }],
+            citations: [{ turnIndex: 0, excerpt: "Paciente relata dispneia em repouso." }],
           },
           {
             section: "exame",
             content: "Apresenta tosse seca relatada durante a consulta.",
-            citations: [{ turnIndex: 0, excerpt: "Tosse seca." }],
+            citations: [{ turnIndex: 0, excerpt: "Paciente refere tosse seca." }],
+          },
+          {
+            section: "exame",
+            content: "Paciente refere tosse seca.",
+            citations: [{ turnIndex: 0, excerpt: "Paciente refere tosse seca." }],
           },
         ],
       };

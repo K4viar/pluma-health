@@ -19,6 +19,7 @@ type Task = {
   request: Request;
   resolve: (output: Output) => void;
   reject: (reason: Error) => void;
+  beforeSend?: (signal: AbortSignal) => Promise<void>;
 };
 type Job = {
   owner: DeviceDelegationOwner;
@@ -108,7 +109,11 @@ export function makeDeviceDelegationBroker(now = Date.now) {
     };
     signal.addEventListener("abort", finish, { once: true });
     let tail: Promise<void> = Promise.resolve();
-    const askOne = async (raw: unknown, requestSignal?: AbortSignal): Promise<Output> => {
+    const askOne = async (
+      raw: unknown,
+      requestSignal?: AbortSignal,
+      beforeSend?: (signal: AbortSignal) => Promise<void>,
+    ): Promise<Output> => {
       const request = decodeRequest(raw);
       if (job.controller.signal.aborted || job.task || job.expires <= now()) throw unavailable();
       const abort = AbortSignal.any([
@@ -123,6 +128,7 @@ export function makeDeviceDelegationBroker(now = Date.now) {
         request,
         resolve: deferred.resolve,
         reject: deferred.reject,
+        ...(beforeSend && { beforeSend }),
       };
       job.task = task;
       job.wake?.();
@@ -135,9 +141,13 @@ export function makeDeviceDelegationBroker(now = Date.now) {
         if (job.task === task) delete job.task;
       }
     };
-    const ask = (raw: unknown, requestSignal?: AbortSignal): Promise<Output> => {
+    const ask = (
+      raw: unknown,
+      requestSignal?: AbortSignal,
+      beforeSend?: (signal: AbortSignal) => Promise<void>,
+    ): Promise<Output> => {
       if (job.controller.signal.aborted || ++job.calls > 128) return Promise.reject(unavailable());
-      const result = tail.then(() => askOne(raw, requestSignal));
+      const result = tail.then(() => askOne(raw, requestSignal, beforeSend));
       tail = result.then(
         () => undefined,
         () => undefined,
@@ -145,7 +155,7 @@ export function makeDeviceDelegationBroker(now = Date.now) {
       return result;
     };
     const decision: DecisionModel = {
-      decide: (state, questions) =>
+      decide: (state, questions, beforeSend) =>
         Effect.gen(function* () {
           const entries = Object.entries(questions);
           const output: Record<string, Output["answers"][string]> = {};
@@ -159,6 +169,7 @@ export function makeDeviceDelegationBroker(now = Date.now) {
                     questions: Object.fromEntries(entries.slice(offset, offset + 16)),
                   },
                   abort,
+                  beforeSend,
                 ),
               catch: unavailable,
             });
@@ -189,7 +200,16 @@ export function makeDeviceDelegationBroker(now = Date.now) {
         });
       }
       const task = signal.aborted ? undefined : find(id, owner)?.task;
-      return task ? { id: task.id, request: task.request } : null;
+      if (!task) return null;
+      try {
+        await task.beforeSend?.(signal);
+      } catch {
+        task.reject(unavailable());
+        return null;
+      }
+      return !signal.aborted && find(id, owner)?.task === task
+        ? { id: task.id, request: task.request }
+        : null;
     },
     reply(id: string, owner: DeviceDelegationOwner, taskId: string, raw: unknown) {
       const job = find(id, owner),

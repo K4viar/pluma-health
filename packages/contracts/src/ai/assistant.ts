@@ -1,3 +1,4 @@
+import { documentHeadSchema } from "../clinical/document-identity";
 import { Schema, Struct } from "effect";
 import { withFieldDefault } from "../schema";
 import { idSchema, isoDateTimeSchema } from "../shared";
@@ -24,14 +25,56 @@ export const assistantCitationSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 const overviewSnapshot = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
+export const overviewOriginSchema = Schema.Struct({
+  kind: Schema.Literals([
+    "clinicalSummary",
+    "patientSafetyEntry",
+    "consultation",
+    "labResult",
+    "vitalSigns",
+    "examOrderItem",
+    "patientExtended",
+  ]),
+  sourceId: idSchema,
+  sourceHead: documentHeadSchema,
+  field: Schema.NonEmptyString,
+  rowId: Schema.optionalKey(idSchema),
+});
+export type OverviewOrigin = typeof overviewOriginSchema.Type;
+export const overviewFollowUpSchema = Schema.Struct({
+  kind: Schema.Literals(["exam", "goal", "intervention"]),
+  title: Schema.NonEmptyString,
+  status: Schema.NonEmptyString,
+  due: Schema.NullOr(Schema.String),
+  origin: overviewOriginSchema,
+  order: Schema.optionalKey(
+    Schema.Struct({
+      id: idSchema,
+      issuedHead: documentHeadSchema,
+      occurrence: Schema.Int,
+      evidence: Schema.Array(
+        Schema.Struct({
+          id: idSchema,
+          kind: Schema.Literals(["labResult", "patientDocument"]),
+          sourceHead: documentHeadSchema,
+        }),
+      ),
+    }),
+  ),
+});
+export type OverviewFollowUp = typeof overviewFollowUpSchema.Type;
+export const patientOverviewVersionSchema = Schema.Struct({ snapshot: overviewSnapshot });
 export const patientOverviewSummarySchema = Schema.Struct({
   snapshot: overviewSnapshot,
   generatedAt: isoDateTimeSchema,
   includedSources: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   omittedSources: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   truncatedSources: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  followUps: Schema.Array(overviewFollowUpSchema).check(Schema.isMaxLength(24)),
+  selection: Schema.Literal("source-slots-v1"),
   items: Schema.Array(
     Schema.Struct({
+      origin: overviewOriginSchema,
       text: Schema.NonEmptyString,
       citations: Schema.Array(assistantCitationSchema).check(Schema.isMinLength(1)),
     }),

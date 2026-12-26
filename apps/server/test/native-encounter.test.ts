@@ -316,14 +316,14 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
       })
     ).status,
   ).toBe(201);
-  const factCount = () =>
+  const factTypes = () =>
     api.inVault((vault) =>
       Effect.sync(() => {
-        let count = 0;
-        vault.visitFacts(() => {
-          count++;
+        const types: string[] = [];
+        vault.visitFacts(({ content }) => {
+          types.push(content.type);
         });
-        return count;
+        return types;
       }),
     );
   const reviewScope = await readActiveSyntheticEditorScope(
@@ -332,8 +332,9 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
     scoreConsult.id,
     "prescription",
   );
-  const before = await factCount();
+  const before = await factTypes();
   expect((await api.send(scorePath + "/scribe/propose", "POST", {})).status).toBe(200);
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1"]);
   const scores = await api.send(scorePath + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(scores.status).toBe(200);
   const [score] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await scores.json());
@@ -345,7 +346,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
     blocked: true,
     alerts: expect.arrayContaining([expect.objectContaining({ severity: "blocking" })]),
   });
-  expect(await factCount()).toBe(before);
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1"]);
   const refusal = await api.send(scorePath + "/rx/preview", "POST", {
     proposalId: proposal?.proposalId,
     editorScope: reviewScope,
@@ -354,14 +355,14 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   });
   expect(refusal.status).toBe(409);
   expect(await refusal.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });
-  expect(await factCount()).toBe(before);
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1"]);
   const approveScore = () =>
     api.send(scorePath + "/scores/approve", "POST", { proposalId: score?.proposalId });
   const accepted = await approveScore();
   expect(accepted.status).toBe(201);
   expect(await accepted.json()).toMatchObject({ factType: "accepted_score", numericScore: 1 });
   expect((await approveScore()).status).toBe(201);
-  expect(await factCount()).toBe(before + 1);
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1", "AcceptedScoreFact.v1"]);
   expect(
     await (await api.send("/api/patients/" + scorePatient.id + "/longitudinal")).json(),
   ).toMatchObject({
@@ -1225,33 +1226,14 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
   }
 }, 20_000);
 
-test("an expired capture grant finalizes the audio already accepted by the hub", async () => {
-  const text = "Final sintético após o fim da captura.";
-  const api = await setup({
-    audio: {
-      transcription: () => ({
-        recognize: ({ frames }) =>
-          Stream.concat(
-            Stream.drain(frames),
-            Stream.succeed({
-              kind: "final",
-              text,
-              speaker: "unknown",
-              startedAtMs: 0,
-              endedAtMs: 250,
-            }),
-          ),
-      }),
-    },
-  });
-  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+async function sendQrFixtureFrame(api: Awaited<ReturnType<typeof setup>>, expiresAt: number) {
   const session = await api.inVault((vault) =>
     Effect.sync(() => readVaultSession(vault, new Headers({ cookie: api.clinicianCookie }))),
   );
   if (!session) throw new Error("Missing clinician session");
   const { token } = await api.runtime.runPromise(
     Effect.flatMap(EncounterCollaboration, (service) =>
-      service.captureSession(api.actor, session.sessionId, Date.now() + 2_000, api.consultation.id),
+      service.captureSession(api.actor, session.sessionId, expiresAt, api.consultation.id),
     ),
   );
   const capture = await api.open({ token });
@@ -1269,7 +1251,10 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
     },
   });
   await reaches(() => capture.events.some(({ type }) => type === "audio.ack"), true);
-  const frame = Buffer.alloc(41 + 8000, 55);
+  const pcm = readFileSync(
+    new URL("../../local-ai/portable/speech-test.pcm", import.meta.url),
+  ).subarray(0, 8000);
+  const frame = Buffer.concat([Buffer.alloc(41), pcm]);
   frame[0] = 4;
   frame.write(streamId, 1, "ascii");
   frame.writeUInt32BE(0, 37);
@@ -1281,18 +1266,116 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
       ),
     true,
   );
+  return { capture, streamId, pcm };
+}
+
+test("an expired capture grant finalizes the audio already accepted by the hub", async () => {
+  const text = "Final sintético após o fim da captura.";
+  const observed = Promise.withResolvers<void>();
+  const api = await setup({
+    audio: {
+      transcription: () => ({
+        recognize: ({ frames }) =>
+          Stream.concat(
+            Stream.drain(Stream.tap(frames, () => Effect.sync(() => observed.resolve()))),
+            // The recognizer consumed the original frame under a live grant. Closing
+            // its input releases the final; this sends no more PCM to a provider.
+            Stream.succeed({
+              kind: "final",
+              text,
+              speaker: "unknown",
+              startedAtMs: 0,
+              endedAtMs: 250,
+            }),
+          ),
+      }),
+    },
+  });
+  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  const actualNow = Date.now;
+  const expires = actualNow() + 60_000;
+  const { capture, streamId, pcm } = await sendQrFixtureFrame(api, expires);
+  await observed.promise;
   const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
   expect(await transcripts()).toEqual([]);
+  using clock = spyOn(Date, "now");
+  clock.mockImplementation(() => actualNow() + 60_001);
   await reaches(async () => (await transcripts())[0]?.text, text);
-  const turns = await transcripts();
-  expect(turns).toMatchObject([{ text, encounterId: api.consultation.id, audioBlobId: streamId }]);
+  expect(await transcripts()).toMatchObject([
+    { text, encounterId: api.consultation.id, audioBlobId: streamId },
+  ]);
   expect(
-    await api.inVault((vault) =>
-      Effect.sync(() => vault.readBlob(streamId).equals(frame.subarray(41))),
-    ),
+    await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId).equals(pcm))),
   ).toBe(true);
   expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
-}, 15000);
+}, 30000);
+
+test("an expired capture grant seals buffered audio without sending it to Whisper and reports incomplete transcription", async () => {
+  const received: string[] = [];
+  const receiver = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const media = (await request.formData()).get("file");
+      if (!(media instanceof Blob) || media.size !== 8044)
+        return new Response(null, { status: 400 });
+      received.push(new URL(request.url).pathname);
+      return Response.json({ text: "Retorno do receptor autorizado." });
+    },
+  });
+  try {
+    const api = await setup({ audio: { diarize: async () => null } });
+    expect(
+      (
+        await api.send("/api/settings/ai", "PUT", {
+          stt: { ...provider, baseUrl: receiver.url.origin + "/v1" },
+        })
+      ).status,
+    ).toBe(200);
+    const actualNow = Date.now;
+    const expires = actualNow() + 60_000;
+    const positive = await sendQrFixtureFrame(api, expires);
+    positive.capture.send("audio.stop", { streamId: positive.streamId });
+    const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
+    await reaches(async () => (await transcripts())[0]?.text, "Retorno do receptor autorizado.");
+    await reaches(() => positive.capture.events.some(({ type }) => type === "audio.stopped"), true);
+    expect(received).toEqual(["/v1/inference"]);
+    positive.capture.socket.terminate();
+
+    const reader = await api.open();
+    reader.send("join", { clientId: 9877, deviceKind: "desktop" });
+    await reaches(() => reader.binary.length, 2);
+    const denied = await sendQrFixtureFrame(api, expires);
+    // Whisper has not accumulated a full inference window. Auto-finalization would
+    // need its first POST; the clinician sees the incomplete state instead.
+    using clock = spyOn(Date, "now");
+    clock.mockImplementation(() => actualNow() + 60_001);
+    await reaches(
+      () =>
+        reader.events.some(
+          ({ type, payload }) =>
+            type === "proposal.generation" && payload?.status === "transcription_failed",
+        ),
+      true,
+    );
+    expect(received).toEqual(["/v1/inference"]);
+    expect(await transcripts()).toMatchObject([
+      { audioBlobId: positive.streamId, text: "Retorno do receptor autorizado." },
+    ]);
+    expect(
+      await api.inVault((vault) =>
+        Effect.sync(() => vault.readBlob(denied.streamId).equals(denied.pcm)),
+      ),
+    ).toBe(true);
+    expect(
+      denied.capture.events.some(
+        ({ type }) => type === "transcript" || type === "proposal.generation",
+      ),
+    ).toBe(false);
+  } finally {
+    await receiver.stop(true);
+  }
+}, 30000);
 
 test("audio is accepted and sealed before Nemotron has GPU capacity", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-nemotron-capacity-"));

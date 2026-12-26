@@ -1,3 +1,4 @@
+import { ScribeReviewHistory } from "./scribe-review-history";
 import { ReturnReviewPanel } from "./care-plan-panel";
 import { RevisionHistory, SelectedDocumentRevisionHistory } from "./revision-history";
 import {
@@ -1125,24 +1126,10 @@ function ActiveEncounterWorkspace({
                   if (!noteActions.current) throw new Error("Aguarde o carregamento da evolução.");
                   await noteActions.current.prepareProposals();
                 }}
-                onApplyScribe={async (proposal) => {
-                  if (!(await allowTabChange())) return null;
-                  const note = noteActions.current;
-                  const current = await getConsultation(active.id).catch(() => undefined);
-                  if (
-                    !current ||
-                    current.consultation.patientId !== patient.id ||
-                    !matchesConsultationAiGrant(current.consultation, proposal.aiChoiceAt) ||
-                    note !== noteActions.current
-                  )
-                    return false;
-                  const applied = note?.applyScribe(proposal) ?? false;
-                  if (applied) {
-                    setDocumentDirty(false);
-                    setTab({ kind: "evolution" });
-                  }
-                  return applied;
-                }}
+                reviewingScribe={visibleDock === "ai"}
+                scribeDestination={(proposal) =>
+                  noteActions.current?.scribeDestination(proposal) ?? null
+                }
                 onInsertScore={(summary) => noteActions.current?.insertScore(summary) ?? false}
                 onScoreApproved={refreshers.longitudinal}
                 onPrescriptionApproved={refreshers.prescriptions}
@@ -2050,6 +2037,7 @@ function CompletedEncounterPreview({
         }
       />
 
+      <ScribeReviewHistory key={encounter.id} encounterId={encounter.id} patientId={patient.id} />
       {canWrite && <ClosedPrivateDrafts key={encounter.id} encounter={encounter} />}
       {completeHandover.kind === "ready" &&
         consultationPdfs.map(

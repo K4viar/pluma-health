@@ -40,6 +40,7 @@ export const ClinicalRequestSession = Context.Reference<string | undefined>(
   { defaultValue: () => undefined },
 );
 
+import { ScribeDecisionReceipt } from "@pluma/contracts/ai/scribe-decision";
 import { examTrackingItems, NativeExamTracking } from "../native-clinical/exam-order-tracking";
 export class NativeClinicalRepository {
   readonly examTracking: NativeExamTracking;
@@ -219,6 +220,18 @@ export class NativeClinicalRepository {
       prescriptions,
       examRequests,
       examOrderItems,
+      recordedScribeUses: this.context
+        .list("scribeDecision", patientId)
+        .filter(
+          (r) =>
+            r.entity.status === "recorded" && !this.context.vault.readStreamConflict(r.streamId),
+        )
+        .map((r) =>
+          Schema.decodeUnknownSync(ScribeDecisionReceipt)({
+            ...r.entity,
+            items: r.entity.items.filter((i) => i.insertion !== null),
+          }),
+        ),
       patientDocuments: this.documents
         .archives(patientId)
         .map((document) => this.documents.archive(document.id)),

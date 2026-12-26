@@ -10,6 +10,7 @@ import type {
   OcrUploadInput,
 } from "@pluma/contracts/ai/ocr";
 import { Effect } from "effect";
+import { vaultAccessId } from "../services/encounter-identity";
 import { aiSettings, AiSettingsService } from "../services/ai-settings";
 import { patientPii } from "../services/patient-pii";
 import { readVaultSession } from "../auth/local-auth";
@@ -96,20 +97,23 @@ export function labRefinement(
   repo: NativeClinicalRepository,
   patientId: string,
   report: typeof OcrExtractionResult.Type,
+  consultationId: string | null,
+  before: ReturnType<typeof labReviewScope>,
 ) {
   const config = aiSettings(repo.context);
-  if (
-    config.scribe?.kind !== "cloud_zdr" ||
-    !config.scribe.requireDeidentification ||
-    !config.deidentifier ||
-    config.deidentifier.kind === "cloud_zdr"
-  )
-    throw new AppError(
-      "Configure o Scribe em uma rota ZDR autorizada e um desidentificador local para revisar os rótulos.",
-    );
   const pii = patientPii(repo, repo.context.patient(patientId));
   return Effect.flatMap(AiSettingsService, (settings) =>
-    settings.withSettings(config, refineLabLabels(report, pii)),
+    settings.withSettings(config, refineLabLabels(report, pii), undefined, {
+      actor: repo.context.actor,
+      vaultId: vaultAccessId(repo.context.vault),
+      sessionId: before.sessionId,
+      scribeText: "local-or-pseudonymized",
+      verify: (current) =>
+        current.context.expected(
+          chartRevision(current.context, patientId, consultationId),
+          before.revision,
+        ),
+    }),
   );
 }
 

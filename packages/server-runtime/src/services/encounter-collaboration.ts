@@ -19,7 +19,8 @@ import { YjsRoomManager, mergeYjsSnapshots, type YjsRoomPeer } from "@pluma/real
 import { Context, Effect, Layer } from "effect";
 import { encounterContext } from "./encounter-ai";
 import { roomKey, vaultAccessId } from "./encounter-identity";
-import { NativeClinicalService } from "./native-clinical";
+import { recordScribeApplications } from "../native-clinical/scribe-review";
+import { ClinicalRequestSession, NativeClinicalService } from "./native-clinical";
 import { decodeClinicalRecord, getClinicalRecord } from "@pluma/projections/record";
 import { factBlob, type Vault } from "@pluma/vault-store";
 
@@ -209,8 +210,14 @@ const makeCollaboration = Effect.gen(function* () {
           )
           .pipe(Effect.ensuring(Effect.sync(() => initial.update?.fill(0))));
       }),
-    commitYjsSnapshot: (actor: NativeActor, id: string, expectedUpdatedAt: string) =>
+    commitYjsSnapshot: (
+      actor: NativeActor,
+      id: string,
+      expectedUpdatedAt: string,
+      scribeReceiptIds: readonly string[] = [],
+    ) =>
       Effect.gen(function* () {
+        const session = yield* ClinicalRequestSession;
         const scope = yield* check(actor, id, true);
         const key = roomKey(scope.vaultId, scope.encounterId);
         const snapshot = yield* rooms.exportSnapshot(key);
@@ -227,7 +234,9 @@ const makeCollaboration = Effect.gen(function* () {
           if (context.vault.readStreamConflict(record.streamId))
             throw new AppError("Revisões concorrentes da consulta aguardam conferência.", 409);
           const blobId = newId();
-          context.vault.writeBlob(encounter.patientId, blobId, [snapshot.update]);
+          const snapshotBlob = context.vault.writeBlob(encounter.patientId, blobId, [
+            snapshot.update,
+          ]);
           context.save(
             "consultation",
             id,
@@ -245,6 +254,16 @@ const makeCollaboration = Effect.gen(function* () {
             },
           );
           const saved = context.require("consultation", id);
+          if (scribeReceiptIds.length)
+            recordScribeApplications(
+              context,
+              record,
+              saved,
+              scribeReceiptIds,
+              snapshot.instanceId,
+              snapshotBlob.digest,
+              session,
+            );
           return {
             room: roomMetadata(scope),
             revisionId: RevisionId.make(saved.revision.factId),

@@ -3,6 +3,7 @@ import {
   type Consultation,
   type EncounterDraft,
 } from "@pluma/contracts/consultation";
+import { noteReceiptIds, finishNoteReceipts } from "@pluma/client-runtime/scribe-review";
 import { readYjsNote, type EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import { clinicalReviewFields } from "@pluma/client-runtime/rx-library";
 import { stableJsonStringify } from "@pluma/shared/json";
@@ -76,9 +77,15 @@ export async function saveReviewedEncounter(
     throw new Error("Preencha motivo, avaliação e conduta antes de concluir.");
   const readLocalNote = () => stableJsonStringify(readYjsNote(client.doc));
   const reviewed = readLocalNote();
+  const receiptIds =
+    epoch === null
+      ? []
+      : noteReceiptIds(client.doc, { epoch, choiceAt: baseline.aiPreferenceRecordedAt ?? null });
   const snapshot = await hub.clinical.commitYjsSnapshot(baseline.id, {
     expectedUpdatedAt: baseline.updatedAt,
+    ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),
   });
+  finishNoteReceipts(client.doc, receiptIds);
   if (!connected()) throw new Error("O acesso ao atendimento mudou.");
   const { consultation: current } = await hub.request(
     `/api/consultations/${encodeURIComponent(baseline.id)}`,

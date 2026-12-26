@@ -1,3 +1,4 @@
+import { ScribeDecisionReceipt } from "./ai/scribe-decision";
 import { carePlanViewSchema } from "./clinical/care-plan";
 import { examOrderItemViewSchema } from "./clinical/exam-order-tracking";
 import { Struct, Schema } from "effect";
@@ -20,6 +21,10 @@ export const chartExportSchema = Schema.Struct({
   patient: patientSchema,
   clinicalSummary: Schema.NullOr(clinicalSummarySchema),
   vitalSigns: Schema.Array(vitalSignsViewSchema).pipe(Schema.mutable),
+  recordedScribeUses: withFieldDefault(
+    Schema.Array(ScribeDecisionReceipt).pipe(Schema.mutable),
+    () => [],
+  ),
   consultations: Schema.Array(consultationSchema).pipe(Schema.mutable),
   encounterDocuments: Schema.Array(encounterDocumentSchema).pipe(Schema.mutable),
   prescriptions: Schema.Array(prescriptionSchema).pipe(Schema.mutable),

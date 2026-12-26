@@ -40,12 +40,15 @@ async function localAudioRequest(
   wave: Uint8Array<ArrayBuffer>,
   fields: Record<string, string>,
   signal: AbortSignal,
+  beforeSend?: (signal: AbortSignal) => Promise<void>,
 ) {
   const endpoint = localEndpoint(provider.baseUrl);
   endpoint.pathname = endpoint.pathname.replace(/\/$/u, "") + path;
   const body = new FormData();
   body.append("file", new Blob([wave], { type: "audio/wav" }), "audio.wav");
   for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  if (beforeSend) await beforeSend(signal);
+  signal.throwIfAborted();
   return fetch(endpoint, {
     method: "POST",
     proxy: false,
@@ -118,7 +121,7 @@ function isQuiet(frame: Uint8Array) {
 
 export function whisperBackend(provider: LocalProvider): LocalTranscriptionBackend {
   return {
-    recognize: ({ frames }) =>
+    recognize: ({ frames, beforeSend }) =>
       Stream.suspend(() => {
         let chunks: Uint8Array[] = [];
         let bytes = 0,
@@ -134,11 +137,25 @@ export function whisperBackend(provider: LocalProvider): LocalTranscriptionBacke
             try: async (signal): Promise<RecognizedTurn[]> => {
               const wave = pcmWave(chunks, bytes);
               try {
-                let response = await localAudioRequest(provider, route, wave, fields, signal);
+                let response = await localAudioRequest(
+                  provider,
+                  route,
+                  wave,
+                  fields,
+                  signal,
+                  beforeSend,
+                );
                 if (route === "/inference" && endpointUnavailable(response)) {
                   await response.body?.cancel();
                   route = "/audio/transcriptions";
-                  response = await localAudioRequest(provider, route, wave, fields, signal);
+                  response = await localAudioRequest(
+                    provider,
+                    route,
+                    wave,
+                    fields,
+                    signal,
+                    beforeSend,
+                  );
                 }
                 const { text } = await decodeAudioResponse(response, RecognizedText);
                 const duration = bytes / 32;

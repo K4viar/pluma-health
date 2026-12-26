@@ -1,11 +1,7 @@
-import {
-  amendScribeReview,
-  openAudioReviewPoints,
-  scribeSectionBlocks,
-} from "@pluma/client-runtime/acoustic-review";
+import { amendScribeReview, openAudioReviewPoints } from "@pluma/client-runtime/acoustic-review";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import { clinicalSectionLabel } from "@pluma/shared/rich-text";
-import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { ScribeClaimCards } from "./scribe-claim-cards";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
@@ -154,7 +150,13 @@ export function EncounterProposals({
   );
   const allPoints = turns.flatMap((t) => t.uncertainties ?? []);
   const closed = allPoints.filter((point) => point.status && point.status !== "open");
-  let draft = sourceDraft;
+  const changedSources =
+    sourceDraft?.grounding &&
+    closed.some(
+      (point) =>
+        point.resolvedAt && Date.parse(point.resolvedAt) > Date.parse(sourceDraft.createdAt),
+    );
+  let draft = changedSources ? undefined : sourceDraft;
   for (const turn of turns) {
     if (!draft?.pendingReview?.length) break;
     for (const point of turn.uncertainties ?? []) {
@@ -372,54 +374,28 @@ export function EncounterProposals({
                     {mark(draft.pendingReview, key)}
                   </Fragment>
                 ))}
-              {Object.entries(draft.sections).map(([heading, text]) => (
-                <Fragment key={heading}>
-                  <Message>{clinicalSectionLabel(heading)}</Message>
-                  <Message>{text}</Message>
-                  {mark(draft.pendingReview, heading)}
-                  {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (
-                    <Action
-                      label="Inserir seção após revisão"
-                      secondary
-                      disabled={
-                        !editable ||
-                        !!draft.pendingReview?.some((item) => item.targetPath === heading)
-                      }
-                      onPress={async () => {
-                        const current = await hub.consultations
-                          .getConsultation(encounterId)
-                          .catch(() => undefined);
-                        if (
-                          !current ||
-                          current.consultation.patientId !== patient.id ||
-                          !matchesConsultationAiGrant(current.consultation, draft.aiChoiceAt) ||
-                          client.getConnectionState() !== "connected"
-                        ) {
-                          setRefreshError(
-                            "Não foi possível confirmar a proposta para este atendimento. Gere uma nova proposta.",
-                          );
-                          return;
-                        }
-                        const [addition] = scribeSectionBlocks(
-                          { conflicts: draft.conflicts, sections: { [heading]: text } },
-                          {
-                            ...manualSections,
-                            evolução: [
-                              noteText(client.doc.getXmlFragment("default")),
-                              client.doc.getText("note").toString(),
-                            ].join("\n"),
-                          },
-                        );
-                        if (addition)
-                          appendSharedNote(
-                            client,
-                            addition.title + "\n" + addition.paragraphs.join("\n"),
-                          );
-                      }}
-                    />
-                  )}
+              {!draft.grounding &&
+                Object.entries(draft.sections).map(([heading, text]) => (
+                  <Fragment key={heading}>
+                    <Message>{clinicalSectionLabel(heading)}</Message>
+                    <Message>{text}</Message>
+                  </Fragment>
+                ))}
+              {draft.pendingReview?.map((p) => (
+                <Fragment key={p.uncertaintyId + ":" + p.targetPath}>
+                  {mark([p], p.targetPath)}
                 </Fragment>
               ))}
+              <ScribeClaimCards
+                key={[draft.proposalId, editable, client.doc.clientID, hub.http.accessEpoch()].join(
+                  ":",
+                )}
+                client={client}
+                hub={hub}
+                draft={draft}
+                editable={editable}
+                manualSections={manualSections}
+              />
             </>
           )}
         </>

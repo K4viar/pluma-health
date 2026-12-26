@@ -224,7 +224,11 @@ export function recognizeNemotronFrames(
   port: number,
   token: string,
   frames: Parameters<LocalTranscriptionBackend["recognize"]>[0]["frames"],
-  options: { strictCompletion?: boolean; onConnected?: () => void } = {},
+  options: {
+    strictCompletion?: boolean;
+    onConnected?: () => void;
+    beforeSend?: (signal: AbortSignal) => Promise<void>;
+  } = {},
 ) {
   return Stream.callback<RecognizedTurn, AiPipelineError>(
     (queue) =>
@@ -343,6 +347,8 @@ export function recognizeNemotronFrames(
           Effect.gen(function* () {
             while (socket.readyState === WebSocket.OPEN && socket.bufferedAmount > 262144)
               yield* Effect.sleep("20 millis");
+            const verify = options.beforeSend;
+            if (verify) yield* Effect.tryPromise({ try: verify, catch: () => failure() });
             yield* Effect.try({
               try: () => {
                 if (socket.readyState !== WebSocket.OPEN) throw failure();
@@ -465,7 +471,7 @@ export const makeNemotronBackend = (
       });
     }
     return {
-      recognize: ({ frames }) =>
+      recognize: ({ frames, beforeSend }) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const { port, token, child } = yield* Effect.acquireRelease(
@@ -476,7 +482,10 @@ export const makeNemotronBackend = (
                 }),
               { interruptible: true },
             );
-            return recognizeNemotronFrames(port, token, frames, deviceOptions).pipe(
+            return recognizeNemotronFrames(port, token, frames, {
+              ...deviceOptions,
+              ...(beforeSend && { beforeSend }),
+            }).pipe(
               Stream.tapError(() =>
                 Effect.promise(() => child.exited).pipe(Effect.timeoutOption("1 second")),
               ),

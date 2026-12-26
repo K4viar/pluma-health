@@ -58,7 +58,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
               {
                 type: "text",
                 text: JSON.stringify({
-                  items: [{ text: ownFinding, sourceNumbers: [overviewSource] }],
+                  items: [{ sourceNumbers: [overviewSource] }],
                 }),
               },
             ],
@@ -226,7 +226,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
     expect(sodium.status).toBe(201);
     const overviewPath = "/api/assistant/patients/" + first.id + "/overview-summary";
     const overview = await api.send(overviewPath, "POST");
-    expect(overview.status).toBe(200);
+    expect(overview.status, await overview.clone().text()).toBe(200);
     const result = Schema.decodeUnknownSync(patientOverviewSummarySchema)(await overview.json());
     expect(result.items[0]?.citations[0]?.excerpt).toContain(ownFinding);
     expect(result.omittedSources).toBeGreaterThanOrEqual(4);

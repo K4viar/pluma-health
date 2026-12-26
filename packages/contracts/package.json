@@ -67,6 +67,7 @@
     "./realtime/yjs-sync": "./src/realtime/yjs-sync.ts",
     "./ai/provider-config": "./src/ai/provider-config.ts",
     "./ai/local-resources": "./src/ai/local-resources.ts",
+    "./ai/scribe-decision": "./src/ai/scribe-decision.ts",
     "./ai/scribe": "./src/ai/scribe.ts",
     "./ai/semantic-fields": "./src/ai/semantic-fields.ts",
     "./ai/deidentification": "./src/ai/deidentification.ts",
