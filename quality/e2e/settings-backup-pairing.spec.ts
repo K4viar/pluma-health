@@ -193,7 +193,7 @@ test("offline password login and manual encounter run without third-party origin
   await signInAsAdmin(page);
   await createPatientAndOpen(page, {
     name: "Paciente Offline E2E",
-    cpf: "390.533.447-05",
+    cpf: "731.482.956-09",
   });
   await page.getByRole("button", { name: "Iniciar consulta", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Registro do atendimento" })).toBeVisible();
