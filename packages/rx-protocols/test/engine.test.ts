@@ -411,3 +411,47 @@ test("protocolos adultos exigem idade válida e funções renais específicas da
   expect(caution.alerts.map((a) => a.code)).toContain("renal_caution");
   expect(caution.alerts.map((a) => a.code)).not.toContain("renal_adjustment");
 });
+
+test("Clínica Médica: referências consultivas permanecem inelegíveis e cenários prioritários respeitam contraindicações e limites", async () => {
+  const consultative = listProtocols().filter((entry) => !entry.issuanceEligible);
+  expect(consultative).toHaveLength(132);
+  expect(
+    findCandidateProtocols({
+      clinicalContext: "anafilaxia emergência hipertensiva pancreatite aguda gota",
+    }).every((entry) => entry.issuanceEligible),
+  ).toBe(true);
+
+  for (const id of ["ref-anafilaxia", "ref-emergencia-hipertensiva", "ref-gota"]) {
+    const blockedRef = await evaluate(id, { egfrMlMin173m2: 80 });
+    expectBlocked(blockedRef, "catalog_issuance_blocked");
+    expect(blockedRef.medications).toEqual([]);
+  }
+
+  // PAC ambulatorial: amoxicilina respeita TFG absoluta 10 e 30 mL/min
+  expectBlocked(await evaluate("pneumonia-comunitaria", { absoluteGfrMlMin: 9.9 }), "renal_block");
+  const pacAdjusted = await evaluate("pneumonia-comunitaria", { absoluteGfrMlMin: 30 });
+  expect(pacAdjusted.blocked).toBe(false);
+  expect(pacAdjusted.medications[0]?.frequency).toBe("a cada 12 horas");
+  const pacStandard = await evaluate("pneumonia-comunitaria", { absoluteGfrMlMin: 30.1 });
+  expect(pacStandard.blocked).toBe(false);
+  expect(pacStandard.medications[0]?.frequency).toBe("a cada 8 horas");
+
+  // Gastroenterite: ondansetrona condicional bloqueia em gestação
+  expectBlocked(
+    await evaluate("gastroenterite-aguda", { pregnant: true, egfrMlMin173m2: 90 }),
+    "pregnancy",
+  );
+
+  // Enxaqueca aguda: AINE bloqueado com TFGe < 30 ou em gestação
+  expectBlocked(await evaluate("enxaqueca-aguda", { egfrMlMin173m2: 29 }), "renal_block");
+  expectBlocked(
+    await evaluate("enxaqueca-aguda", { pregnant: true, egfrMlMin173m2: 90 }),
+    "pregnancy",
+  );
+
+  // Exacerbação de DPOC: seleção pelo cenário ambulatorial
+  expect(
+    findCandidateProtocols({ clinicalContext: "DPOC com escarro purulento e dispneia" })[0]
+      ?.protocolId,
+  ).toBe(ProtocolId.make("exacerbacao-dpoc"));
+});

@@ -93,7 +93,17 @@ export const leanEngineAdapter: ClinicalEngineAdapter = {
       response.status === 422
     ) {
       const payload = await readJsonPayload(response);
-      if (isEvaluationEnvelope(payload)) return payload;
+      if (isEvaluationEnvelope(payload)) {
+        if (payload.ok === true && response.status !== 200) {
+          throw new Error(
+            `Resposta inconsistente do motor clínico Lean no servidor (HTTP ${response.status}).`,
+          );
+        }
+        if (payload.calculatorId !== calculatorId) {
+          throw new Error("A resposta do motor clínico não corresponde ao instrumento solicitado.");
+        }
+        return payload;
+      }
       throw new Error(
         extractErrorReason(
           payload,
@@ -112,7 +122,21 @@ export const leanEngineAdapter: ClinicalEngineAdapter = {
       { method: "GET" },
     );
     if (response.status === 200 || response.status === 404) {
-      return readJsonPayload(response);
+      const payload = await readJsonPayload(response);
+      if (
+        typeof payload === "object" &&
+        payload !== null &&
+        "ok" in payload &&
+        payload.ok === true &&
+        "calculator" in payload &&
+        typeof payload.calculator === "object" &&
+        payload.calculator !== null &&
+        "id" in payload.calculator &&
+        payload.calculator.id !== calculatorId
+      ) {
+        throw new Error("O descritor devolvido não corresponde ao instrumento solicitado.");
+      }
+      return payload;
     }
     throw new Error(
       `Não foi possível carregar o descritor da calculadora no servidor (HTTP ${response.status}).`,

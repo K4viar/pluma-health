@@ -55,10 +55,16 @@ function conditionApplies(condition: InputShape, input: InputShape): boolean {
   );
 }
 
+function isForbiddenPropertySchema(rule: unknown): boolean {
+  if (rule === false) return true;
+  if (!isInputShape(rule)) return false;
+  return "not" in rule && isInputShape(rule.not) && Object.keys(rule.not).length === 0;
+}
+
 function matchesPresentConstraints(schema: InputShape, input: InputShape): boolean {
   return Object.entries(shape(schema.properties)).every(([id, rule]) => {
     if (!Object.hasOwn(input, id)) return true;
-    if (rule === false) return false;
+    if (isForbiddenPropertySchema(rule)) return false;
     const field = shape(rule);
     const value = input[id];
     if ("const" in field && field.const !== value) return false;
@@ -81,28 +87,73 @@ function inputRequirements(schema: InputShape, input: InputShape) {
     if (Object.hasOwn(input, id)) for (const key of strings(dependents)) required.add(key);
   }
   const missing = new Set([...required].filter((id) => !Object.hasOwn(input, id)));
+  const conflicts = new Set<string>();
   for (const [id, rule] of Object.entries(shape(schema.properties))) {
-    if (Object.hasOwn(input, id) && inputRequirements(shape(rule), shape(input[id])).missing.size)
-      missing.add(id);
+    if (Object.hasOwn(input, id)) {
+      if (isForbiddenPropertySchema(rule)) {
+        conflicts.add(id);
+        continue;
+      }
+      const nested = inputRequirements(shape(rule), shape(input[id]));
+      if (nested.missing.size) missing.add(id);
+      if (nested.conflicts.size) conflicts.add(id);
+    }
   }
-  const include = (branch: { required: Set<string>; missing: Set<string> }) => {
+  const include = (branch: {
+    required: Set<string>;
+    missing: Set<string>;
+    conflicts: Set<string>;
+  }) => {
     for (const id of branch.required) required.add(id);
     for (const id of branch.missing) missing.add(id);
+    for (const id of branch.conflicts) conflicts.add(id);
   };
   for (const branch of shapes(schema.allOf)) include(inputRequirements(branch, input));
-  for (const alternatives of [schema.oneOf, schema.anyOf]) {
-    const branches = alternativeBranches(alternatives, input).map((rule) =>
-      inputRequirements(rule, input),
+  const oneOfBranches = alternativeBranches(schema.oneOf, input).map((rule) =>
+    inputRequirements(rule, input),
+  );
+  if (oneOfBranches.length) {
+    const complete = oneOfBranches.filter(
+      (branch) => branch.missing.size === 0 && branch.conflicts.size === 0,
     );
-    const complete = branches.filter((branch) => branch.missing.size === 0);
-    for (const branch of complete.length ? complete : branches) include(branch);
+    if (complete.length === 1) {
+      include(complete[0]!);
+    } else if (complete.length > 1) {
+      const sharedRequired = new Set(
+        [...complete[0]!.required].filter((id) =>
+          complete.every((branch) => branch.required.has(id)),
+        ),
+      );
+      for (const branch of complete) {
+        include(branch);
+        for (const id of branch.required) {
+          if (!sharedRequired.has(id)) conflicts.add(id);
+        }
+      }
+      if (!conflicts.size) {
+        for (const branch of complete) {
+          for (const id of branch.required) conflicts.add(id);
+        }
+      }
+    } else {
+      for (const branch of oneOfBranches) include(branch);
+    }
+  }
+  const anyOfBranches = alternativeBranches(schema.anyOf, input).map((rule) =>
+    inputRequirements(rule, input),
+  );
+  if (anyOfBranches.length) {
+    const complete = anyOfBranches.filter(
+      (branch) => branch.missing.size === 0 && branch.conflicts.size === 0,
+    );
+    for (const branch of complete.length ? complete : anyOfBranches) include(branch);
   }
   if (schema.if) {
     const condition = shape(schema.if);
     const applies = conditionApplies(condition, input);
     include(inputRequirements(shape(applies ? schema.then : schema.else), input));
   }
-  return { required, missing };
+  return { required, missing, conflicts };
 }
 
 // PHQ-9 accepts incomplete input to expose item-nine safety warnings, but
@@ -119,6 +170,10 @@ export function scoreProposalInputSchema(calculatorId: string, schema: InputShap
 
 export function missingInputs(schema: InputShape, input: InputShape) {
   return [...inputRequirements(schema, input).missing];
+}
+
+export function conflictingInputs(schema: InputShape, input: InputShape) {
+  return [...inputRequirements(schema, input).conflicts];
 }
 
 export function knownInputs(fields: ScoreProposalCard["fields"]): CalculatorInputs {
@@ -151,21 +206,48 @@ export function reviewScoreFields(
   schema: InputShape,
   submitted: PartialScoreCard["fields"],
 ) {
-  const answers = Object.entries(submitted).filter(
-    ([id, field]) => card.fields[id]?.state === "Missing" && field.state !== "Missing",
-  );
-  const input = { ...knownInputs(card.fields), ...knownInputs(Object.fromEntries(answers)) };
   const proposalSchema = scoreProposalInputSchema(card.calculatorId, schema);
-  const { required, missing } = inputRequirements(proposalSchema, input);
+  const initialConflicts = new Set(conflictingInputs(proposalSchema, knownInputs(card.fields)));
+  const answers = Object.entries(submitted).filter(
+    ([id, field]) =>
+      (card.fields[id]?.state === "Missing" || initialConflicts.has(id)) &&
+      field.state !== "Missing",
+  );
+  const baseInputs: Record<string, JsonValue> = { ...knownInputs(card.fields) };
+  if (initialConflicts.size && answers.some(([id]) => initialConflicts.has(id))) {
+    for (const id of initialConflicts) delete baseInputs[id];
+  }
+  const input = { ...baseInputs, ...knownInputs(Object.fromEntries(answers)) };
+  const { required, missing, conflicts } = inputRequirements(proposalSchema, input);
   const fields = { ...card.fields };
+  if (initialConflicts.size && answers.some(([id]) => initialConflicts.has(id))) {
+    const fallbackEvidence = Object.values(card.fields)[0]?.evidence ?? {
+      sourceKind: "clinician_input" as const,
+      sourceId: card.proposalId,
+    };
+    for (const id of initialConflicts) {
+      fields[id] = {
+        state: "Missing",
+        evidence: {
+          sourceKind: fallbackEvidence.sourceKind,
+          sourceId: null,
+          checkedSources: fallbackEvidence.checkedSources ?? ["clinician_input"],
+        },
+      };
+    }
+  }
   for (const [id, field] of answers) if (required.has(id)) fields[id] = field;
   const values = knownInputs(fields);
+  const checked = inputRequirements(proposalSchema, values);
   return {
     fields,
     values,
-    missing: missingInputs(proposalSchema, values),
+    missing: [...checked.missing],
+    conflicts: [...checked.conflicts],
     editable: Object.keys(card.fields).filter(
-      (id) => card.fields[id]?.state === "Missing" && (required.has(id) || missing.has(id)),
+      (id) =>
+        (card.fields[id]?.state === "Missing" || initialConflicts.has(id)) &&
+        (required.has(id) || missing.has(id) || conflicts.has(id) || initialConflicts.has(id)),
     ),
   };
 }

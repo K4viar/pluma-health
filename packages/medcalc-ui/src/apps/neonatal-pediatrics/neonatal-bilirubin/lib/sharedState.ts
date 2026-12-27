@@ -4,8 +4,11 @@ import type {
   LatestBilirubinMeasurement,
   MeasureType,
 } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
-import { parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import { ageHours, mgPerDl } from "@pluma/medcalc-core/shared/lib/units";
+import {
+  BILIRUBIN_MAX_AGE_HOURS,
+  parseBilirubinValue,
+} from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 export {
   parseBilirubinAgeFields,
   resolveBilirubinAge,
@@ -42,22 +45,27 @@ export function createMeasurement(input: {
   days: number | string;
   hours: number | string;
 }): BilirubinMeasurement | null {
-  if (input.ageHours === null || !Number.isFinite(input.ageHours) || input.ageHours < 0) {
+  if (
+    input.ageHours === null ||
+    !Number.isFinite(input.ageHours) ||
+    input.ageHours < 0 ||
+    input.ageHours > BILIRUBIN_MAX_AGE_HOURS
+  ) {
     return null;
   }
   if (!input.birthDateTime && (input.days === "" || input.hours === "")) {
     return null;
   }
 
-  const value = parsePositiveNumber(input.rawValue);
-  if (value === null) {
+  const parsed = parseBilirubinValue(input.rawValue);
+  if (parsed.value === null) {
     return null;
   }
 
   return {
     id: Date.now().toString(),
     ageHours: ageHours(input.ageHours),
-    value: mgPerDl(value),
+    value: mgPerDl(parsed.value),
     unit: "mg/dL",
     type: input.measureType,
   };

@@ -2,7 +2,8 @@ import type { SimpleCalculatorField, SimpleFormState } from "@pluma/medcalc-pres
 import { parseSchemaForm } from "@pluma/medcalc-presentation";
 
 import {
-  qtcInputSchema,
+  qtcHeartRateInputSchema,
+  qtcRrInputSchema,
   type QtcInput,
 } from "@pluma/medcalc-core/apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/schema";
 
@@ -54,12 +55,31 @@ const qtcFields: SimpleCalculatorField[] = [
 ];
 
 export function parseQtcForm(input: QtcFormInput) {
+  const hasHeartRate = input.heartRate.trim() !== "";
+  const hasRr = input.rrMs.trim() !== "";
+  if (hasHeartRate && hasRr) {
+    const message = "Informe frequência cardíaca ou intervalo RR, não ambos.";
+    return {
+      input: null,
+      status: "invalid" as const,
+      fieldErrors: {
+        heartRate: `Frequência cardíaca: ${message}`,
+        rrMs: `Intervalo RR: ${message}`,
+      },
+      formErrors: [message],
+      issues: [
+        { path: ["heartRate"], code: "custom", message },
+        { path: ["rrMs"], code: "custom", message },
+      ],
+    };
+  }
   const rateField: SimpleCalculatorField =
     input.rateMode === "heart-rate"
       ? { kind: "number", name: "heartRate", label: "Frequência cardíaca" }
       : { kind: "number", name: "rrMs", label: "Intervalo RR" };
-  return parseSchemaForm(input, [...qtcFields, rateField], qtcInputSchema, {
-    fieldPaths: { heartRate: rateField.name },
+  const schema = input.rateMode === "heart-rate" ? qtcHeartRateInputSchema : qtcRrInputSchema;
+  return parseSchemaForm<QtcInput>(input, [...qtcFields, rateField], schema, {
+    fieldPaths: { heartRate: rateField.name, rrMs: rateField.name },
   });
 }
 

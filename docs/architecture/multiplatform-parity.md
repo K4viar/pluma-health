@@ -101,6 +101,14 @@ No modo Bhutani, a primeira BST pré-alta confirmada determina a zona e as amost
 alimentam o histórico. O Chromium exercita a confirmação, a cópia e a remoção da amostra.
 No emulador Android, registrar uma BST menor às 48 horas preservou a zona de alto risco
 da amostra confirmada às 36 horas e exibiu as duas medidas no histórico.
+Web, Electron e Android compartilham o mesmo contrato de entrada para QTc (FC ou RR mutuamente
+exclusivos), limites e rejeição de separador de milhar ambíguo na bilirrubina neonatal e data
+explícita da medida no IMC pediátrico, além da validação estrita de identificador e versão clínica
+em todos os adaptadores do motor Lean. Web/Electron e Android também exibem e registram a revisão
+clínica versionada (`pendente`, `aprovado` com confirmação humana explícita ou `limitado` com
+motivo de divergência e proveniência temporal) por instrumento MedCalc e protocolo Rx, preservando
+versões anteriores e mantendo as 132 referências consultivas inelegíveis para emissão; a execução
+visual dos novos controles de revisão em emulador/aparelho Android físico permanece pendente.
 Essa cobertura comprova os cenários executados; não substitui a verificação em dispositivos
 físicos nem valida entradas clínicas fora do domínio de cada instrumento.
 

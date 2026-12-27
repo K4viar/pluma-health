@@ -14,6 +14,7 @@ const recordChangedEntitySchema = Schema.Literals([
   "savedPrompt",
   "assistantMemory",
   "knowledgeDocument",
+  "clinicalLibraryReview",
   "assistantThread",
   "clinicService",
   "clinicLocation",

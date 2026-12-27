@@ -12,12 +12,13 @@ import BhutaniMode from "./components/BhutaniMode";
 import SbpMode from "./components/SbpMode";
 import { type ProtocolMode } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 
-const App: React.FC<CalculatorAppProps> = ({ tool, onToolChange }) => {
+const App: React.FC<CalculatorAppProps> = ({ meta, tool, onToolChange }) => {
   const { selectTool, navigationError } = useToolNavigation(onToolChange);
   const [localMode, setLocalMode] = useState<ProtocolMode>("sbp");
   const selection = tool?.selection;
   const mode =
     selection === "aap" || selection === "bhutani" || selection === "sbp" ? selection : localMode;
+  const version = tool?.version ?? meta.version;
   const setMode = (value: ProtocolMode) => {
     if (onToolChange) void selectTool(value);
     else setLocalMode(value);
@@ -30,19 +31,19 @@ const App: React.FC<CalculatorAppProps> = ({ tool, onToolChange }) => {
         <div data-calculator-instrument>
           <ProtocolTabs mode={mode} onChange={setMode} />
         </div>
-        <BilirubinCase key={mode} mode={mode} />
+        <BilirubinCase key={mode} mode={mode} version={version} />
       </CalculatorStack>
     </CalculatorCanvas>
   );
 };
 
-function BilirubinCase({ mode }: { mode: ProtocolMode }) {
+function BilirubinCase({ mode, version }: { mode: ProtocolMode; version: string }) {
   const shared = useBilirubinSharedState();
   return (
     <>
-      {mode === "aap" ? <AapMode shared={shared} /> : null}
-      {mode === "bhutani" ? <BhutaniMode shared={shared} /> : null}
-      {mode === "sbp" ? <SbpMode shared={shared} /> : null}
+      {mode === "aap" ? <AapMode shared={shared} version={version} /> : null}
+      {mode === "bhutani" ? <BhutaniMode shared={shared} version={version} /> : null}
+      {mode === "sbp" ? <SbpMode shared={shared} version={version} /> : null}
     </>
   );
 }

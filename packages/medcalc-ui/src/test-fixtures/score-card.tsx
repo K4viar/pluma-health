@@ -107,6 +107,7 @@ const cage: ComputableScoreCard = {
   ...computable,
   calculatorName: "CAGE",
   calculatorId: CalculatorId.make("cage"),
+  calculatorVersion: "1.2.0",
   fields: {
     cutDown: {
       state: "Confirmed",

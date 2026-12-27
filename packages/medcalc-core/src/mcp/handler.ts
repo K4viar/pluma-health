@@ -133,7 +133,7 @@ export function createMedCalcMcpHandler(adapter?: ClinicalEngineAdapter) {
           const envelope = await evaluateLeanEnvelope(
             tool.calculatorId,
             args ?? {},
-            options,
+            { ...options, expectedClinicalVersion: tool.clinicalVersion },
             adapter,
           );
           return reply({

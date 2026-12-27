@@ -325,6 +325,7 @@ const entityTypeLabels = {
   savedPrompt: "prompt salvo",
   assistantMemory: "memória do assistente",
   knowledgeDocument: "base de conhecimento",
+  clinicalLibraryReview: "revisão da biblioteca clínica",
   assistantThread: "conversa do assistente",
   clinicService: "serviço da clínica",
   clinicLocation: "local de atendimento",

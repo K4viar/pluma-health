@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { clinicalInterpretationSchema } from "../../../../../shared/clinical/index";
 
-export const qtcInputSchema = Schema.Struct({
+const qtcBaseFields = {
   ageYears: Schema.Finite.check(Schema.isInt())
     .check(Schema.isGreaterThanOrEqualTo(18))
     .check(Schema.isLessThanOrEqualTo(120)),
@@ -13,19 +13,28 @@ export const qtcInputSchema = Schema.Struct({
   ),
   rhythmContext: Schema.Literals(["regular-unpaced", "irregular-or-ventricular-paced"]),
   sex: Schema.Literals(["male", "female"]),
-  heartRate: Schema.optional(
-    Schema.Finite.check(Schema.isGreaterThanOrEqualTo(20)).check(Schema.isLessThanOrEqualTo(250)),
-  ),
-  rrMs: Schema.optional(
-    Schema.Finite.check(Schema.isGreaterThanOrEqualTo(240)).check(Schema.isLessThanOrEqualTo(3000)),
-  ),
-}).check(
-  Schema.makeFilter((input) =>
-    (input.heartRate === undefined) !== (input.rrMs === undefined)
-      ? undefined
-      : { path: ["heartRate"], issue: "Informe frequência cardíaca ou intervalo RR, não ambos." },
-  ),
+};
+
+const heartRateSchema = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(20)).check(
+  Schema.isLessThanOrEqualTo(250),
 );
+const rrMsSchema = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(240)).check(
+  Schema.isLessThanOrEqualTo(3000),
+);
+
+export const qtcHeartRateInputSchema = Schema.Struct({
+  ...qtcBaseFields,
+  heartRate: heartRateSchema,
+  rrMs: Schema.optional(Schema.Never),
+});
+
+export const qtcRrInputSchema = Schema.Struct({
+  ...qtcBaseFields,
+  heartRate: Schema.optional(Schema.Never),
+  rrMs: rrMsSchema,
+});
+
+export const qtcInputSchema = Schema.Union([qtcHeartRateInputSchema, qtcRrInputSchema]);
 
 export type QtcInput = typeof qtcInputSchema.Type;
 

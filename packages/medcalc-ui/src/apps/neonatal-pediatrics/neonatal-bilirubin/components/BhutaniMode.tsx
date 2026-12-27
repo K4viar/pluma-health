@@ -1,4 +1,3 @@
-import { Option, Schema } from "effect";
 import * as React from "react";
 import { useMemo, useCallback, useState } from "react";
 import { AlertTriangle, ShieldCheck, Sun, ShieldAlert } from "lucide-react";
@@ -28,7 +27,12 @@ import {
   buildBhutaniInput,
   firstBhutaniSample,
 } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
-import { BHUTANI_ZONE_LABELS, BHUTANI_ZONE_TITLES, MEASURE_TYPE_LABELS } from "../content";
+import {
+  BHUTANI_ZONE_LABELS,
+  BHUTANI_ZONE_TITLES,
+  MEASURE_TYPE_LABELS,
+  parseBilirubinIntegerInput,
+} from "../content";
 import {
   evaluateNeonatalBilirubin,
   loadNeonatalBilirubinChart,
@@ -37,8 +41,6 @@ import {
   type SharedBilirubinState,
   type BhutaniZone,
 } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
-import { neonatalBilirubinGaSchema } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import { parseBilirubinAgeFields } from "../lib/sharedState";
 
 const ThresholdChart = React.lazy(() => import("./ThresholdChart"));
@@ -78,9 +80,10 @@ const RESULT_TONE_BY_ZONE: Record<BhutaniZone, "success" | "info" | "warning" | 
 
 interface BhutaniModeProps {
   shared: SharedBilirubinState;
+  version: string;
 }
 
-export default function BhutaniMode({ shared }: BhutaniModeProps) {
+export default function BhutaniMode({ shared, version }: BhutaniModeProps) {
   const {
     ga,
     setGa,
@@ -106,7 +109,9 @@ export default function BhutaniMode({ shared }: BhutaniModeProps) {
   const screeningSample = firstBhutaniSample(measurements);
   const [confirmedSample, setConfirmedSample] = useState<typeof screeningSample>(null);
   const cohortConfirmed = screeningSample !== null && confirmedSample === screeningSample;
-  const birthWeight = parseFiniteNumber(weight);
+  const parsedGa = parseBilirubinIntegerInput(gaDraft, "Idade gestacional", { min: 35, max: 45 });
+  const parsedWeight = parseBilirubinIntegerInput(weight, "Peso ao nascer", { min: 1 });
+  const birthWeight = parsedWeight.value;
   const input = useMemo(
     () => buildBhutaniInput(ga, cohortConfirmed ? screeningSample : null, birthWeight),
     [ga, screeningSample, birthWeight, cohortConfirmed],
@@ -118,13 +123,12 @@ export default function BhutaniMode({ shared }: BhutaniModeProps) {
   );
   const chartData = chart?.ok && chart.value.protocol === "bhutani" ? chart.value : null;
   const gaIssue = evaluation?.ok === false ? evaluation.fieldErrors?.["ga"] : undefined;
-  const isValidGaDraft = Option.isSome(
-    Schema.decodeUnknownOption(neonatalBilirubinGaSchema)(parseFiniteNumber(gaDraft)),
-  );
+  const weightIssue =
+    evaluation?.ok === false ? evaluation.fieldErrors?.["birthWeightGrams"] : undefined;
+  const isValidGaDraft = parsedGa.value !== null;
   const { fieldProps } = useFormFieldErrors({
-    ga: isValidGaDraft
-      ? gaIssue
-      : "Idade gestacional: informe um número inteiro de semanas dentro dos limites do instrumento.",
+    ga: parsedGa.error ?? gaIssue,
+    birthWeightGrams: parsedWeight.error ?? weightIssue,
   });
   const clinicalResult = evaluation?.ok ? evaluation.value : null;
   const evaluationReason =
@@ -155,7 +159,7 @@ export default function BhutaniMode({ shared }: BhutaniModeProps) {
         : "Não disponível (apenas uma medição)";
 
     const lines = [
-      `Resumo de Triagem Neonatal — Bhutani 1999`,
+      `Resumo de Triagem Neonatal — Bhutani 1999 (versão ${version})`,
       "",
       "RESUMO DO PACIENTE:",
       `Idade Gestacional: ${ga} semanas`,
@@ -176,16 +180,16 @@ export default function BhutaniMode({ shared }: BhutaniModeProps) {
       "",
       "Fonte: Bhutani VK, et al. Predictive ability of a predischarge hour-specific serum bilirubin for subsequent significant hyperbilirubinemia in healthy term and near-term newborns. Pediatrics 1999.",
       "",
-      `Gerado por MedCalc (${dateStr})`,
+      `Gerado por MedCalc — neonatal-bilirubin v${version} (${dateStr})`,
     ];
     return lines.join("\n");
-  }, [measurements, clinicalResult, evaluationReason, zone, ga, birthWeight]);
+  }, [measurements, clinicalResult, evaluationReason, zone, ga, birthWeight, version]);
 
   const reviewState = clinicalResult
     ? "current"
     : isLoading
       ? "calculating"
-      : evaluation && !evaluation.ok
+      : (evaluation && !evaluation.ok) || parsedGa.error || parsedWeight.error
         ? "invalid"
         : "incomplete";
 
@@ -205,12 +209,13 @@ export default function BhutaniMode({ shared }: BhutaniModeProps) {
                 ]
               : []),
             ...(birthWeight === null ||
+            parsedWeight.error ||
             (evaluation?.ok === false && evaluation.fieldErrors?.["birthWeightGrams"])
               ? [
                   {
                     controlId: "bhutani-weight",
                     label: "Peso ao nascer",
-                    kind: birthWeight === null ? ("missing" as const) : ("invalid" as const),
+                    kind: weight.trim() ? ("invalid" as const) : ("missing" as const),
                   },
                 ]
               : []),
@@ -270,13 +275,17 @@ export default function BhutaniMode({ shared }: BhutaniModeProps) {
                 unit="semanas"
                 onChange={(value) => {
                   setGaDraft(value);
-                  setGa(parseFiniteNumber(value));
+                  setGa(
+                    parseBilirubinIntegerInput(value, "Idade gestacional", { min: 35, max: 45 })
+                      .value,
+                  );
                 }}
               />
             </CalculatorField>
 
             <CalculatorField
               label="Peso ao nascer"
+              {...fieldProps("birthWeightGrams")}
               helper="Peso registrado ao nascimento, em gramas."
             >
               <CalculatorNumberInput

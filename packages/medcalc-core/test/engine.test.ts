@@ -1,19 +1,30 @@
 import { describe, expect, it } from "bun:test";
+import { CalculatorId, EncounterId, PatientId, ProposalId } from "@pluma/contracts/primitives/ids";
 import { Result, Effect, Schema } from "effect";
 import {
   calculate,
   calculateEffect,
   calculatorCategories,
   calculatorRegistry,
+  evaluateLeanCalculator,
+  evaluateLeanEnvelope,
   getCalculator,
   getCalculatorInputJsonSchema,
   getCalculatorInputSchema,
+  getLeanCalculatorSpec,
   getLeanCatalog,
   priorityCalculators,
 } from "../src";
+import { conflictingInputs, missingInputs, reviewScoreFields } from "../src/calculator-fields";
+import { evaluateLeanJson } from "../src/lean/index";
 import { createLocalMedCalcMcpClient } from "../src/mcp/client";
+import { createMedCalcMcpHandler } from "../src/mcp/handler";
 import { calculatorRoutingPurpose } from "../src/mcp/catalog";
-import { parseFiniteNumber } from "../src/shared/lib/numbers";
+import {
+  isAmbiguousThousandsGrouping,
+  parseFiniteNumber,
+  parseUnambiguousFiniteNumber,
+} from "../src/shared/lib/numbers";
 
 const pressureId = "pressao-arterial-media-pam";
 
@@ -64,7 +75,10 @@ describe("MedCalc core", () => {
     expect(calculatorRegistry.map(({ id }): string => id).toSorted()).toEqual(
       catalog.calculators.map(({ id }) => id).toSorted(),
     );
-    expect(priorityCalculators).toHaveLength(15);
+    expect(priorityCalculators).toHaveLength(19);
+    for (const id of ["has-bled", "kdigo-ckd", "kdigo-aki", "meld-meld-na-cirrose"]) {
+      expect(getCalculator(id)?.priority, id).toBe(true);
+    }
     for (const calculator of catalog.calculators) {
       expect(getCalculator(calculator.id)).toMatchObject({
         category: calculator.category,
@@ -168,5 +182,191 @@ describe("MedCalc core", () => {
     ] as const) {
       expect(parseFiniteNumber(value), value).toBe(expected);
     }
+    expect(isAmbiguousThousandsGrouping("3.200")).toBe(true);
+    expect(isAmbiguousThousandsGrouping("1.200")).toBe(true);
+    expect(parseUnambiguousFiniteNumber("3.200")).toEqual({ value: null, ambiguous: true });
+    expect(parseUnambiguousFiniteNumber("3,2")).toEqual({ value: 3.2, ambiguous: false });
+  });
+
+  it("enforces QTc FC-or-RR mutual exclusion across Effect schema, JSON Schema and score review", async () => {
+    const qtcSchema = getCalculatorInputSchema("qtc");
+    const qtcJsonSchema = getCalculatorInputJsonSchema("qtc");
+    const base = {
+      ageYears: 52,
+      qtMs: 420,
+      qrsDurationMs: 90,
+      rhythmContext: "regular-unpaced",
+      sex: "male",
+    } as const;
+    expect(Schema.decodeUnknownResult(qtcSchema)({ ...base, heartRate: 70 })._tag).toBe("Success");
+    expect(Schema.decodeUnknownResult(qtcSchema)({ ...base, rrMs: 857 })._tag).toBe("Success");
+    expect(Schema.decodeUnknownResult(qtcSchema)(base)._tag).toBe("Failure");
+    expect(Schema.decodeUnknownResult(qtcSchema)({ ...base, heartRate: 70, rrMs: 857 })._tag).toBe(
+      "Failure",
+    );
+    expect(Array.isArray((qtcJsonSchema as Record<string, unknown>)["anyOf"])).toBe(true);
+    expect(missingInputs(qtcJsonSchema as Record<string, unknown>, base)).toEqual([
+      "heartRate",
+      "rrMs",
+    ]);
+    expect(
+      conflictingInputs(qtcJsonSchema as Record<string, unknown>, { ...base, heartRate: 70 }),
+    ).toEqual([]);
+    expect(
+      conflictingInputs(qtcJsonSchema as Record<string, unknown>, { ...base, rrMs: 857 }),
+    ).toEqual([]);
+    expect(
+      conflictingInputs(qtcJsonSchema as Record<string, unknown>, {
+        ...base,
+        heartRate: 70,
+        rrMs: 857,
+      }).toSorted(),
+    ).toEqual(["heartRate", "rrMs"]);
+
+    const leanSpec = await getLeanCalculatorSpec("qtc");
+    expect(leanSpec?.id).toBe("qtc");
+    expect(missingInputs(leanSpec!.inputSchema, base)).toEqual(["heartRate", "rrMs"]);
+    expect(missingInputs(leanSpec!.inputSchema, { ...base, heartRate: 70 })).toEqual([]);
+    expect(conflictingInputs(leanSpec!.inputSchema, { ...base, heartRate: 70 })).toEqual([]);
+    expect(conflictingInputs(leanSpec!.inputSchema, { ...base, rrMs: 857 })).toEqual([]);
+    expect(conflictingInputs(leanSpec!.inputSchema, { ...base, heartRate: 70, rrMs: 857 })).toEqual(
+      ["heartRate", "rrMs"],
+    );
+
+    const missingEvidence = {
+      sourceKind: "manual_note" as const,
+      sourceId: null,
+      checkedSources: ["manual_note:note-1"] as [string, ...string[]],
+    };
+    const obs = { sourceKind: "clinician_input" as const, sourceId: "prop-1" };
+    const partialCard = {
+      kind: "partial" as const,
+      proposalId: ProposalId.make("prop-1"),
+      encounterId: EncounterId.make("enc-1"),
+      patientId: PatientId.make("pat-1"),
+      calculatorId: CalculatorId.make("qtc"),
+      calculatorName: "Intervalo QT corrigido",
+      calculatorVersion: leanSpec!.clinicalVersion,
+      missingFields: ["heartRate", "rrMs"] as [string, ...string[]],
+      fields: {
+        ageYears: { state: "Confirmed" as const, value: 52, evidence: obs },
+        qtMs: { state: "Confirmed" as const, value: 420, evidence: obs },
+        qrsDurationMs: { state: "Confirmed" as const, value: 90, evidence: obs },
+        rhythmContext: { state: "Confirmed" as const, value: "regular-unpaced", evidence: obs },
+        sex: { state: "Confirmed" as const, value: "male", evidence: obs },
+        heartRate: { state: "Missing" as const, evidence: missingEvidence },
+        rrMs: { state: "Missing" as const, evidence: missingEvidence },
+      },
+    };
+    const bothReview = reviewScoreFields(partialCard, leanSpec!.inputSchema, {
+      heartRate: { state: "Confirmed", value: 70, evidence: obs },
+      rrMs: { state: "Confirmed", value: 857, evidence: obs },
+    });
+    expect(bothReview.conflicts).toEqual(["heartRate", "rrMs"]);
+    const oneReview = reviewScoreFields(partialCard, leanSpec!.inputSchema, {
+      rrMs: { state: "Confirmed", value: 857, evidence: obs },
+    });
+    expect(oneReview.conflicts).toEqual([]);
+    expect(oneReview.missing).toEqual([]);
+    expect(oneReview.values).toMatchObject({ rrMs: 857 });
+    expect(oneReview.values).not.toHaveProperty("heartRate");
+  });
+
+  it("rejects mismatched calculatorId, stale versions and inconsistent catalogs in all Lean adapters", async () => {
+    const catalog = await getLeanCatalog();
+    const pamSpec = catalog.calculators.find((entry) => entry.id === pressureId)!;
+    const cageSpec = catalog.calculators.find((entry) => entry.id === "cage")!;
+    const spoofedEnvelope = {
+      ok: true,
+      calculatorId: "cage",
+      clinicalVersion: cageSpec.clinicalVersion,
+      engineVersion: "1.0.0",
+      verification: cageSpec.verification,
+      value: { mapMmHg: 93 },
+    };
+    const wrongIdAdapter = {
+      runtime: "lean-native" as const,
+      preload: async () => {},
+      evaluate: async () => spoofedEnvelope,
+      evaluateJson: async () => spoofedEnvelope,
+      getCalculatorSpec: async () => ({ ok: true, calculator: cageSpec }),
+      getCatalog: async () => ({ ...catalog, count: catalog.calculators.length + 1 }),
+      getEngineInfo: async () => ({ engineVersion: "1.0.0", calculatorsCount: 151 }),
+    };
+
+    await expect(
+      evaluateLeanEnvelope(
+        pressureId,
+        { systolicBpMmHg: 120, diastolicBpMmHg: 80 },
+        undefined,
+        wrongIdAdapter,
+      ),
+    ).rejects.toThrow("não corresponde");
+    await expect(
+      evaluateLeanJson(
+        pressureId,
+        '{"systolicBpMmHg":120,"diastolicBpMmHg":80}',
+        {},
+        wrongIdAdapter,
+      ),
+    ).rejects.toThrow("não corresponde");
+    await expect(
+      evaluateLeanCalculator(
+        pressureId,
+        { systolicBpMmHg: 120, diastolicBpMmHg: 80 },
+        Schema.Unknown,
+        undefined,
+        wrongIdAdapter,
+      ),
+    ).rejects.toThrow("não corresponde");
+    await expect(getLeanCalculatorSpec(pressureId, undefined, wrongIdAdapter)).rejects.toThrow(
+      "não corresponde",
+    );
+    await expect(getLeanCatalog(undefined, wrongIdAdapter)).rejects.toThrow("inconsistente");
+
+    const staleVersionAdapter = {
+      ...wrongIdAdapter,
+      getCatalog: async () => catalog,
+      evaluate: async () => ({
+        ok: true,
+        calculatorId: pressureId,
+        clinicalVersion: "0.0.1-stale",
+        engineVersion: "1.0.0",
+        verification: pamSpec.verification,
+        value: { mapMmHg: 93 },
+      }),
+    };
+    await expect(
+      evaluateLeanEnvelope(
+        pressureId,
+        { systolicBpMmHg: 120, diastolicBpMmHg: 80 },
+        { expectedClinicalVersion: pamSpec.clinicalVersion },
+        staleVersionAdapter,
+      ),
+    ).rejects.toThrow("versão");
+    const staleEffect = await calculate(
+      pressureId,
+      { systolicBpMmHg: 120, diastolicBpMmHg: 80 },
+      staleVersionAdapter,
+    );
+    expect(Result.isFailure(staleEffect) && staleEffect.failure.code).toBe("engine_unavailable");
+
+    const mcpAdapter = {
+      ...wrongIdAdapter,
+      getCatalog: async () => catalog,
+    };
+    const mcpHandler = createMedCalcMcpHandler(mcpAdapter);
+    const mcpRes = await mcpHandler(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "pressao_arterial_media_pam",
+          arguments: { systolicBpMmHg: 120, diastolicBpMmHg: 80 },
+        },
+      }),
+    );
+    expect(mcpRes.body).toMatchObject({ error: { code: -32603 } });
   });
 });

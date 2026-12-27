@@ -45,6 +45,8 @@ export interface ScientificEvidence {
 
 export interface ClinicalEvaluateOptions {
   signal?: AbortSignal | undefined;
+  expectedClinicalVersion?: string | undefined;
+  expectedEngineVersion?: string | undefined;
 }
 
 export interface LeanEngineOkEnvelope<TResult> {

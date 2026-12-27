@@ -53,6 +53,10 @@ export function ScoreCompletion({
   const form = descriptor.data?.form;
   const encoded = form && buildInput(form, draft);
   const answered = new Set(Object.keys(draft).map((path) => path.split("/")[1]));
+  const hasAnsweredFormatErrors = Object.keys(encoded?.errors ?? {}).some((path) => {
+    const fieldId = path.split("/")[1];
+    return fieldId !== undefined && answered.has(fieldId);
+  });
   const answers = Object.fromEntries(
     Object.entries(encoded?.candidate ?? {}).filter(([id]) => answered.has(id)),
   );
@@ -60,11 +64,16 @@ export function ScoreCompletion({
     descriptor.data && reviewScoreInputs(card, descriptor.data.schema, readAnswers(answers));
   const evaluation = useMutation({
     mutationFn: async () => {
-      if (!review || review.missing.length) throw new Error("Preencha os campos pendentes.");
+      if (hasAnsweredFormatErrors)
+        throw new Error("Corrija os campos com formato inválido antes de calcular.");
+      if (!review || review.conflicts.length)
+        throw new Error("Informe apenas uma das medidas alternativas (ex.: FC ou RR, não ambos).");
+      if (review.missing.length) throw new Error("Preencha os campos pendentes.");
       const result = await calculatorEngine(hub).evaluate(
         card.calculatorId,
         review.values,
         new AbortController().signal,
+        card.calculatorVersion,
       );
       if (!result.ok) throw new Error(result.reason);
       if (result.clinicalVersion !== card.calculatorVersion)
@@ -110,7 +119,10 @@ export function ScoreCompletion({
           ...form,
           fields: form.fields
             .filter(({ name }) => review.editable.includes(name))
-            .map(({ name, node }) => ({ name, node: { ...node, required: true } })),
+            .map(({ name, node }) => ({
+              name,
+              node: { ...node, required: review.missing.includes(name) },
+            })),
         }}
         path=""
         draft={draft}
@@ -126,6 +138,11 @@ export function ScoreCompletion({
         errors={encoded?.errors ?? {}}
         instrumentId={card.calculatorId}
       />
+      {review.conflicts.length > 0 && (
+        <Message error>
+          Informe apenas uma das medidas alternativas (ex.: FC ou RR, não ambos).
+        </Message>
+      )}
       {reviewed ? (
         <>
           {reviewed.display && <Message>{reviewed.display}</Message>}
@@ -141,7 +158,13 @@ export function ScoreCompletion({
           label={evaluation.isPending ? "Calculando…" : "Calcular para revisão"}
           loading={evaluation.isPending}
           secondary
-          disabled={disabled || evaluation.isPending || review.missing.length > 0}
+          disabled={
+            disabled ||
+            evaluation.isPending ||
+            hasAnsweredFormatErrors ||
+            review.missing.length > 0 ||
+            review.conflicts.length > 0
+          }
           onPress={() => evaluation.mutate()}
         />
       )}

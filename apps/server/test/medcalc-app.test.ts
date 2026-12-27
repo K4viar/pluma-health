@@ -363,4 +363,69 @@ for await (const line of createInterface({input: process.stdin})) {
       await rm(directory, { recursive: true, force: true });
     }
   }, 20_000);
+
+  it("rejects spoofed calculatorId from native adapter on single, batch and spec endpoints", async () => {
+    const spoofedEnvelope = {
+      ok: true,
+      calculatorId: "cage",
+      clinicalVersion: "1.0.0",
+      engineVersion: "1.0.0",
+      verification: { status: "compiled-only", provenProperties: [], unverifiedScope: [] },
+      value: { mapMmHg: 93 },
+    };
+    const badHost = createMedCalcRoutes(async () => ({
+      ...adapter,
+      evaluate: async () => spoofedEnvelope,
+      evaluateJson: async () => spoofedEnvelope,
+      getCatalog: async () => ({ engineVersion: "1.0.0", count: 0, calculators: [] }),
+      getCalculatorSpec: async () => ({
+        ok: true,
+        calculator: {
+          id: "cage",
+          name: "CAGE",
+          category: "habits-screening-prevention",
+          description: "CAGE",
+          clinicalVersion: "1.0.0",
+          engineVersion: "1.0.0",
+          verification: { status: "compiled-only", provenProperties: [], unverifiedScope: [] },
+          references: [],
+          inputSchema: { type: "object" },
+          resultSchema: { type: "object" },
+        },
+      }),
+    })).fetch;
+
+    const singleRes = await badHost(
+      new Request("http://localhost/api/medcalc/calculators/pressao-arterial-media-pam/evaluate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ systolicBpMmHg: 120, diastolicBpMmHg: 80 }),
+      }),
+    );
+    expect(singleRes.status).toBe(500);
+
+    const batchRes = await badHost(
+      new Request("http://localhost/api/medcalc/evaluate/batch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              calculatorId: "pressao-arterial-media-pam",
+              input: { systolicBpMmHg: 120, diastolicBpMmHg: 80 },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(batchRes.status).toBe(200);
+    expect(await batchRes.json()).toMatchObject({
+      results: [{ calculatorId: "pressao-arterial-media-pam", ok: false, status: 500 }],
+    });
+
+    const specRes = await badHost(
+      new Request("http://localhost/api/medcalc/calculators/pressao-arterial-media-pam"),
+    );
+    expect(specRes.status).toBe(500);
+  });
 });
