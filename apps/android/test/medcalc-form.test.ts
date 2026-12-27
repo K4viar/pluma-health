@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Schema } from "effect";
 import { createPresentationCatalog } from "@pluma/medcalc-presentation/registry";
 import { getLeanCatalog } from "@pluma/medcalc-core/lean/index";
 import { specializedFieldHints } from "@pluma/medcalc-presentation/native-form";
@@ -6,7 +7,9 @@ import {
   precedingBhutaniSample,
   readTrend,
   replaceMeasurement,
+  validateTrendDraft,
 } from "../src/screens/medcalc/measurement-history";
+import { calculatorEngine } from "../src/screens/medcalc/engine";
 import {
   buildInput,
   compileForm,
@@ -163,4 +166,87 @@ test("technical chart operations stay behind controls while clinical assessment 
     if (id === "bmi-universal") expect(operations).toContain("prepregnancy");
     expect(new Set(root.options.map((option) => option.label)).size).toBe(root.options.length);
   }
+});
+
+test("QTc exposes mutually exclusive FC/RR variants and bilirubin history enforces engine bounds and ambiguous formats", async () => {
+  const qtc = (await getLeanCatalog()).calculators.find(({ id }) => id === "qtc");
+  if (!qtc) throw new Error("QTc missing");
+  const root = compileForm(qtc.inputSchema, fieldHints("qtc", undefined, qtc.inputSchema));
+  if (root.kind !== "variant") throw new Error("QTc should compile as exclusive variants");
+  expect(root.options).toHaveLength(2);
+  const optionFields = root.options.map((opt) =>
+    opt.kind === "object" ? opt.fields.map(({ name }) => name) : [],
+  );
+  expect(optionFields[0]).toContain("heartRate");
+  expect(optionFields[0]).not.toContain("rrMs");
+  expect(optionFields[1]).toContain("rrMs");
+  expect(optionFields[1]).not.toContain("heartRate");
+
+  // Ambiguous thousands error takes precedence over min/integer validation on QTc heartRate
+  const qtcDraft = buildInput(root, { "": "0", "/option/heartRate": "1.200" });
+  expect(qtcDraft.input).toBeNull();
+  expect(qtcDraft.errors["/option/heartRate"]).toContain("separador de milhar");
+
+  // Bilirubin trend history matches Lean & Web bounds (0..60 mg/dL, 0..359 h, no ambiguous thousands)
+  expect(validateTrendDraft({ id: "t1", type: "bst", age: "24", value: "0" }).sample).toMatchObject(
+    {
+      ageHours: 24,
+      value: 0,
+    },
+  );
+  const ambiguous = validateTrendDraft({ id: "t2", type: "bst", age: "24", value: "1.200" });
+  expect(ambiguous.sample).toBeNull();
+  expect(ambiguous.errors.value).toContain("separador de milhar");
+  const overMax = validateTrendDraft({ id: "t3", type: "bst", age: "360", value: "61" });
+  expect(overMax.sample).toBeNull();
+  expect(overMax.errors.age).toContain("359");
+  expect(overMax.errors.value).toContain("60");
+});
+
+test("Android calculator engine rejects mismatched calculatorId and inconsistent catalog counts", async () => {
+  const engine = calculatorEngine({
+    origin: "https://clinic.local",
+    request: async (path, schema) => {
+      const payload =
+        path === "/api/medcalc/calculators"
+          ? {
+              apiVersion: "1.0.0",
+              engineVersion: "1.0.0",
+              engineRuntime: "lean-native",
+              count: 2,
+              calculators: [],
+            }
+          : {
+              apiVersion: "1.0.0",
+              ok: true,
+              engineRuntime: "lean-native",
+              count: 1,
+              results: [
+                {
+                  index: 0,
+                  status: 200,
+                  ok: true,
+                  calculatorId: "cage",
+                  clinicalVersion: "1.0.0",
+                  engineVersion: "1.0.0",
+                  engineRuntime: "lean-native",
+                  verification: {
+                    status: "compiled-only",
+                    provenProperties: [],
+                    unverifiedScope: [],
+                  },
+                  value: {},
+                },
+              ],
+            };
+      return Schema.decodeUnknownSync(schema)(payload);
+    },
+  });
+  await expect(engine.loadCatalog(new AbortController().signal)).rejects.toThrow("inconsistente");
+  await expect(engine.evaluate("qtc", {}, new AbortController().signal)).rejects.toThrow(
+    "não corresponde",
+  );
+  await expect(engine.evaluate("cage", {}, new AbortController().signal, "2.0.0")).rejects.toThrow(
+    "versão",
+  );
 });

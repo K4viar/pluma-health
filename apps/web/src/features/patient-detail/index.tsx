@@ -155,8 +155,10 @@ function ScopedPatientDetail({
   const calculatorActions = useRef<EncounterCalculatorActions>(null);
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const role = session.data?.user?.role ?? "viewer";
+  const canReadClinical = roleHasPermission(role, "records:read");
   const canWrite = roleHasPermission(role, "clinical:write");
-  const canExport = canWrite && roleHasPermission(role, "records:read");
+  const canWritePatients = roleHasPermission(role, "patients:write");
+  const canExport = canWrite && canReadClinical;
   const timelineVisible = tab === "linha";
   const encounterVisible = tab === "consulta";
   const selectTab = useCallback(
@@ -205,26 +207,28 @@ function ScopedPatientDetail({
   const longitudinalQuery = useQuery({
     queryKey: queryKeys.patientLongitudinal(patientId),
     queryFn: () => clinicalApi.getPatientLongitudinalContext(patientId),
-    enabled: tab === "resumo" || timelineVisible || tab === "revisoes",
+    enabled: canReadClinical && (tab === "resumo" || timelineVisible || tab === "revisoes"),
   });
   const clinicalSummaryQuery = useQuery({
     queryKey: queryKeys.clinicalSummary(patientId),
     queryFn: () => getClinicalSummary(patientId),
-    enabled: tab === "resumo",
+    enabled: canReadClinical && tab === "resumo",
   });
   const patientSafetyQuery = useQuery({
     queryKey: queryKeys.patientSafety(patientId),
     queryFn: () => listPatientSafetyEntries(patientId),
+    enabled: canReadClinical,
   });
   const vitalSignsQuery = useQuery({
     queryKey: queryKeys.vitalSigns(patientId),
     queryFn: () => listVitalSigns(patientId),
-    enabled: tab === "resumo" || timelineVisible || encounterVisible,
+    enabled: canReadClinical && (tab === "resumo" || timelineVisible || encounterVisible),
   });
   const consultationsKey = queryKeys.consultations(patientId);
   const consultationsQuery = useQuery({
     queryKey: consultationsKey,
     refetchOnMount: "always",
+    enabled: canReadClinical,
     queryFn: async () => requirePatientChartList(patientId, await listConsultations(patientId)),
   });
   const context = resolveChartEncounter(patientId, accessEpoch, consultationsQuery);
@@ -253,36 +257,41 @@ function ScopedPatientDetail({
     queryKey: queryKeys.prescriptions(patientId),
     queryFn: () => listPrescriptions(patientId),
     enabled:
-      tab === "resumo" ||
-      timelineVisible ||
-      encounterVisible ||
-      tab === "receitas" ||
-      tab === "revisoes",
+      canReadClinical &&
+      (tab === "resumo" ||
+        timelineVisible ||
+        encounterVisible ||
+        tab === "receitas" ||
+        tab === "revisoes"),
   });
   const examsQuery = useQuery({
     queryKey: queryKeys.examRequests(patientId),
     queryFn: () => listExamRequests(patientId),
     enabled:
-      tab === "resumo" ||
-      timelineVisible ||
-      encounterVisible ||
-      tab === "exames" ||
-      tab === "revisoes",
+      canReadClinical &&
+      (tab === "resumo" ||
+        timelineVisible ||
+        encounterVisible ||
+        tab === "exames" ||
+        tab === "revisoes"),
   });
   const documentsQuery = useQuery({
     queryKey: queryKeys.patientDocuments(patientId),
     queryFn: () => listPatientDocuments(patientId),
-    enabled: tab === "resumo" || timelineVisible || encounterVisible || tab === "exames",
+    enabled:
+      canReadClinical &&
+      (tab === "resumo" || timelineVisible || encounterVisible || tab === "exames"),
   });
   const certificatesQuery = useQuery({
     queryKey: queryKeys.certificates(patientId),
     queryFn: () => listCertificates(patientId),
     enabled:
-      tab === "resumo" ||
-      timelineVisible ||
-      encounterVisible ||
-      tab === "atestados" ||
-      tab === "revisoes",
+      canReadClinical &&
+      (tab === "resumo" ||
+        timelineVisible ||
+        encounterVisible ||
+        tab === "atestados" ||
+        tab === "revisoes"),
   });
 
   const refreshPatient = useCallback(
@@ -389,14 +398,14 @@ function ScopedPatientDetail({
   });
 
   useEffect(() => {
-    preloadPatientTab(tab);
-  }, [tab]);
+    if (canReadClinical) preloadPatientTab(tab);
+  }, [canReadClinical, tab]);
 
   const patient = patientQuery.data?.patient;
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.shiftKey) return;
+      if (event.defaultPrevented || event.shiftKey || event.isComposing) return;
       if (
         canWrite &&
         contextReady &&
@@ -415,18 +424,44 @@ function ScopedPatientDetail({
         event.preventDefault();
         setOmniOpen(true);
       }
-      if (event.altKey && event.key.toLowerCase() === "n") {
-        event.preventDefault();
-        void selectTab("consulta");
-      }
-      if (event.altKey && event.key.toLowerCase() === "p") {
-        event.preventDefault();
-        void selectTab("receitas");
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const isEditable = Boolean(
+        target &&
+        (target.isContentEditable ||
+          target.closest(
+            "input, textarea, select, [contenteditable='true'], [contenteditable='']",
+          )),
+      );
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !event.repeat &&
+        !event.isComposing &&
+        !isEditable &&
+        canReadClinical &&
+        !hasOpenModal(document)
+      ) {
+        const key = event.key.toLowerCase();
+        if (key === "n") {
+          event.preventDefault();
+          void selectTab("consulta");
+        } else if (key === "p") {
+          event.preventDefault();
+          void selectTab("receitas");
+        } else if (key === "e") {
+          event.preventDefault();
+          void selectTab("exames");
+        } else if (key === "a") {
+          event.preventDefault();
+          void selectTab("atestados");
+        }
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [canWrite, contextReady, selectTab]);
+  }, [canReadClinical, canWrite, contextReady, selectTab]);
 
   if (patientQuery.isPending) {
     return (
@@ -453,6 +488,31 @@ function ScopedPatientDetail({
         }
         onRetry={() => patientQuery.refetch()}
       />
+    );
+  }
+
+  if (!canReadClinical) {
+    return (
+      <div className="grid min-w-0 max-w-3xl gap-3">
+        <Panel>
+          <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text">
+            {patient.fullName}
+          </h1>
+          <p className="mt-1 text-sm text-clinical-muted">
+            Visualização cadastral (acesso clínico restrito ao perfil de atendimento).
+          </p>
+        </Panel>
+        <LazySection
+          resetKey="cadastro-recepcao"
+          fallback={<DataState kind="loading" message="Carregando cadastro do paciente..." />}
+        >
+          <PatientEditPanel
+            canWrite={canWritePatients}
+            patient={patient}
+            onSaved={refreshPatient}
+          />
+        </LazySection>
+      </div>
     );
   }
 

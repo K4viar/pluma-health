@@ -148,6 +148,7 @@ function keysForChangedRecord(
       return [keys.clinicalLibraryRoot, keys.consultationTemplates, trash];
     case "knowledgeDocument":
     case "assistantMemory":
+    case "clinicalLibraryReview":
       return [keys.clinicalLibraryRoot, keys.consultationTemplates];
     case "assistantThread":
       return [keys.assistantThreadsRoot, keys.assistantThreadRoot, trash, ...patientKeys];

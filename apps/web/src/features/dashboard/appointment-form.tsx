@@ -1,6 +1,6 @@
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { useToast } from "@pluma/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus } from "lucide-react";
 import { useState } from "react";
 import {
@@ -9,9 +9,11 @@ import {
   Input,
   Panel,
   SectionHeader,
+  Select,
   Textarea,
 } from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
+import * as schedule from "../../lib/api/schedule";
 import {
   formatAppointmentDate,
   formatAppointmentTime,
@@ -26,20 +28,40 @@ function newAppointmentForm() {
     requestId: crypto.randomUUID(),
     startsAt: localDateTimeInput(new Date()),
     durationMinutes: 30,
+    clinicianUserId: "",
     reason: "",
     notes: "",
   };
 }
 
-export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: boolean }) {
+export function AppointmentForm({
+  canRegisterPatient,
+  canWrite = true,
+}: {
+  canRegisterPatient: boolean;
+  canWrite?: boolean;
+}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [patient, setPatient] = useState<PatientChoice | null>(null);
   const [form, setForm] = useState(newAppointmentForm);
+  const professionals = useQuery({
+    queryKey: schedule.scheduleKeys.resource("professionals"),
+    queryFn: schedule.listScheduleProfessionals,
+    enabled: !canWrite,
+  });
+  const clinicianUserId = !canWrite
+    ? form.clinicianUserId || professionals.data?.[0]?.id || ""
+    : "";
   const startsAt = parseAppointmentStart(form.startsAt);
+  const hasProfessional = canWrite || Boolean(clinicianUserId);
   const review = useScheduleReview(
-    { startsAt: startsAt?.toISOString() ?? "", durationMinutes: form.durationMinutes },
-    startsAt !== null && patient !== null,
+    {
+      startsAt: startsAt?.toISOString() ?? "",
+      durationMinutes: form.durationMinutes,
+      ...(clinicianUserId ? { clinicianUserId } : {}),
+    },
+    startsAt !== null && patient !== null && hasProfessional,
   );
   const save = useMutation({
     mutationFn: createAppointment,
@@ -67,9 +89,13 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
         className="grid gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!patient || !startsAt || !review.ready || save.isPending) return;
+          if (!patient || !startsAt || !hasProfessional || !review.ready || save.isPending) return;
           save.mutate({
-            ...form,
+            requestId: form.requestId,
+            durationMinutes: form.durationMinutes,
+            reason: form.reason,
+            notes: form.notes,
+            ...(clinicianUserId ? { clinicianUserId } : {}),
             ...(review.conflictReview && { conflictReview: review.conflictReview }),
             patientId: patient.id,
             patientName: patient.fullName,
@@ -87,6 +113,21 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
           <p className="text-xs font-medium text-clinical-success-ink">
             Paciente vinculado ao prontuário.
           </p>
+        ) : null}
+        {!canWrite ? (
+          <Field label="Profissional">
+            <Select
+              value={clinicianUserId}
+              disabled={!professionals.data?.length}
+              onChange={(event) => setForm({ ...form, clinicianUserId: event.target.value })}
+            >
+              {(professionals.data ?? []).map((professional) => (
+                <option key={professional.id} value={professional.id}>
+                  {professional.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
         ) : null}
         <CalculatorDateTimeInput
           label="Data e hora"
@@ -109,7 +150,10 @@ export function AppointmentForm({ canRegisterPatient }: { canRegisterPatient: bo
           />
         </Field>
         <ScheduleReviewField review={review} />
-        <Button type="submit" disabled={!patient || !startsAt || !review.ready || save.isPending}>
+        <Button
+          type="submit"
+          disabled={!patient || !startsAt || !hasProfessional || !review.ready || save.isPending}
+        >
           <CalendarPlus size={16} />
           Agendar
         </Button>

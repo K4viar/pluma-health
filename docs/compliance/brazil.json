@@ -282,7 +282,8 @@
       },
       "status": "partial",
       "controls": [
-        "apps/server/src/native-clinical-routes.ts#/api/exports/patients/:id/chart",
+        "apps/server/src/native-export-import-routes.ts#/api/exports/patients/:id/chart",
+        "apps/server/src/native-export-import-routes.ts#/api/exports/patients/:id/bundle",
         "packages/contracts/src/chart-export.ts#plaintextChartExportQuerySchema"
       ],
       "cases": ["exportacao", "finalidade"],

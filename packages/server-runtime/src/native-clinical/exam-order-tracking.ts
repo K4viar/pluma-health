@@ -147,7 +147,7 @@ function viewReader(ctx: ClinicalContext) {
     return {
       ...item,
       sourceHead: record.revision.head,
-      priorIssue: order?.revision.head !== item.issuedSourceHead,
+      priorIssue: order ? ctx.clinicalSourceHead(order) !== item.issuedSourceHead : true,
       trackingStatus,
       conflict,
       open:

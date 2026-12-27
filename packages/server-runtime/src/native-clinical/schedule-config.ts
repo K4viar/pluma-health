@@ -147,7 +147,7 @@ export class NativeScheduleConfig {
       .toSorted((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   }
 
-  private requireProfessional(id: string) {
+  requireProfessional(id: string) {
     if (!this.professionals().some((user) => user.id === id))
       throw new AppError("Profissional não encontrado.", 404);
   }

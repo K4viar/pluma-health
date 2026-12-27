@@ -14,6 +14,7 @@ function roleLabel(role: Role): string {
   return {
     admin: "Administrador",
     clinician: "Médico/Clínico",
+    reception: "Recepção",
     viewer: "Somente leitura",
   }[role];
 }

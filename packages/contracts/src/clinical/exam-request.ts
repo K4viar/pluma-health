@@ -19,6 +19,7 @@ export const examRequestSchema = Schema.Struct({
     .check(Schema.isMinLength(1)),
   clinicalIndication: Schema.String,
   notes: Schema.String,
+  deliveredAt: Schema.optionalKey(Schema.NullOr(isoDateTimeSchema)),
   signatureDigital: Schema.String,
   createdByUserId: Schema.String,
   createdAt: isoDateTimeSchema,

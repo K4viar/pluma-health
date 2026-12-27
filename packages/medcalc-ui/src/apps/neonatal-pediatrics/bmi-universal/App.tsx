@@ -33,13 +33,9 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
   const caseState = useCalculatorCaseState();
   const calc = useGrowthCalculator();
   const { fieldProps, resetTouchedFields, showAllFieldErrors } = useFormFieldErrors({
-    weight: calc.isInvalidWeight ? "Peso: informe um número válido maior que zero." : undefined,
-    height: calc.isInvalidHeight
-      ? "Altura/Comprimento: informe um número válido maior que zero."
-      : undefined,
-    headCirc: calc.isInvalidHeadCirc
-      ? "Perímetro Cefálico: informe um número válido maior que zero."
-      : undefined,
+    weight: calc.weightError,
+    height: calc.heightError,
+    headCirc: calc.headCircError,
   });
   const result = calc.result;
   const hasGrowthReference = result?.growth?.isValid === true;
@@ -56,6 +52,7 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
       ? "calculating"
       : calc.evaluationReason ||
           calc.ageError ||
+          calc.measurementDateError ||
           calc.isInvalidWeight ||
           calc.isInvalidHeight ||
           calc.isInvalidHeadCirc
@@ -79,6 +76,15 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
                         controlId: "growth-birth-date",
                         label: "Data de Nascimento",
                         kind: calc.birthDate ? ("invalid" as const) : ("missing" as const),
+                      },
+                    ]
+                  : []),
+                ...(calc.patientMode === "pediatric" && calc.measurementDateError
+                  ? [
+                      {
+                        controlId: "growth-measurement-date",
+                        label: "Data da medida",
+                        kind: calc.measurementDate ? ("invalid" as const) : ("missing" as const),
                       },
                     ]
                   : []),
@@ -124,13 +130,14 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
                     message:
                       calc.evaluationReason ??
                       calc.ageError ??
-                      "Selecione a faixa etária e o sexo; informe a data de nascimento no modo pediátrico e as medidas necessárias para a curva selecionada.",
+                      calc.measurementDateError ??
+                      "Selecione a faixa etária e o sexo; informe a data de nascimento e a data da medida no modo pediátrico e as medidas necessárias para a curva selecionada.",
                   })}
             />
             <CalculatorResultNavigation state={reviewState} resultId="growth-result" />
             <CalculatorPanel
               title="Dados do Paciente"
-              subtitle="Selecione a faixa etária. No modo pediátrico, informe a data de nascimento."
+              subtitle="Selecione a faixa etária. No modo pediátrico, informe a data de nascimento e a data da medida."
             >
               <CalculatorStack space="comfortable">
                 <CalculatorField legend="Faixa etária" as="fieldset">
@@ -143,16 +150,38 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
                   />
                 </CalculatorField>
                 {calc.patientMode === "pediatric" ? (
-                  <div id="growth-birth-date">
-                    <CalculatorDateInput
-                      label="Data de Nascimento"
-                      value={calc.birthDate}
-                      onChange={calc.setBirthDate}
-                      error={calc.ageError}
-                      tone="info"
-                      {...(calc.today ? { max: calc.today } : {})}
-                    />
-                  </div>
+                  <>
+                    <div id="growth-birth-date">
+                      <CalculatorDateInput
+                        label="Data de Nascimento"
+                        value={calc.birthDate}
+                        onChange={calc.setBirthDate}
+                        error={calc.ageError}
+                        tone="info"
+                        {...(calc.today ? { max: calc.today } : {})}
+                      />
+                    </div>
+                    <div id="growth-measurement-date" className="space-y-1.5">
+                      <CalculatorDateInput
+                        label="Data da medida"
+                        value={calc.measurementDate}
+                        onChange={calc.setMeasurementDate}
+                        error={calc.measurementDateError}
+                        tone="info"
+                        {...(calc.birthDate ? { min: calc.birthDate } : {})}
+                        {...(calc.today ? { max: calc.today } : {})}
+                      />
+                      {calc.measurementDate !== calc.today ? (
+                        <CalculatorActionButton
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => calc.setMeasurementDate(calc.today)}
+                        >
+                          Usar data de hoje
+                        </CalculatorActionButton>
+                      ) : null}
+                    </div>
+                  </>
                 ) : null}
 
                 <CalculatorField

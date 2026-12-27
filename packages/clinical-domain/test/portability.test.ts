@@ -1,0 +1,462 @@
+import { createHash } from "node:crypto";
+import { describe, expect, test } from "bun:test";
+import { Schema } from "effect";
+import type { ChartExport } from "@pluma/contracts/chart-export";
+import { CalculatorId, ClinicianId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import {
+  applyChartExportMinimization,
+  buildStoreZip,
+  crc32,
+  renderReadableChartHtml,
+  sanitizeBundleFileName,
+} from "../src/chart-export-bundle";
+import {
+  buildPatientImportPreview,
+  detectPatientImportMapping,
+  normalizeImportDate,
+  normalizeImportSex,
+  parseCsvTable,
+  parsePatientImportSource,
+} from "../src/patient-import";
+
+const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+
+function readStoreZipEntries(zip: Uint8Array) {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const decoder = new TextDecoder();
+  const files = new Map<string, { data: Uint8Array; crc: number }>();
+
+  let eocdOffset = -1;
+  for (let i = zip.byteLength - 22; i >= 0; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  expect(eocdOffset).toBeGreaterThanOrEqual(0);
+  const entryCount = view.getUint16(eocdOffset + 10, true);
+  let cdCursor = view.getUint32(eocdOffset + 16, true);
+
+  for (let i = 0; i < entryCount; i++) {
+    expect(view.getUint32(cdCursor, true)).toBe(0x02014b50);
+    const method = view.getUint16(cdCursor + 10, true);
+    expect(method).toBe(0);
+    const expectedCrc = view.getUint32(cdCursor + 16, true);
+    const size = view.getUint32(cdCursor + 20, true);
+    const nameLen = view.getUint16(cdCursor + 28, true);
+    const extraLen = view.getUint16(cdCursor + 30, true);
+    const commentLen = view.getUint16(cdCursor + 32, true);
+    const localOffset = view.getUint32(cdCursor + 42, true);
+    const name = decoder.decode(zip.subarray(cdCursor + 46, cdCursor + 46 + nameLen));
+
+    expect(view.getUint32(localOffset, true)).toBe(0x04034b50);
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const data = zip.subarray(dataStart, dataStart + size);
+    expect(crc32(data)).toBe(expectedCrc);
+    files.set(name, { data, crc: expectedCrc });
+    cdCursor += 46 + nameLen + extraLen + commentLen;
+  }
+  return files;
+}
+
+function makeSampleChart(): ChartExport {
+  const patientId = "11111111-1111-4111-8111-111111111111";
+  const now = "2026-12-20T12:00:00.000Z";
+  return {
+    schemaVersion: 2,
+    recipient: "internal_full",
+    purpose: "Teste <script>alert(1)</script>",
+    exportedAt: now,
+    patient: {
+      id: patientId,
+      fullName: 'Maria <img src=x onerror="alert(2)"> Silva',
+      dateOfBirth: "1990-05-10",
+      sexGender: "female",
+      documentId: "93541134780",
+      phone: "11999998888",
+      email: "maria@example.invalid",
+      address: "Rua A, 123",
+      notes: "Nota <b>sintética</b>",
+      createdAt: now,
+      updatedAt: now,
+    },
+    extendedProfile: {
+      id: patientId,
+      patientId,
+      cns: "700000000000001",
+      maritalStatus: "Casada",
+      cep: "01001-000",
+      additionalPhones: [],
+      acquisitionChannel: "Instagram",
+      acquisitionDetails: "Campanha verão",
+      familyHistory: "HAS materna",
+      companions: [{ name: "João Silva", relationship: "Cônjuge", phone: "11988887777" }],
+      vaccines: [
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          name: "Influenza <svg onload=alert(3)>",
+          dose: "Dose única",
+          administeredOn: "2026-04-01",
+          notes: "Sem reação",
+        },
+      ],
+      careGoals: [
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          title: "PA < 130/80 mmHg",
+          status: "active",
+          targetDate: "2027-03-01",
+          notes: "Aferir semanalmente",
+        },
+      ],
+      consentNotes: "Consentimento registrado em consulta.",
+      archivedAt: null,
+      updatedAt: now,
+    },
+    clinicalSummary: {
+      patientId,
+      activeProblems: "HAS",
+      allergies: "Dipirona",
+      currentMedications: "Losartana",
+      relevantHistory: "",
+      importantNotes: "",
+      updatedAt: now,
+    },
+    vitalSigns: [],
+    recordedScribeUses: [],
+    labResults: [
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        patientId,
+        consultationId: null,
+        analyte: "creatinine",
+        value: 0.9,
+        unit: "mg/dL",
+        measuredAt: "2026-12-10",
+        revision: 1,
+        sourceHead: "A".repeat(43),
+      },
+    ],
+    acceptedScores: [
+      {
+        factType: "accepted_score",
+        scoreId: "55555555-5555-4555-8555-555555555555",
+        encounterId: Schema.decodeUnknownSync(EncounterId)("66666666-6666-4666-8666-666666666666"),
+        patientId: Schema.decodeUnknownSync(PatientId)(patientId),
+        calculatorId: Schema.decodeUnknownSync(CalculatorId)("chadsvasc"),
+        calculatorName: "CHA₂DS₂-VASc",
+        calculatorVersion: "1.0.0",
+        inputs: {},
+        scoreDisplay: "2 pontos",
+        numericScore: 2,
+        category: "Risco moderado-alto",
+        severity: "moderate",
+        interpretation: "Avaliar anticoagulação.",
+        engineStamp: {
+          engine: "medcalc-lean",
+          engineVersion: "1.0.0",
+          computedAt: now,
+        },
+        references: [],
+        acceptedByClinicianId: Schema.decodeUnknownSync(ClinicianId)("actor-1"),
+        acceptedAt: now,
+      },
+    ],
+    consultations: [
+      {
+        id: "66666666-6666-4666-8666-666666666666",
+        patientId,
+        appointmentId: null,
+        status: "completed",
+        title: "Retorno",
+        consultationDate: "2026-12-20",
+        reasonForEncounter: "Seguimento",
+        assessment: "Estável",
+        plan: "Manter esquema",
+        richTextContentJson: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                {
+                  type: "text",
+                  text: "Link suspeito",
+                  marks: [{ type: "link", attrs: { href: "javascript:alert(9)" } }],
+                },
+              ],
+            },
+          ],
+        },
+        renderedHtml: "",
+        createdByUserId: "actor-1",
+        startedAt: now,
+        completedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    encounterDocuments: [],
+    prescriptions: [],
+    examOrderItems: [],
+    examRequests: [],
+    patientDocuments: [],
+    attachmentManifest: [
+      {
+        documentId: "77777777-7777-4777-8777-777777777777",
+        fileName: "receita-assinada.pdf",
+        bundlePath: "anexos/77777777-7777-4777-8777-777777777777-receita-assinada.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 120,
+        sha256: "a".repeat(64),
+        signedPdf: true,
+        detachedSignatureBundlePath: "anexos/88888888-8888-4888-8888-888888888888-receita.p7s",
+        detachedSignatureSha256: "b".repeat(64),
+      },
+    ],
+    medicalCertificates: [],
+    patientSafetyEntries: [],
+    clinicalRevisions: [],
+    auditEvents: [
+      {
+        id: "99999999-9999-4999-8999-999999999999",
+        type: "patient.created",
+        actorUserId: "actor-1",
+        patientId,
+        consultationId: null,
+        entityType: "patient",
+        entityId: patientId,
+        metadata: {},
+        previousHash: "",
+        hash: "c".repeat(64),
+        createdAt: now,
+      },
+    ],
+    redactionReport: [],
+  };
+}
+
+describe("chart-export-bundle", () => {
+  test("computes standard IEEE CRC-32 and builds byte-exact PKZIP store archives", () => {
+    expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
+
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff, 0xfe, 0x80]);
+    const p7sBytes = new Uint8Array([0x30, 0x82, 0x01, 0x0a, 0x06, 0x09, 0x2a, 0x86]);
+    const zip = buildStoreZip([
+      { name: "manifest.json", data: new TextEncoder().encode('{"ok":true}') },
+      { name: "anexos/doc-ação.pdf", data: pdfBytes },
+      { name: "anexos/doc-assinatura.p7s", data: p7sBytes },
+    ]);
+
+    const entries = readStoreZipEntries(zip);
+    expect([...entries.keys()]).toEqual([
+      "manifest.json",
+      "anexos/doc-ação.pdf",
+      "anexos/doc-assinatura.p7s",
+    ]);
+    expect(entries.get("anexos/doc-ação.pdf")?.data).toEqual(pdfBytes);
+    expect(entries.get("anexos/doc-assinatura.p7s")?.data).toEqual(p7sBytes);
+    expect(sanitizeBundleFileName("../../etc/passwd?a=1")).toBe("etc-passwd-a-1");
+
+    expect(() => buildStoreZip([{ name: "../escape.txt", data: new Uint8Array([1]) }])).toThrow();
+    expect(() =>
+      buildStoreZip([
+        { name: "a.txt", data: new Uint8Array([1]) },
+        { name: "a.txt", data: new Uint8Array([2]) },
+      ]),
+    ).toThrow();
+  });
+
+  test("applies recipient minimization matrix without mutating source", () => {
+    const raw = makeSampleChart();
+    const forPatient = applyChartExportMinimization(raw, "patient");
+    expect(forPatient.schemaVersion).toBe(2);
+    expect(forPatient.recipient).toBe("patient");
+    expect(forPatient.auditEvents).toEqual([]);
+    expect(forPatient.extendedProfile?.acquisitionChannel).toBe("");
+    expect(forPatient.extendedProfile?.acquisitionDetails).toBe("");
+    expect(forPatient.extendedProfile?.companions[0]?.phone).toBe("");
+    expect(forPatient.extendedProfile?.vaccines).toHaveLength(1);
+    expect(forPatient.extendedProfile?.familyHistory).toBe("HAS materna");
+    expect(forPatient.redactionReport.map((r) => r.section)).toEqual(
+      expect.arrayContaining([
+        "auditEvents",
+        "extendedProfile.acquisition",
+        "extendedProfile.companions.phone",
+      ]),
+    );
+
+    const forReferral = applyChartExportMinimization(raw, "referral");
+    expect(forReferral.auditEvents).toEqual([]);
+    expect(forReferral.extendedProfile?.acquisitionChannel).toBe("");
+
+    const forLegal = applyChartExportMinimization(raw, "legal_archive");
+    expect(forLegal.auditEvents).toHaveLength(1);
+    expect(forLegal.extendedProfile?.acquisitionChannel).toBe("Instagram");
+    expect(raw.auditEvents).toHaveLength(1);
+    expect(raw.extendedProfile?.companions[0]?.phone).toBe("11988887777");
+  });
+
+  test("renders standalone pt-BR HTML and escapes untrusted payloads", () => {
+    const minimized = applyChartExportMinimization(makeSampleChart(), "patient");
+    const html = renderReadableChartHtml(minimized);
+
+    expect(html).toContain('lang="pt-BR"');
+    expect(html).toContain("Content-Security-Policy");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain('<img src=x onerror="alert(2)">');
+    expect(html).not.toContain("<svg onload=alert(3)>");
+    expect(html).not.toContain("javascript:alert(9)");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("Influenza &lt;svg onload=alert(3)&gt;");
+    expect(html).toContain("HAS materna");
+    expect(html).toContain("CHA₂DS₂-VASc");
+    expect(html).toContain("receita-assinada.pdf");
+    expect(html).toContain("anexos/88888888-8888-4888-8888-888888888888-receita.p7s");
+    expect(html).toContain("extendedProfile.acquisition");
+  });
+});
+
+describe("patient-import", () => {
+  test("parses CSV with BOM, semicolon and comma delimiters, quotes, and newlines", () => {
+    const semiCsv = [
+      "\uFEFFNome Completo;CPF;Data Nascimento;Sexo;Observações",
+      '"Ana, ""Maria"" Souza";935.411.347-80;15/03/1988;Feminino;"Linha 1\nLinha 2"',
+    ].join("\r\n");
+
+    const parsed = parseCsvTable(semiCsv);
+    expect(parsed.delimiter).toBe(";");
+    expect(parsed.headers).toEqual([
+      "Nome Completo",
+      "CPF",
+      "Data Nascimento",
+      "Sexo",
+      "Observações",
+    ]);
+    expect(parsed.rows[0]).toEqual([
+      'Ana, "Maria" Souza',
+      "935.411.347-80",
+      "15/03/1988",
+      "Feminino",
+      "Linha 1\nLinha 2",
+    ]);
+
+    const commaCsv = 'fullName,cpf,birthDate\n"Carlos Silva",52998224725,1991-02-20\n';
+    expect(parseCsvTable(commaCsv).delimiter).toBe(",");
+    expect(() => parseCsvTable('nome;cpf\n"sem fechar;123')).toThrow();
+
+    const tooMany = ["nome;cpf;nascimento", ...Array.from({ length: 501 }, () => "A;B;C")].join(
+      "\n",
+    );
+    expect(() => parseCsvTable(tooMany)).toThrow("500");
+  });
+
+  test("normalizes dates, sexes, headers, and parses JSON shapes", () => {
+    expect(normalizeImportDate("5/3/1990")).toBe("1990-03-05");
+    expect(normalizeImportDate("1990-03-05T14:20:00Z")).toBe("1990-03-05");
+    expect(normalizeImportDate("31/02/2020")).toBeNull();
+    expect(normalizeImportSex("Masculino")).toBe("male");
+    expect(normalizeImportSex("F")).toBe("female");
+    expect(normalizeImportSex("")).toBe("not_disclosed");
+    expect(normalizeImportSex("alien")).toBeNull();
+
+    expect(
+      detectPatientImportMapping(["Nome", "CPF", "Data de Nascimento", "Sexo", "Telefone"]),
+    ).toEqual({
+      fullName: "Nome",
+      cpf: "CPF",
+      birthDate: "Data de Nascimento",
+      sex: "Sexo",
+      phone: "Telefone",
+      email: "",
+      address: "",
+      notes: "",
+    });
+
+    const chartJson = JSON.stringify({
+      patient: {
+        fullName: "Paciente Exportado",
+        documentId: "93541134780",
+        dateOfBirth: "1985-08-01",
+      },
+    });
+    expect(parsePatientImportSource("json", chartJson).records).toHaveLength(1);
+    expect(
+      parsePatientImportSource("json", JSON.stringify({ patients: [{ fullName: "A" }] })).records,
+    ).toHaveLength(1);
+  });
+
+  test("detects duplicate CPFs, intra-batch duplicates, homonyms, invalid rows, and digest drift", () => {
+    const existing = [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        fullName: "José Álvares",
+        dateOfBirth: "1980-01-15",
+        documentId: "93541134780",
+      },
+    ];
+    const csv = [
+      "nome;cpf;data_nascimento;sexo",
+      // ready
+      "Beatriz Costa;52998224725;10/04/1992;F",
+      // duplicate_cpf against vault
+      "Outro Nome;935.411.347-80;01/01/1970;M",
+      // homonym_warning (accent-insensitive match with different valid CPF)
+      "Jose Alvares;39053344705;15/01/1980;M",
+      // intra-batch duplicate CPF (matches Beatriz Costa)
+      "Beatriz Clone;52998224725;11/04/1992;F",
+      // invalid (bad CPF + bad date)
+      "Invalido;11111111111;31/02/2020;X",
+    ].join("\n");
+
+    const preview = buildPatientImportPreview({
+      format: "csv",
+      content: csv,
+      existingPatients: existing,
+      hashSha256: sha256,
+    });
+
+    expect(preview.counts).toEqual({
+      ready: 1,
+      duplicateCpf: 1,
+      homonymWarning: 1,
+      invalid: 2,
+    });
+    expect(preview.rows[0]?.status).toBe("ready");
+    expect(preview.rows[1]?.status).toBe("duplicate_cpf");
+    expect(preview.rows[1]?.matches[0]?.cpfMasked).toBe("***.411.347-**");
+    expect(preview.rows[2]?.status).toBe("homonym_warning");
+    expect(preview.rows[2]?.matches[0]?.matchKind).toBe("homonym");
+    expect(preview.rows[3]?.status).toBe("invalid");
+    expect(preview.rows[4]?.status).toBe("invalid");
+    expect(preview.rows[4]?.errors.length).toBeGreaterThanOrEqual(2);
+
+    const previewWithMore = buildPatientImportPreview({
+      format: "csv",
+      content: csv,
+      existingPatients: [
+        ...existing,
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          fullName: "Novo Paciente",
+          dateOfBirth: "1995-05-05",
+          documentId: "11144477735",
+        },
+      ],
+      hashSha256: sha256,
+    });
+    expect(previewWithMore.previewDigest).not.toBe(preview.previewDigest);
+
+    // Rejects malformed trailing characters after quotes, duplicate CSV headers, and junk ISO suffixes
+    expect(() => parseCsvTable('nome,cpf\n"Maria"EVIL,12345678909\n')).toThrow(
+      /fechamento de aspas/u,
+    );
+    expect(() => parseCsvTable("Nome,nome,CPF\nAna,Ana,52998224725\n")).toThrow(
+      /Cabeçalho duplicado/u,
+    );
+    expect(normalizeImportDate("1990-01-01Tjunk")).toBeNull();
+    expect(normalizeImportDate("1990-01-01T12:30:00Z")).toBe("1990-01-01");
+  });
+});

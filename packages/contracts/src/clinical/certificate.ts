@@ -19,6 +19,7 @@ export const medicalCertificateSchema = Schema.Struct({
   body: Schema.String,
   startDate: Schema.NullOr(localDateSchema),
   durationDays: Schema.NullOr(Schema.Finite.check(Schema.isInt(), Schema.isGreaterThan(0))),
+  deliveredAt: Schema.optionalKey(Schema.NullOr(isoDateTimeSchema)),
   signatureDigital: Schema.String,
   createdByUserId: Schema.String,
   createdAt: isoDateTimeSchema,

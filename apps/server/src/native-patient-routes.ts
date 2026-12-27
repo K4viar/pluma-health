@@ -8,7 +8,7 @@ import { decodeNativeRequest, type NativeRouteAccess } from "./native-route-acce
 
 export function registerNativePatientRoutes(app: Hono, { actor, execute }: NativeRouteAccess) {
   app.post("/api/patients/search", async (c) => {
-    const current = await actor(c, "records:read");
+    const current = await actor(c, "patients:read");
     const request = decodeNativeRequest(NativePatientSearchInputSchema, await c.req.json());
     return c.json(
       await execute(
@@ -20,7 +20,7 @@ export function registerNativePatientRoutes(app: Hono, { actor, execute }: Nativ
   });
 
   app.get("/api/patients", async (c) => {
-    const current = await actor(c, "records:read");
+    const current = await actor(c, "patients:read");
     const query = new URL(c.req.url).searchParams;
     const values: Record<string, unknown> = {};
     for (const [key, value] of query) {
@@ -56,7 +56,7 @@ export function registerNativePatientRoutes(app: Hono, { actor, execute }: Nativ
   });
 
   app.get("/api/patients/:id", async (c) => {
-    const current = await actor(c, "records:read");
+    const current = await actor(c, "patients:read");
     const id = decodeNativeRequest(UuidString, c.req.param("id"));
     return c.json({
       patient: await execute(

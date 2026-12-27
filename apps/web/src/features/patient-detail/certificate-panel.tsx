@@ -37,7 +37,7 @@ import { queryKeys } from "../../lib/api";
 import { amendmentTargetError, requireAmendmentTarget } from "./amendment-target";
 import { EmissionReviewDialog } from "./emission-review-dialog";
 import { certificateLabel, createEmptyCertificateForm, formatDateTime } from "./helpers";
-import { RecordList } from "./record-list";
+import { DocumentDeliveryToggle, RecordList } from "./record-list";
 import { focusClinicalSection, SectionJump } from "./section-anchor";
 import type { Patient } from "./types";
 import { clinicalFormDraftLabel, useClinicalFormDraft } from "./use-clinical-form-draft";
@@ -426,6 +426,13 @@ export function CertificatePanel({
                       <FilePenLine size={16} /> Editar com revisão
                     </Button>
                   ) : null}
+                  <DocumentDeliveryToggle
+                    documentType="medicalCertificate"
+                    documentId={certificate.id}
+                    deliveredAt={certificate.deliveredAt}
+                    canWrite={canWrite}
+                    onUpdated={onSaved}
+                  />
                   <a
                     className="no-print self-center text-sm font-medium text-clinical-primary hover:underline"
                     href={`/print/certificates/${certificate.id}`}

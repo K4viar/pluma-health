@@ -3,7 +3,126 @@ import type {
   NeuroRiskFactors,
   EpiRiskFactors,
 } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import type { BhutaniZone } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import type {
+  BhutaniZone,
+  MeasureType,
+} from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
+import {
+  AMBIGUOUS_THOUSANDS_MESSAGE,
+  parseUnambiguousFiniteNumber,
+} from "@pluma/medcalc-core/shared/lib/numbers";
+
+export const BILIRUBIN_MIN_MG_DL = 0;
+export const BILIRUBIN_MAX_MG_DL = 60;
+export const BILIRUBIN_MIN_AGE_HOURS = 0;
+export const BILIRUBIN_MAX_AGE_HOURS = 359;
+
+export function parseBilirubinValue(raw: string): {
+  readonly value: number | null;
+  readonly error?: string;
+} {
+  if (!raw.trim()) return { value: null };
+  const parsed = parseUnambiguousFiniteNumber(raw);
+  if (parsed.ambiguous) {
+    return { value: null, error: `Bilirrubina: ${AMBIGUOUS_THOUSANDS_MESSAGE}` };
+  }
+  if (parsed.value === null) {
+    return { value: null, error: "Bilirrubina: informe um número válido em mg/dL." };
+  }
+  if (parsed.value < BILIRUBIN_MIN_MG_DL || parsed.value > BILIRUBIN_MAX_MG_DL) {
+    return {
+      value: null,
+      error: `Bilirrubina: informe um valor entre ${BILIRUBIN_MIN_MG_DL} e ${BILIRUBIN_MAX_MG_DL} mg/dL.`,
+    };
+  }
+  return { value: parsed.value };
+}
+
+export function parseBilirubinAgeHours(raw: string): {
+  readonly value: number | null;
+  readonly error?: string;
+} {
+  if (!raw.trim()) return { value: null };
+  const parsed = parseUnambiguousFiniteNumber(raw);
+  if (parsed.ambiguous) {
+    return { value: null, error: `Idade na coleta: ${AMBIGUOUS_THOUSANDS_MESSAGE}` };
+  }
+  if (parsed.value === null) {
+    return { value: null, error: "Idade na coleta: informe um número válido em horas." };
+  }
+  if (parsed.value < BILIRUBIN_MIN_AGE_HOURS || parsed.value > BILIRUBIN_MAX_AGE_HOURS) {
+    return {
+      value: null,
+      error: `Idade na coleta: informe um valor entre ${BILIRUBIN_MIN_AGE_HOURS} e ${BILIRUBIN_MAX_AGE_HOURS} horas.`,
+    };
+  }
+  return { value: parsed.value };
+}
+
+export function parseBilirubinIntegerInput(
+  raw: string,
+  label: string,
+  bounds: { readonly min: number; readonly max?: number },
+): {
+  readonly value: number | null;
+  readonly error?: string;
+} {
+  if (!raw.trim()) return { value: null };
+  const parsed = parseUnambiguousFiniteNumber(raw);
+  if (parsed.ambiguous) {
+    return { value: null, error: `${label}: ${AMBIGUOUS_THOUSANDS_MESSAGE}` };
+  }
+  if (parsed.value === null || !Number.isInteger(parsed.value)) {
+    return { value: null, error: `${label}: informe um número inteiro válido.` };
+  }
+  if (parsed.value < bounds.min || (bounds.max !== undefined && parsed.value > bounds.max)) {
+    return {
+      value: null,
+      error:
+        bounds.max !== undefined
+          ? `${label}: informe um número inteiro entre ${bounds.min} e ${bounds.max}.`
+          : `${label}: informe um número inteiro maior ou igual a ${bounds.min}.`,
+    };
+  }
+  return { value: parsed.value };
+}
+
+export function validateBilirubinMeasurementDraft(draft: {
+  readonly age: string;
+  readonly value: string;
+  readonly type: MeasureType | null;
+}): {
+  readonly sample: {
+    readonly ageHours: number;
+    readonly value: number;
+    readonly unit: "mg/dL";
+    readonly type: MeasureType;
+  } | null;
+  readonly errors: {
+    readonly age?: string;
+    readonly value?: string;
+    readonly type?: string;
+  };
+} {
+  const age = parseBilirubinAgeHours(draft.age);
+  const value = parseBilirubinValue(draft.value);
+  const errors: { age?: string; value?: string; type?: string } = {};
+  if (age.error) errors.age = age.error;
+  if (value.error) errors.value = value.error;
+  if (!draft.type) errors.type = "Selecione BST ou BTc.";
+  if (age.value === null || value.value === null || !draft.type) {
+    return { sample: null, errors };
+  }
+  return {
+    sample: {
+      ageHours: age.value,
+      value: value.value,
+      unit: "mg/dL",
+      type: draft.type,
+    },
+    errors,
+  };
+}
 
 export const PROTOCOL_LABELS: Record<NeonatalBilirubinInput["protocol"], string> = {
   aap: "AAP 2022",

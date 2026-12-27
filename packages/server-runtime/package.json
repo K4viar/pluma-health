@@ -25,6 +25,7 @@
     "./native-patient": "./src/services/native-patient.ts",
     "./document-review": "./src/native-clinical/document-review.ts",
     "./native-clinical": "./src/services/native-clinical.ts",
+    "./patient-import": "./src/native-clinical/patient-import.ts",
     "./encounter-documents": "./src/native-clinical/encounter-documents.ts",
     "./library": "./src/native-clinical/library.ts",
     "./schedule-config": "./src/native-clinical/schedule-config.ts",
@@ -47,7 +48,8 @@
     "./encounter-events": "./src/services/encounter-events.ts",
     "./encounter-focus": "./src/services/encounter-focus.ts",
     "./clinical-assistant": "./src/services/clinical-assistant.ts",
-    "./medcalc": "./src/services/medcalc.ts"
+    "./medcalc": "./src/services/medcalc.ts",
+    "./temp-cleanup": "./src/services/temp-cleanup.ts"
   },
   "scripts": {
     "typecheck": "bun check",

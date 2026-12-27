@@ -24,10 +24,10 @@ export function registerNativeScheduleRoutes(app: Hono, run: NativeClinicalRunne
   ) => run(c, permission, (repo) => work(repo.schedule));
 
   app.get("/api/schedule/professionals", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.professionals())),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.professionals())),
   );
   app.get("/api/schedule/locations", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.listLocations())),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.listLocations())),
   );
   app.post("/api/schedule/locations", async (c) => {
     const body: unknown = await c.req.json();
@@ -43,7 +43,7 @@ export function registerNativeScheduleRoutes(app: Hono, run: NativeClinicalRunne
   });
 
   app.get("/api/schedule/services", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.listServices())),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.listServices())),
   );
   app.post("/api/schedule/services", async (c) => {
     const body: unknown = await c.req.json();
@@ -67,7 +67,7 @@ export function registerNativeScheduleRoutes(app: Hono, run: NativeClinicalRunne
   });
 
   app.get("/api/schedule/blocks", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.listBlocks(query(c)))),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.listBlocks(query(c)))),
   );
   app.post("/api/schedule/blocks", async (c) => {
     const body: unknown = await c.req.json();
@@ -83,7 +83,7 @@ export function registerNativeScheduleRoutes(app: Hono, run: NativeClinicalRunne
   });
 
   app.get("/api/schedule/holidays", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.holidayPreference())),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.holidayPreference())),
   );
   app.put("/api/schedule/holidays", async (c) => {
     const body: unknown = await c.req.json();
@@ -92,35 +92,35 @@ export function registerNativeScheduleRoutes(app: Hono, run: NativeClinicalRunne
     );
   });
   app.get("/api/schedule/holidays/upcoming", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.upcomingHolidays(query(c)))),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.upcomingHolidays(query(c)))),
   );
 
   app.get("/api/schedule/slots", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.availableSlots(query(c)))),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.availableSlots(query(c)))),
   );
   app.post("/api/schedule/conflicts", async (c) => {
     const body: unknown = await c.req.json();
-    return c.json(await schedule(c, "records:read", (repo) => repo.checkConflicts(body)));
+    return c.json(await schedule(c, "schedule:read", (repo) => repo.checkConflicts(body)));
   });
 
   app.get("/api/schedule/waitlist", async (c) =>
-    c.json(await schedule(c, "records:read", (repo) => repo.listWaitlist())),
+    c.json(await schedule(c, "schedule:read", (repo) => repo.listWaitlist())),
   );
   app.post("/api/schedule/waitlist", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
-      await schedule(c, "clinical:write", (repo) => repo.createWaitlistEntry(body)),
+      await schedule(c, "schedule:write", (repo) => repo.createWaitlistEntry(body)),
       201,
     );
   });
   app.patch("/api/schedule/waitlist/:id", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
-      await schedule(c, "clinical:write", (repo) => repo.updateWaitlistEntry(id(c), body)),
+      await schedule(c, "schedule:write", (repo) => repo.updateWaitlistEntry(id(c), body)),
     );
   });
   app.delete("/api/schedule/waitlist/:id", async (c) => {
-    await schedule(c, "clinical:write", (repo) => repo.removeWaitlistEntry(id(c)));
+    await schedule(c, "schedule:write", (repo) => repo.removeWaitlistEntry(id(c)));
     return c.json({ deleted: true });
   });
 }

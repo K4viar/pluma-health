@@ -154,7 +154,8 @@ export async function createPatientAndOpen(
 
 export async function openMainNavigation(
   page: Page,
-  destination: "Painel" | "Agenda" | "Pacientes" | "Biblioteca" | "MedCalc" | "Configurações",
+  destination:
+    "Painel" | "Agenda" | "Pacientes" | "Biblioteca" | "MedCalc" | "Auditoria" | "Configurações",
 ) {
   const link = page.getByRole("link", { name: destination, exact: true });
   const menu = page.getByRole("button", { name: "Abrir navegação" });

@@ -125,6 +125,9 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
   const today = localCalendarDay(new Date(nowMs));
   const [queueFilter, setQueueFilter] = useState("all");
   const canWrite = roleHasPermission(user.role, "clinical:write");
+  const canSchedule = roleHasPermission(user.role, "schedule:write");
+  const canReadRecords = roleHasPermission(user.role, "records:read");
+  const canReadPatients = roleHasPermission(user.role, "patients:read");
   const data = useQuery({
     queryKey: ["dashboard", today],
     queryFn: ({ signal }) => hub.agenda.getDashboardQueue(calendarDayWindow(today), signal),
@@ -137,9 +140,40 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
   }).format(new Date(nowMs));
 
   return (
-    <Screen title="Painel do dia" subtitle={formattedToday}>
+    <Screen
+      title="Painel do dia"
+      subtitle={formattedToday}
+      action={
+        <ActionRow>
+          {canReadPatients ? (
+            <Action
+              size="sm"
+              variant="secondary"
+              icon="search"
+              label="Buscar paciente"
+              onPress={() => open({ name: "patients" })}
+            />
+          ) : null}
+          {canReadRecords ? (
+            <Action
+              size="sm"
+              variant="secondary"
+              icon="list-todo"
+              label="Pendências"
+              onPress={() => open({ name: "pending" })}
+            />
+          ) : null}
+        </ActionRow>
+      }
+    >
       <Load query={data}>
-        {({ todayAppointments }) => {
+        {({ todayAppointments, worklist }) => {
+          const hasWorklistItems =
+            Boolean(worklist) &&
+            (worklist!.openEncounters > 0 ||
+              worklist!.undeliveredDocuments > 0 ||
+              worklist!.pendingExams > 0 ||
+              worklist!.pendingReturns > 0);
           const activeFilter =
             queueFilters.find((item) => item.id === queueFilter) ?? queueFilters[0];
           const next = todayAppointments.find(
@@ -254,6 +288,36 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
           };
           return (
             <>
+              {hasWorklistItems && worklist ? (
+                <Section title="Resumo do dia" icon="clipboard-list">
+                  <View style={styles.filterRow}>
+                    <FilterChip
+                      label="Atendimentos abertos"
+                      count={worklist.openEncounters}
+                      active={false}
+                      onPress={() => open({ name: "encounters" })}
+                    />
+                    <FilterChip
+                      label="Docs não entregues"
+                      count={worklist.undeliveredDocuments}
+                      active={false}
+                      onPress={() => open({ name: "encounters" })}
+                    />
+                    <FilterChip
+                      label="Exames pendentes"
+                      count={worklist.pendingExams}
+                      active={false}
+                      onPress={() => open({ name: "pending" })}
+                    />
+                    <FilterChip
+                      label="Retornos/pendências"
+                      count={worklist.pendingReturns}
+                      active={false}
+                      onPress={() => open({ name: "agenda" })}
+                    />
+                  </View>
+                </Section>
+              ) : null}
               {next ? (
                 <Section
                   title="Próximo atendimento"
@@ -292,7 +356,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                       todayAppointments.length ? "Fila do dia concluída" : "Agenda de hoje livre"
                     }
                     action={
-                      canWrite ? (
+                      canSchedule ? (
                         <Action
                           size="sm"
                           icon="calendar-plus"
@@ -409,8 +473,12 @@ export function AppointmentForm({
   const [statusReason, setStatusReason] = useState(appointment?.statusReason ?? "");
   const [key] = useState(() => hub.newRequestId());
   const [overlapReason, setOverlapReason] = useState("");
-  const [clinicianUserId, setClinician] = useState(
-    appointment?.clinicianUserId ?? seed?.clinicianUserId ?? initialClinician ?? user.id,
+  const canClinical = roleHasPermission(user.role, "clinical:write");
+  const [selectedClinician, setClinician] = useState(
+    appointment?.clinicianUserId ??
+      seed?.clinicianUserId ??
+      initialClinician ??
+      (canClinical ? user.id : ""),
   );
   const [locationId, setLocation] = useState(appointment?.locationId ?? "");
   const [serviceId, setService] = useState(appointment?.serviceId ?? seed?.serviceId ?? "");
@@ -427,6 +495,8 @@ export function AppointmentForm({
         Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
       ),
   });
+  const clinicianUserId =
+    selectedClinician || (canClinical ? user.id : (staff.data?.[0]?.id ?? ""));
   const services = useQuery({
     queryKey: ["services"],
     queryFn: () => hub.request("/api/schedule/services", Schema.Array(clinicServiceSchema)),
@@ -438,7 +508,7 @@ export function AppointmentForm({
   const zone = clinicTimeZone;
   const slots = useQuery({
     queryKey: ["schedule-slots", day, length, clinicianUserId, locationId, serviceId],
-    enabled: showSlots,
+    enabled: showSlots && Boolean(clinicianUserId),
     queryFn: () =>
       hub.request(
         "/api/schedule/slots?" +
@@ -721,8 +791,9 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
   const [status, setStatus] = useState<AppointmentStatus | "">("");
   const [clinician, setClinician] = useState("");
   const canWrite = roleHasPermission(user.role, "clinical:write");
+  const canSchedule = roleHasPermission(user.role, "schedule:write");
   const [editing, setEditing] = useState<Appointment | "new" | null>(() =>
-    startNew && canWrite ? "new" : null,
+    startNew && canSchedule ? "new" : null,
   );
   const [inspected, setInspected] = useState<Appointment | null>(null);
   const [seed, setSeed] = useState<WaitlistEntry | null>(null);
@@ -810,7 +881,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
     setOffset(0);
   }
   function create(atDay = day, time?: string) {
-    if (!canWrite) return;
+    if (!canSchedule) return;
     const initialTime =
       time ??
       (atDay === localCalendarDay(new Date())
@@ -885,9 +956,9 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
           </View>
           {a.patientId ? <Icon name="chevron-right" size={17} color={colors.muted} /> : null}
         </Pressable>
-        {canWrite ? (
+        {canSchedule ? (
           <ActionRow>
-            {a.patientId && (a.status === "scheduled" || a.status === "in_progress") ? (
+            {canWrite && a.patientId && (a.status === "scheduled" || a.status === "in_progress") ? (
               <Save
                 size="sm"
                 icon="clipboard-list"
@@ -943,7 +1014,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
               onPress={() => open({ name: "settings", section: "schedule" })}
             />
           ) : null}
-          {canWrite ? (
+          {canSchedule ? (
             <Action icon="calendar-plus" label="Novo agendamento" onPress={() => create()} />
           ) : null}
         </ActionRow>
@@ -952,7 +1023,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
       {period === "wait" ? (
         <WaitingList
           {...props}
-          canWrite={canWrite}
+          canWrite={canSchedule}
           book={(entry) => {
             setSeed(entry);
             setInitialStart(undefined);
@@ -1079,7 +1150,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                         blocks={visibleBlocks}
                         holidays={holidays.data}
                         statusLabels={statuses}
-                        onCreate={canWrite ? create : undefined}
+                        onCreate={canSchedule ? create : undefined}
                         onInspect={setInspected}
                       />
                     )

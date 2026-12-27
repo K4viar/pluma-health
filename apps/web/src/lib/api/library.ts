@@ -1,15 +1,18 @@
 import { Schema } from "effect";
 import { TransportError } from "@pluma/contracts/errors";
 import {
+  type ClinicalLibraryItemKind,
   type CreateAssistantMemoryInput,
   type CreateDocumentTemplateInput,
   type CreateKnowledgeDocumentInput,
   type CreateSavedPromptInput,
   type LibraryScope,
+  type RecordClinicalLibraryReviewInput,
   type UpdateAssistantMemoryInput,
   type UpdateDocumentTemplateInput,
   type UpdateSavedPromptInput,
   assistantMemorySchema,
+  clinicalLibraryReviewSchema,
   documentTemplateSchema,
   knowledgeDocumentSchema,
   knowledgeSearchHitSchema,
@@ -76,6 +79,8 @@ const document = Schema.Struct({ document: knowledgeDocumentSchema });
 const hits = Schema.Struct({ hits: Schema.Array(knowledgeSearchHitSchema) });
 const letterheadList = Schema.Struct({ letterheads: Schema.Array(letterheadSchema) });
 const letterhead = Schema.Struct({ letterhead: letterheadSchema });
+const clinicalReviewList = Schema.Struct({ reviews: Schema.Array(clinicalLibraryReviewSchema) });
+const clinicalReview = Schema.Struct({ review: clinicalLibraryReviewSchema });
 
 async function read<A, I>(schema: Schema.Codec<A, I>, request: Promise<unknown>): Promise<A> {
   const value = await request;
@@ -144,3 +149,12 @@ export const updateLibraryLetterhead = (id: string, json: UpdateLetterheadInput)
   read(letterhead, apiFetch("api/letterheads/:id", "$patch", { param: { id }, json }));
 export const deleteLibraryLetterhead = (id: string) =>
   read(ok, apiFetch("api/letterheads/:id", "$delete", { param: { id } }));
+
+export const listClinicalLibraryReviews = async (
+  query: { itemKind?: ClinicalLibraryItemKind; itemId?: string; itemVersion?: string } = {},
+) =>
+  (await read(clinicalReviewList, apiFetch("api/library/clinical-reviews", "$get", { query })))
+    .reviews;
+
+export const recordClinicalLibraryReview = async (json: RecordClinicalLibraryReviewInput) =>
+  (await read(clinicalReview, apiFetch("api/library/clinical-reviews", "$post", { json }))).review;

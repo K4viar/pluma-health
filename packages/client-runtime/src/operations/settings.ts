@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import type { AuditEntityType } from "@pluma/contracts/audit";
 import { auditEventListOutputSchema } from "@pluma/contracts/audit";
 import { plumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
 import type { AppSettings, TelemetryPreferences } from "@pluma/contracts/settings";
@@ -10,9 +11,33 @@ import {
 import type { RpcClientNode } from "../rpc/protocol";
 import type { ClinicalHttpClient } from "../rpc/clinical";
 
+export interface AuditEventsQuery {
+  readonly search?: string | undefined;
+  readonly entityType?: AuditEntityType | undefined;
+  readonly excludeReads?: boolean | undefined;
+  readonly cursor?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+  readonly limit?: number | undefined;
+}
+
+function buildAuditEventQueryParams(query: AuditEventsQuery = {}) {
+  const params: Record<string, string> = {};
+  if (query.search?.trim()) params.search = query.search.trim();
+  if (query.entityType) params.entityType = query.entityType;
+  if (query.excludeReads !== undefined) params.excludeReads = String(query.excludeReads);
+  if (query.cursor) params.cursor = query.cursor;
+  if (query.from) params.from = query.from;
+  if (query.to) params.to = query.to;
+  if (query.limit !== undefined) params.limit = String(query.limit);
+  return params;
+}
+
 export function createSettingsOperations(api: RpcClientNode, clinicalApi: ClinicalHttpClient) {
-  async function listAuditEvents() {
-    const response = await api.api["audit-events"].$get({ query: { limit: "100" } });
+  async function listAuditEvents(query: AuditEventsQuery = {}) {
+    const response = await api.api["audit-events"].$get({
+      query: buildAuditEventQueryParams({ limit: 50, ...query }),
+    });
     return Schema.decodeUnknownSync(auditEventListOutputSchema)(response);
   }
 

@@ -22,6 +22,23 @@ import {
 } from "@pluma/medcalc-presentation";
 import { CalculatorFormStatus } from "./CalculatorFormStatus";
 import { getFormStatusItems } from "./formStatus";
+import {
+  parseQtcForm,
+  INITIAL_QTC_FORM,
+} from "../../../apps/cardiovascular/qtc-arrhythmia-risk/modes/qtc/form";
+import {
+  buildBmiEvaluationInput,
+  validateBmiDates,
+  validateBmiMeasurementNumber,
+} from "../../../apps/neonatal-pediatrics/bmi-universal/form";
+import { getBmiResultInputs } from "../../../apps/neonatal-pediatrics/bmi-universal/resultCopy";
+import { createMeasurement } from "../../../apps/neonatal-pediatrics/neonatal-bilirubin/lib/sharedState";
+import { parseBilirubinAgeFields } from "@pluma/medcalc-presentation/instruments/bilirubin-age";
+import {
+  parseBilirubinAgeHours,
+  parseBilirubinIntegerInput,
+  parseBilirubinValue,
+} from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 
 const fields: SimpleCalculatorField[] = [
   { kind: "number", name: "first", label: "Primeiro", unit: "u", min: 999 },
@@ -281,5 +298,170 @@ describe("calculator form parsing and status contracts", () => {
     );
     expect(confirmation).toContain("Revise e confirme as respostas para ver o resultado.");
     expect(confirmation).not.toContain("pendente");
+  });
+
+  it("enforces identical Web input contracts for QTc FC-or-RR, neonatal bilirubin formats/bounds, and pediatric BMI measurement date", () => {
+    const qtcBase = {
+      ...INITIAL_QTC_FORM,
+      ageYears: "50",
+      qtMs: "400",
+      qrsDurationMs: "90",
+      rhythmContext: "regular-unpaced" as const,
+      sex: "male" as const,
+    };
+    expect(parseQtcForm({ ...qtcBase, rateMode: "heart-rate", heartRate: "60" }).input).toEqual({
+      ageYears: 50,
+      qtMs: 400,
+      qrsDurationMs: 90,
+      rhythmContext: "regular-unpaced",
+      sex: "male",
+      heartRate: 60,
+    });
+    expect(parseQtcForm({ ...qtcBase, rateMode: "rr", rrMs: "1000" }).input).toEqual({
+      ageYears: 50,
+      qtMs: 400,
+      qrsDurationMs: 90,
+      rhythmContext: "regular-unpaced",
+      sex: "male",
+      rrMs: 1000,
+    });
+    const qtcBoth = parseQtcForm({
+      ...qtcBase,
+      rateMode: "heart-rate",
+      heartRate: "60",
+      rrMs: "1000",
+    });
+    expect(qtcBoth.input).toBeNull();
+    expect(qtcBoth.status).toBe("invalid");
+    expect(qtcBoth.fieldErrors["heartRate"]).toContain("não ambos");
+    expect(qtcBoth.fieldErrors["rrMs"]).toContain("não ambos");
+
+    // Bilirubin: zero valid (parity with Lean & Android), max 60 mg/dL, max 359 h, ambiguous thousands rejected
+    expect(parseBilirubinValue("0")).toEqual({ value: 0 });
+    expect(parseBilirubinValue("12,5")).toEqual({ value: 12.5 });
+    expect(parseBilirubinValue("60.1").value).toBeNull();
+    expect(parseBilirubinValue("1.200").error).toContain("separador de milhar");
+    expect(parseBilirubinAgeHours("359")).toEqual({ value: 359 });
+    expect(parseBilirubinAgeHours("360").value).toBeNull();
+    expect(parseBilirubinAgeHours("1.000").error).toContain("separador de milhar");
+    expect(parseBilirubinAgeFields("1.000", "2").fieldErrors["days"]).toContain(
+      "separador de milhar",
+    );
+    expect(parseBilirubinIntegerInput("3.200", "Peso ao nascer", { min: 1 }).error).toContain(
+      "separador de milhar",
+    );
+    expect(
+      Number(
+        createMeasurement({
+          rawValue: "0",
+          ageHours: 24,
+          measureType: "bst",
+          birthDateTime: "",
+          days: "1",
+          hours: "0",
+        })?.value,
+      ),
+    ).toBe(0);
+    expect(
+      createMeasurement({
+        rawValue: "1.200",
+        ageHours: 24,
+        measureType: "bst",
+        birthDateTime: "",
+        days: "1",
+        hours: "0",
+      }),
+    ).toBeNull();
+    expect(
+      createMeasurement({
+        rawValue: "61",
+        ageHours: 24,
+        measureType: "bst",
+        birthDateTime: "",
+        days: "1",
+        hours: "0",
+      }),
+    ).toBeNull();
+
+    // Pediatric BMI: historical measurementDate & ambiguous thousands rejected
+    expect(validateBmiDates("2024-01-15", "2024-07-15", "2026-12-26")).toEqual({
+      ageError: null,
+      measurementDateError: null,
+    });
+    expect(
+      validateBmiDates("2024-07-15", "2024-01-15", "2026-12-26").measurementDateError,
+    ).toContain("não pode anteceder");
+    expect(
+      validateBmiDates("2024-01-15", "2027-01-01", "2026-12-26").measurementDateError,
+    ).toContain("até a data de hoje");
+    expect(validateBmiMeasurementNumber("1.200", "Peso")).toContain("separador de milhar");
+    expect(
+      buildBmiEvaluationInput({
+        applicability: { ageMonths: 6, isPediatric: true, headCircumferenceAvailable: true },
+        birthDate: "2024-01-15",
+        measurementDate: "2024-01-10",
+        chartType: "bmi",
+        headCirc: "",
+        height: "67",
+        population: "standard",
+        sex: "M",
+        weight: "7,5",
+      }),
+    ).toBeNull();
+    expect(
+      buildBmiEvaluationInput({
+        applicability: { ageMonths: 6, isPediatric: true, headCircumferenceAvailable: true },
+        birthDate: "2024-01-15",
+        measurementDate: "2024-07-15",
+        chartType: "bmi",
+        headCirc: "",
+        height: "67",
+        population: "standard",
+        sex: "M",
+        weight: "7.500",
+      }),
+    ).toBeNull();
+    expect(
+      buildBmiEvaluationInput({
+        applicability: { ageMonths: 6, isPediatric: true, headCircumferenceAvailable: true },
+        birthDate: "2024-01-15",
+        measurementDate: "2024-07-15",
+        chartType: "bmi",
+        headCirc: "",
+        height: "67",
+        population: "standard",
+        sex: "M",
+        weight: "7,5",
+      }),
+    ).toMatchObject({ ageMonths: 6, weightKg: 7.5, heightCm: 67 });
+    const reviewedInputs = getBmiResultInputs(
+      {
+        ageMonths: 6,
+        isPediatric: true,
+        bmi: 16.7,
+        measurementValue: 16.7,
+        chartType: "bmi",
+        population: "standard",
+        growth: null,
+        classification: null,
+        interpretation: {
+          severity: "none",
+          summary: "Resumo",
+          recommendationLevel: "none",
+          recommendations: [],
+          warnings: [],
+        },
+      },
+      {
+        patientMode: "pediatric",
+        birthDate: "2024-01-15",
+        measurementDate: "2024-07-15",
+        weight: "7,5",
+        height: "67",
+        headCirc: "",
+        sex: "M",
+      },
+    );
+    expect(reviewedInputs).toContainEqual({ label: "Data da medida", value: "2024-07-15" });
   });
 });

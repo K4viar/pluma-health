@@ -2496,12 +2496,14 @@ test("selectWithDecisionModel enforces hierarchical thresholds, direct mode, lim
           !Array.isArray(full.calculators)
         )
           return full;
+        const calculators = full.calculators.filter(
+          (item: unknown) =>
+            !(item && typeof item === "object" && "id" in item && item.id === "gold-abe"),
+        );
         return {
           ...full,
-          calculators: full.calculators.filter(
-            (item: unknown) =>
-              !(item && typeof item === "object" && "id" in item && item.id === "gold-abe"),
-          ),
+          count: calculators.length,
+          calculators,
         };
       },
     };
@@ -2795,6 +2797,96 @@ test("a score cannot treat a detection threshold or the superseded exact measure
     expect(card?.fields.hba1cPercent?.state).toBe("Missing");
     expect(card).not.toHaveProperty("engineResult");
     expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("HbA1c: <5%");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("QTc extraction holds conflicting FC+RR alternatives for explicit clinician choice and complete rejects both or stale versions", async () => {
+  const fields = [
+    confirmed("ageYears", 54, "Idade: 54 anos"),
+    confirmed("qtMs", 420, "QT: 420 ms"),
+    confirmed("qrsDurationMs", 90, "QRS: 90 ms"),
+    confirmed("rhythmContext", "regular-unpaced", "rhythmContext: regular-unpaced"),
+    confirmed("sex", "male", "Sexo: masculino"),
+    confirmed("heartRate", 72, "FC: 72 bpm"),
+    confirmed("rrMs", 833, "RR: 833 ms"),
+  ];
+  const model = responses({ fields });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+    const [card] = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-qtc",
+                text: "Idade: 54 anos; Sexo: masculino; rhythmContext: regular-unpaced; QT: 420 ms; QRS: 90 ms; FC: 72 bpm; RR: 833 ms.",
+              },
+            ],
+          },
+          ["qtc"],
+        ),
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(card?.kind).toBe("partial");
+    expect(card?.fields.ageYears?.state).toBe("Confirmed");
+    expect(card?.fields.qtMs?.state).toBe("Confirmed");
+    expect(card?.fields.qrsDurationMs?.state).toBe("Confirmed");
+    expect(card?.fields.rhythmContext?.state).toBe("Confirmed");
+    expect(card?.fields.sex?.state).toBe("Confirmed");
+    expect(card?.fields.heartRate?.state).toBe("Missing");
+    expect(card?.fields.rrMs?.state).toBe("Missing");
+    if (card?.kind !== "partial") throw new Error("Expected partial QTc card");
+
+    const ev = { sourceKind: "clinician_input" as const, sourceId: card.proposalId };
+    const bothResult = await Effect.runPromise(
+      Effect.result(
+        Effect.flatMap(ScorePipeline, (s) =>
+          s.complete(card, {
+            ...card.fields,
+            heartRate: { state: "Confirmed", value: 72, evidence: ev },
+            rrMs: { state: "Confirmed", value: 833, evidence: ev },
+          }),
+        ).pipe(Effect.provide(layer)),
+      ),
+    );
+    expect(bothResult._tag).toBe("Failure");
+
+    const staleResult = await Effect.runPromise(
+      Effect.result(
+        Effect.flatMap(ScorePipeline, (s) =>
+          s.complete(
+            { ...card, calculatorVersion: "0.0.1-stale" },
+            {
+              ...card.fields,
+              heartRate: { state: "Confirmed", value: 72, evidence: ev },
+            },
+          ),
+        ).pipe(Effect.provide(layer)),
+      ),
+    );
+    expect(staleResult._tag).toBe("Failure");
+
+    const validResult = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.complete(card, {
+          ...card.fields,
+          rrMs: { state: "Confirmed", value: 833, evidence: ev },
+        }),
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(validResult.kind).toBe("computable");
+    expect(String(validResult.calculatorId)).toBe("qtc");
   } finally {
     await adapter.dispose?.();
   }

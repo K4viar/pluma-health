@@ -1,4 +1,7 @@
-import { parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import {
+  AMBIGUOUS_THOUSANDS_MESSAGE,
+  parseUnambiguousFiniteNumber,
+} from "@pluma/medcalc-core/shared/lib/numbers";
 import { fromIsoDate } from "@pluma/medcalc-core/shared/lib/civilDate";
 import type {
   Sex,
@@ -10,10 +13,37 @@ import type {
   BmiEvaluationRequest,
 } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/schema";
 
+export function validateBmiMeasurementNumber(raw: string, label: string): string | undefined {
+  if (!raw.trim()) return undefined;
+  const parsed = parseUnambiguousFiniteNumber(raw);
+  if (parsed.ambiguous) return `${label}: ${AMBIGUOUS_THOUSANDS_MESSAGE}`;
+  if (parsed.value === null || parsed.value <= 0)
+    return `${label}: informe um número válido maior que zero.`;
+  return undefined;
+}
+
+export function validateBmiDates(birthDate: string, measurementDate: string, today: string) {
+  const birthValid = birthDate !== "" && fromIsoDate(birthDate) !== null;
+  const measurementValid = measurementDate !== "" && fromIsoDate(measurementDate) !== null;
+  const ageError =
+    birthDate && (!birthValid || birthDate > today)
+      ? "Informe uma data de nascimento válida, até a data de hoje."
+      : null;
+  const measurementDateError = !measurementDate
+    ? "Informe a data da medida."
+    : !measurementValid || measurementDate > today
+      ? "Informe uma data da medida válida, até a data de hoje."
+      : birthValid && measurementDate < birthDate
+        ? "A data da medida não pode anteceder a data de nascimento."
+        : null;
+  return { ageError, measurementDateError };
+}
+
 export function buildBmiEvaluationInput({
   adultReference = "adult",
   applicability,
   birthDate,
+  measurementDate,
   chartType,
   headCirc,
   height,
@@ -24,6 +54,7 @@ export function buildBmiEvaluationInput({
   adultReference?: "adult" | "olderAdult" | "prepregnancy";
   applicability: BmiApplicability | null;
   birthDate: string;
+  measurementDate?: string;
   chartType: MeasurementType;
   headCirc: string;
   height: string;
@@ -47,6 +78,11 @@ export function buildBmiEvaluationInput({
   }
 
   if (!applicability || !fromIsoDate(birthDate)) return null;
+  if (
+    measurementDate !== undefined &&
+    (!fromIsoDate(measurementDate) || measurementDate < birthDate)
+  )
+    return null;
   const normalizedChartType =
     !applicability.isPediatric || (chartType === "headCircumference" && !headVisible)
       ? "bmi"
@@ -72,5 +108,8 @@ export function buildBmiEvaluationInput({
   };
 }
 
-const readOptionalNumber = (raw: string) =>
-  raw.trim() === "" ? undefined : parsePositiveNumber(raw);
+const readOptionalNumber = (raw: string) => {
+  if (raw.trim() === "") return undefined;
+  const parsed = parseUnambiguousFiniteNumber(raw);
+  return parsed.value !== null && parsed.value > 0 ? parsed.value : null;
+};

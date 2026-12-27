@@ -13,6 +13,11 @@ import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import {
+  clinicalLibraryReviewSchema,
+  resolveVersionedLibraryReview,
+} from "@pluma/contracts/clinical/library";
+import { getProtocol } from "@pluma/rx-protocols";
 import { confirmDocumentReviewResultSchema } from "@pluma/contracts/clinical/document-review";
 import {
   confirmSyntheticDocumentResponse,
@@ -2349,4 +2354,237 @@ test("the integrated score reader keeps a censored result visible but does not s
   await record("2025-09-01", { kind: "censored", operator: "<", threshold: 5 });
   expect(await propose()).toMatchObject({ state: "Missing" });
   expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("Ureia: <5 mmol/L");
+}, 30_000);
+
+test("versioned clinical library reviews require explicit human act, preserve prior versions, enforce RBAC, and keep consultative Rx protocols ineligible", async () => {
+  const api = await setup();
+  const listReviews = async (query = "") => {
+    const res = await api.send(`/api/library/clinical-reviews${query}`);
+    expect(res.status).toBe(200);
+    return Schema.decodeUnknownSync(
+      Schema.Struct({ reviews: Schema.Array(clinicalLibraryReviewSchema) }),
+    )(await res.json()).reviews;
+  };
+
+  // Default: zero reviews -> effective status is pending with humanReviewConfirmed=false
+  const initial = await listReviews("?itemKind=medcalc&itemId=qtc");
+  expect(initial).toEqual([]);
+  expect(
+    resolveVersionedLibraryReview(initial, {
+      itemKind: "medcalc",
+      itemId: "qtc",
+      currentVersion: "1.1.0",
+    }),
+  ).toMatchObject({
+    currentReview: null,
+    priorVersions: [],
+    effectiveStatus: "pending",
+    humanReviewConfirmed: false,
+  });
+
+  // Rejects approval without explicit human confirmation
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: false,
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects limited without divergenceReason
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "limited",
+        humanReviewConfirmed: true,
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects pending status with humanReviewConfirmed === true
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "pending",
+        humanReviewConfirmed: true,
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects non-ISO sourceCheckedAt and validUntil earlier than sourceCheckedAt
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: true,
+        sourceCheckedAt: "26/12/2026",
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: true,
+        sourceCheckedAt: "2026-12-26",
+        validUntil: "2026-12-20",
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects mismatched associatedCalculation version
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: true,
+        associatedCalculation: {
+          calculatorId: "qtc",
+          calculatorVersion: "0.0.1-stale",
+        },
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects unknown calculator / protocol IDs
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "inexistente",
+        itemVersion: "1.0.0",
+        status: "pending",
+      })
+    ).status,
+  ).toBe(404);
+
+  // Record prior version 1.0.0 as limited with divergence reason + associated calculation + temporal provenance
+  const v100Res = await api.send("/api/library/clinical-reviews", "POST", {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    itemVersion: "1.0.0",
+    status: "limited",
+    humanReviewConfirmed: true,
+    divergenceReason: "Divergência SBC 450/470 ms vs AHA 470/480 ms documentada para conferência.",
+    associatedCalculation: {
+      calculatorId: "qtc",
+      calculatorVersion: "1.1.0",
+      verificationStatus: "partially-verified",
+    },
+    sourceCheckedAt: "2026-12-26",
+    sourceReference: "SBC Diretrizes ECG 2022",
+    validUntil: "2027-12-26",
+  });
+  expect(v100Res.status).toBe(201);
+
+  // Record current version 1.1.0 as approved with explicit human confirmation
+  const v110Res = await api.send("/api/library/clinical-reviews", "POST", {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    itemVersion: "1.1.0",
+    status: "approved",
+    humanReviewConfirmed: true,
+    associatedCalculation: {
+      calculatorId: "qtc",
+      calculatorVersion: "1.1.0",
+    },
+    sourceCheckedAt: "2026-12-26",
+    sourceReference: "SBC 2022 / Vandenberk 2016",
+  });
+  expect(v110Res.status).toBe(201);
+
+  const allQtc = await listReviews("?itemKind=medcalc&itemId=qtc");
+  expect(allQtc).toHaveLength(2);
+  const forCurrent = resolveVersionedLibraryReview(allQtc, {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    currentVersion: "1.1.0",
+  });
+  expect(forCurrent.effectiveStatus).toBe("approved");
+  expect(forCurrent.humanReviewConfirmed).toBe(true);
+  expect(forCurrent.priorVersions.map((r) => r.itemVersion)).toEqual(["1.0.0"]);
+
+  // A future version 1.2.0 automatically falls back to pending without inheriting 1.1.0 approval
+  const forFuture = resolveVersionedLibraryReview(allQtc, {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    currentVersion: "1.2.0",
+  });
+  expect(forFuture.effectiveStatus).toBe("pending");
+  expect(forFuture.humanReviewConfirmed).toBe(false);
+  expect(forFuture.priorVersions.map((r) => r.itemVersion).toSorted()).toEqual(["1.0.0", "1.1.0"]);
+
+  // Consultative Rx reference protocol review preserves issuanceEligible === false
+  const refReviewRes = await api.send("/api/library/clinical-reviews", "POST", {
+    itemKind: "rx_protocol",
+    itemId: "ref-anafilaxia",
+    itemVersion: "reference-v1",
+    status: "limited",
+    humanReviewConfirmed: true,
+    divergenceReason: "Protocolo de emergência consultivo; uso apenas como referência local.",
+  });
+  expect(refReviewRes.status).toBe(201);
+  expect(getProtocol("ref-anafilaxia")?.issuanceEligible).toBe(false);
+
+  // Viewer cannot write clinical library reviews (403) but can read them (200)
+  const viewer = {
+    name: "Observador Biblioteca",
+    role: "viewer",
+    email: "viewer-library@example.invalid",
+    password: "SYNTHETIC_LIBRARY_VIEWER_PASSWORD",
+  };
+  expect((await api.adminSend("/api/users", "POST", viewer)).status).toBe(201);
+  const viewerLogin = await api.adminSend(
+    "/api/auth/sign-in/password",
+    "POST",
+    { email: viewer.email, password: viewer.password },
+    "",
+  );
+  expect(viewerLogin.status).toBe(200);
+  const viewerCookie = viewerLogin.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  expect(
+    (
+      await fetch(api.origin + "/api/library/clinical-reviews?itemKind=medcalc&itemId=qtc", {
+        method: "GET",
+        headers: { origin: api.origin, cookie: viewerCookie },
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await fetch(api.origin + "/api/library/clinical-reviews", {
+        method: "POST",
+        headers: { origin: api.origin, cookie: viewerCookie, "content-type": "application/json" },
+        body: JSON.stringify({
+          itemKind: "medcalc",
+          itemId: "qtc",
+          itemVersion: "1.1.0",
+          status: "approved",
+          humanReviewConfirmed: true,
+        }),
+      })
+    ).status,
+  ).toBe(403);
 }, 30_000);

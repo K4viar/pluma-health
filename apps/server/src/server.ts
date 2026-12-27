@@ -38,6 +38,7 @@ import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-con
 import { ManagedResources } from "@pluma/server-runtime/local-resources";
 import { createNativeApp } from "./native-app";
 import { cleanupAbandonedA1Imports } from "./native-local-certificate";
+import { cleanupOrphanedTempDirs } from "@pluma/server-runtime/temp-cleanup";
 import { startBunListener } from "./bun-listener";
 import { registerStaticSite } from "./static-site";
 import { resolveTailscaleServeOrigin, TailscaleServeError } from "./tailscale-serve";
@@ -160,6 +161,7 @@ function serverModelOptions() {
 }
 export async function startNativeApplication(options: NativeServerOptions) {
   cleanupAbandonedA1Imports();
+  cleanupOrphanedTempDirs();
   const deploymentMode = options.deploymentMode ?? (options.publicUrl ? "self-hosted" : "local");
   if (deploymentMode === "hosted-staging" && options.desktopShell)
     throw new Error("O ambiente hospedado não pode iniciar como servidor desktop.");

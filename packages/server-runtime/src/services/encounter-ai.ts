@@ -36,6 +36,7 @@ import {
 import { AcceptedScoreFactSchema } from "@pluma/clinical-facts/record";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { consultationAllowsAi } from "@pluma/contracts/consultation";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { PrescriptionSafetyBlockedError } from "@pluma/contracts/primitives/errors";
 import { EncounterId, PatientId, ProposalId } from "@pluma/contracts/primitives/ids";
 import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
@@ -52,6 +53,7 @@ import {
   latestLabsByAnalyte,
   listEncounterTranscriptTurns,
 } from "@pluma/projections/longitudinal";
+import { getCalculator } from "@pluma/medcalc-core";
 import { RxProtocolEngine } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import { YjsRoomManager } from "@pluma/realtime-sync";
@@ -77,6 +79,8 @@ import {
 } from "../native-clinical/prescription-context";
 export function encounterContext(repo: NativeClinicalRepository, id: string, write = false) {
   if (write) repo.context.writePermission();
+  else if (!roleHasPermission(repo.context.actor.role, "records:read"))
+    throw new AppError("Permissão insuficiente.", 403);
   const encounter = repo.encounters.get(id);
   const patient = repo.context.patient(encounter.patientId);
   if (write && encounter.status !== "in_progress")
@@ -1162,6 +1166,14 @@ const makeEncounterAi = Effect.gen(function* () {
           repo: NativeClinicalRepository,
           verified: Extract<ScorePipelineCard, { kind: "computable" }>,
         ) => {
+          const registered = getCalculator(verified.calculatorId);
+          if (!registered)
+            throw new AppError("Calculadora não reconhecida no catálogo clínico.", 409);
+          if (
+            verified.engineStamp.calculatorVersion !== verified.calculatorVersion ||
+            verified.calculatorVersion !== registered.version
+          )
+            throw new AppError("A versão da calculadora mudou. Gere uma nova proposta.", 409);
           const { kind: _, fields: inputs, ...rest } = verified;
           const score = Schema.decodeUnknownSync(AcceptedScoreFactSchema)({
             ...rest,
@@ -1208,7 +1220,12 @@ const makeEncounterAi = Effect.gen(function* () {
           const { patient } = encounterContext(repo, id, true);
           const existing = existingScore(repo, patient.id);
           if (existing) return existing;
-          if (find(repo, id, proposalId) !== candidate || completed.patientId !== patient.id)
+          if (
+            find(repo, id, proposalId) !== candidate ||
+            completed.patientId !== patient.id ||
+            completed.calculatorId !== candidate.calculatorId ||
+            completed.calculatorVersion !== candidate.calculatorVersion
+          )
             throw new AppError("A proposta do escore mudou.", 409);
           return save(repo, completed);
         });

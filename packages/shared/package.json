@@ -14,7 +14,8 @@
     "./local-storage": "./src/local-storage.ts",
     "./qr-svg": "./src/qr-svg.ts",
     "./session-device": "./src/session-device.ts",
-    "./audit-labels": "./src/audit-labels.ts"
+    "./audit-labels": "./src/audit-labels.ts",
+    "./csv": "./src/csv.ts"
   },
   "scripts": {
     "typecheck": "bun check"

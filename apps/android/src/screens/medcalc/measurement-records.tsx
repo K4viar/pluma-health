@@ -4,7 +4,7 @@ import type { BilirubinMeasurement } from "@pluma/medcalc-presentation/resultCha
 import { MEASURE_TYPE_LABELS } from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 import { Action, ActionRow, Dialog, Field, Message, Section, SegmentedControl } from "../../ui";
 import type { Draft } from "./form";
-import { readTrend, type MeasurementRecord, type TrendDraft } from "./measurement-history";
+import { validateTrendDraft, type MeasurementRecord, type TrendDraft } from "./measurement-history";
 
 export function MeasurementRecords({
   records,
@@ -26,7 +26,8 @@ export function MeasurementRecords({
   next: () => void;
 }) {
   const [trend, setTrend] = useState<TrendDraft | null>(null);
-  const sample = readTrend(trend);
+  const validatedTrend = validateTrendDraft(trend);
+  const sample = validatedTrend.sample;
   const earlier = bhutani && sample !== null && firstBhutaniSample([current, sample]) === sample;
   const recorded = records.some(
     (record) =>
@@ -63,12 +64,14 @@ export function MeasurementRecords({
             label="Idade na coleta (horas)"
             inputMode="decimal"
             value={trend.age}
+            error={validatedTrend.errors.age}
             onChangeText={(text) => setTrend({ ...trend, age: text })}
           />
           <Field
             label="Bilirrubina (mg/dL)"
             inputMode="decimal"
             value={trend.value}
+            error={validatedTrend.errors.value}
             onChangeText={(text) => setTrend({ ...trend, value: text })}
           />
           <SegmentedControl

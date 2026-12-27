@@ -1,5 +1,6 @@
 import { Schema, Struct } from "effect";
 import { CreatePatientInputSchema, normalizeCpf } from "./clinical/patient";
+import { roleSchema } from "./permissions";
 import {
   UuidString,
   LocalDateString,
@@ -11,7 +12,7 @@ import {
 export const NativeActorSchema = Schema.Struct({
   id: ActorIdString,
   name: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
-  role: Schema.Literals(["admin", "clinician", "viewer"]),
+  role: roleSchema,
 });
 export type NativeActor = Schema.Schema.Type<typeof NativeActorSchema>;
 

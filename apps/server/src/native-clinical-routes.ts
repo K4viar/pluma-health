@@ -11,9 +11,9 @@ import {
 } from "@pluma/contracts/consultation";
 import { AppError } from "@pluma/shared/errors";
 import { clinicalRevisionListQuerySchema } from "@pluma/contracts/revision";
-import { plaintextChartExportQuerySchema } from "@pluma/contracts/chart-export";
 import { registerNativeReferenceRoutes } from "./native-reference-routes";
 import { documentOutputInputSchema } from "@pluma/contracts/clinical/document-review";
+import { recordDocumentDeliveryOutputSchema } from "@pluma/contracts/clinical/document-delivery";
 import { readDocumentOutput } from "@pluma/server-runtime/document-review";
 
 export type NativeClinicalRunner = <A>(
@@ -52,20 +52,27 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       "Cache-Control": "no-store",
     });
   });
+  app.post("/api/document-delivery", async (c) => {
+    const body: unknown = await c.req.json();
+    const result = await run(c, "clinical:write", (r) => r.documents.recordDelivery(body));
+    return c.json(Schema.encodeSync(recordDocumentDeliveryOutputSchema)(result), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
   app.get("/api/appointments", async (c) =>
-    c.json(await run(c, "records:read", (r) => r.agenda.list(query(c)))),
+    c.json(await run(c, "schedule:read", (r) => r.agenda.list(query(c)))),
   );
   app.post("/api/appointments", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
-      { appointment: await run(c, "clinical:write", (r) => r.agenda.create(body)) },
+      { appointment: await run(c, "schedule:write", (r) => r.agenda.create(body)) },
       201,
     );
   });
   app.patch("/api/appointments/:id", async (c) => {
     const body: unknown = await c.req.json();
     return c.json({
-      appointment: await run(c, "clinical:write", (r) => r.agenda.update(id(c), body)),
+      appointment: await run(c, "schedule:write", (r) => r.agenda.update(id(c), body)),
     });
   });
   app.get("/api/consultations", async (c) => {
@@ -341,9 +348,11 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       revisions: await run(c, "records:read", (r) => r.history(input.entityType, input.entityId)),
     });
   });
-  app.get("/api/dashboard", async (c) =>
-    c.json(await run(c, "records:read", (r) => r.administration.dashboard(query(c)))),
-  );
+  app.get("/api/dashboard", async (c) => {
+    const input = query(c);
+    const permission = input.view === "queue" ? "schedule:read" : "records:read";
+    return c.json(await run(c, permission, (r) => r.administration.dashboard(input)));
+  });
   app.get("/api/settings", async (c) =>
     c.json(await run(c, "settings:read", (r) => r.administration.settings())),
   );
@@ -355,13 +364,23 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
     c.json({ templates: await run(c, "records:read", (r) => r.administration.templates()) }),
   );
   app.get("/api/audit-events", async (c) =>
-    c.json({ auditEvents: await run(c, "audit:read", (r) => r.administration.audit(query(c))) }),
+    c.json(await run(c, "audit:read", (r) => r.administration.auditPage(query(c)))),
   );
-  registerNativeReferenceRoutes(app, run);
-  app.post("/api/exports/patients/:id/chart", async (c) => {
-    const input = Schema.decodeUnknownSync(plaintextChartExportQuerySchema)(await c.req.json());
-    return c.json(await run(c, "clinical:write", (r) => r.chart(id(c), input.purpose)));
+  app.get("/api/audit-events/export.csv", async (c) => {
+    const { csv, truncated } = await run(c, "audit:read", (r) =>
+      r.administration.auditCsv(query(c)),
+    );
+    return new Response(csv, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="auditoria.csv"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        ...(truncated ? { "X-Audit-Truncated": "true" } : {}),
+      },
+    });
   });
+  registerNativeReferenceRoutes(app, run);
   app.get("/api/patient-documents/:id/file", async (c) => {
     const part = c.req.query("part");
     if (part !== undefined && part !== "signature" && part !== "original")

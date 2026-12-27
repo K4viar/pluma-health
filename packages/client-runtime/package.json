@@ -40,6 +40,8 @@
     "./template-sections": "./src/template-sections.ts",
     "./assistant": "./src/assistant/index.ts",
     "./operations": "./src/operations/index.ts",
+    "./operations/exports": "./src/operations/exports.ts",
+    "./operations/imports": "./src/operations/imports.ts",
     "./rpc/native-vault": "./src/rpc/native-vault.ts",
     "./session-lock": "./src/session-lock.ts"
   },

@@ -1,5 +1,6 @@
 import { ScribeReviewHistory } from "./scribe-review-history";
 import { ReturnReviewPanel } from "./care-plan-panel";
+import { DocumentDeliveryToggle } from "./record-list";
 import { RevisionHistory, SelectedDocumentRevisionHistory } from "./revision-history";
 import {
   classifyHandoverResource,
@@ -2009,6 +2010,8 @@ function CompletedEncounterPreview({
     linkedPrescriptions,
     linkedExamRequests,
     linkedCertificates,
+    canWrite,
+    () => documents.refetch(),
   );
   return (
     <Panel>
@@ -2154,6 +2157,8 @@ function encounterClinicalItems(
   prescriptions: ComponentProps<typeof EncounterWorkspace>["prescriptions"],
   exams: ComponentProps<typeof EncounterWorkspace>["examRequests"],
   certificates: ComponentProps<typeof EncounterWorkspace>["certificates"],
+  canWrite: boolean,
+  onDocumentsUpdated: () => Promise<unknown>,
 ) {
   return [
     {
@@ -2186,8 +2191,19 @@ function encounterClinicalItems(
       id: document.id,
       title: document.title,
       body: (
-        <section className="py-4">
-          <h2 className="text-lg font-semibold">{document.title}</h2>
+        <section className="grid gap-2 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">{document.title}</h2>
+            {document.certification ? (
+              <DocumentDeliveryToggle
+                documentType="encounterDocument"
+                documentId={document.id}
+                deliveredAt={document.deliveredAt}
+                canWrite={canWrite}
+                onUpdated={onDocumentsUpdated}
+              />
+            ) : null}
+          </div>
           {richText(document.renderedHtml)}
         </section>
       ),

@@ -3,7 +3,10 @@ import { jsonValueSchema } from "@pluma/contracts/shared";
 import { useEffect, useId, useState } from "react";
 
 import { getLeanCalculatorSpec } from "@pluma/medcalc-core/lean/index";
-import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
+import {
+  AMBIGUOUS_THOUSANDS_MESSAGE,
+  parseUnambiguousFiniteNumber,
+} from "@pluma/medcalc-core/shared/lib/numbers";
 import { calculatorLabels } from "@pluma/medcalc-presentation/calculator-labels";
 import { updateScoreInput, type FieldValue, type ScoreInputs } from "./score-card-model";
 import {
@@ -126,11 +129,13 @@ export function ScoreFieldInputs({
   ids,
   values,
   onChange,
+  onFormatError,
 }: {
   metadata: FieldMetadata;
   ids: readonly string[];
   values: ScoreInputs;
   onChange: (id: string, value: FieldValue | undefined) => void;
+  onFormatError?: (id: string, hasError: boolean) => void;
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -143,6 +148,7 @@ export function ScoreFieldInputs({
             field={field}
             value={values[id]}
             onChange={(value) => onChange(id, value)}
+            onFormatError={onFormatError ? (hasError) => onFormatError(id, hasError) : undefined}
           />
         ) : (
           <p key={id}>Campo indisponível ({id}).</p>
@@ -157,11 +163,13 @@ function ScoreFieldInput({
   field,
   value,
   onChange,
+  onFormatError,
 }: {
   name: string;
   field: Field;
   value: FieldValue | undefined;
   onChange: (value: FieldValue | undefined) => void;
+  onFormatError?: ((hasError: boolean) => void) | undefined;
 }) {
   const id = useId();
   const label = scoreFieldLabel(name, field);
@@ -210,7 +218,19 @@ function ScoreFieldInput({
   const choices = [...options];
   const selected = choices.findIndex(([option]) => option === value);
   const numeric = type === "number" || type === "integer";
-  const inputProps = { id, "aria-describedby": description ? `${id}-help` : undefined };
+  const parsedNumeric = numeric && raw.trim() ? parseUnambiguousFiniteNumber(raw) : null;
+  const formatError = parsedNumeric?.ambiguous ? AMBIGUOUS_THOUSANDS_MESSAGE : undefined;
+  const describedBy = [
+    description ? `${id}-help` : undefined,
+    formatError ? `${id}-error` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const inputProps = {
+    id,
+    "aria-describedby": describedBy || undefined,
+    "aria-invalid": formatError ? true : undefined,
+  };
   return (
     <div className="min-w-0">
       <label htmlFor={id} className={calculatorLabelClassName}>
@@ -245,14 +265,29 @@ function ScoreFieldInput({
           onChange={(event) => {
             const text = event.currentTarget.value;
             setRaw(text);
-            if (!text.trim()) onChange(undefined);
-            else if (numeric) onChange(parseFiniteNumber(text) ?? undefined);
-            else if (type === "array" || type === "object")
-              onChange(parseStructuredField(text, type));
-            else onChange(text);
+            if (!text.trim()) {
+              onFormatError?.(false);
+              onChange(undefined);
+            } else if (numeric) {
+              const parsed = parseUnambiguousFiniteNumber(text);
+              onFormatError?.(parsed.ambiguous || parsed.value === null);
+              onChange(parsed.value ?? undefined);
+            } else if (type === "array" || type === "object") {
+              const structured = parseStructuredField(text, type);
+              onFormatError?.(structured === undefined);
+              onChange(structured);
+            } else {
+              onFormatError?.(false);
+              onChange(text);
+            }
           }}
         />
       )}
+      {formatError ? (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-clinical-danger-ink">
+          {formatError}
+        </p>
+      ) : null}
       {description ? (
         <p id={`${id}-help`} className="mt-1 text-sm">
           {description}

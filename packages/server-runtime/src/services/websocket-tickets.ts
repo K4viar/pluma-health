@@ -73,6 +73,12 @@ const makeWebSocketTickets = Effect.gen(function* () {
           return yield* Effect.fail(new AppError("Permissão insuficiente.", 403));
         const scope = yield* collaboration.check(checked.user, target.encounterId, false);
         if (scope.vaultId !== checked.vaultAccessId) return yield* Effect.fail(unavailable());
+      } else if (
+        !roleHasPermission(checked.user.role, "records:read") &&
+        !roleHasPermission(checked.user.role, "patients:read") &&
+        !roleHasPermission(checked.user.role, "schedule:read")
+      ) {
+        return yield* Effect.fail(new AppError("Permissão insuficiente.", 403));
       }
       return yield* usingSession(headers, (session) => {
         if (

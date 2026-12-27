@@ -1,6 +1,11 @@
 import type { Page } from "@playwright/test";
 import { Schema } from "effect";
 import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
+import {
+  webSocketTicketPath,
+  webSocketTicketProtocol,
+  webSocketTicketSchema,
+} from "@pluma/contracts/ws";
 import type { ChaoticClinicManifest } from "../seed/contract";
 import { clinicRequest, sessionCookie } from "../seed/server";
 
@@ -9,6 +14,10 @@ export function backgroundStats(requestedClients: 1 | 5) {
     requestedClients,
     distinctSessions: 0,
     peakBackgroundRequestsInFlight: 0,
+    activeWebSockets: 0,
+    peakActiveWebSockets: 0,
+    webSocketsOpened: 0,
+    webSocketErrors: 0,
     searches: Array.from({ length: requestedClients - 1 }, () => ({
       attempted: 0,
       completed: 0,
@@ -17,6 +26,117 @@ export function backgroundStats(requestedClients: 1 | 5) {
       error: null as string | null,
     })),
   };
+}
+
+function openEventWebSocket(
+  origin: string,
+  cookie: string,
+  stats: ReturnType<typeof backgroundStats>,
+): Promise<WebSocket> {
+  return (async () => {
+    const ticketResponse = await fetch(origin + webSocketTicketPath, {
+      method: "POST",
+      headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ purpose: "events" }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!ticketResponse.ok) {
+      await ticketResponse.body?.cancel();
+      throw new Error("Ticket WebSocket retornou HTTP " + ticketResponse.status);
+    }
+    const { ticket } = Schema.decodeUnknownSync(webSocketTicketSchema)(await ticketResponse.json());
+    const wsUrl = new URL("/ws", origin);
+    wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(wsUrl, {
+      // @ts-expect-error -- Bun's runtime WebSocket accepts { protocols, headers }; lib.dom.d.ts only declares string | string[].
+      protocols: [webSocketTicketProtocol + ticket],
+      headers: { Origin: origin, Cookie: cookie },
+    });
+    let counted = false;
+    const release = () => {
+      if (!counted) return;
+      counted = false;
+      stats.activeWebSockets = Math.max(0, stats.activeWebSockets - 1);
+    };
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finishResolve = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const fail = (message: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        stats.webSocketErrors += 1;
+        release();
+        try {
+          socket.close(1000, "handshake-failed");
+        } catch {
+          /* Socket may already be closed. */
+        }
+        reject(new Error(message));
+      };
+      const timer = setTimeout(() => {
+        fail("Tempo esgotado ao conectar WebSocket /ws.");
+      }, 15_000);
+      socket.addEventListener("open", () => {
+        counted = true;
+        stats.activeWebSockets += 1;
+        stats.webSocketsOpened += 1;
+        stats.peakActiveWebSockets = Math.max(stats.peakActiveWebSockets, stats.activeWebSockets);
+        socket.send(JSON.stringify({ type: "connection.hello", protocolVersion: 2 }));
+      });
+      socket.addEventListener("message", (event) => {
+        if (typeof event.data !== "string") return;
+        try {
+          const parsed: unknown = JSON.parse(event.data);
+          const type =
+            typeof parsed === "object" && parsed !== null && "type" in parsed
+              ? parsed.type
+              : undefined;
+          if (type === "connection.ready") {
+            finishResolve();
+          } else if (type === "connection.error") {
+            fail("Erro no protocolo WebSocket /ws.");
+          }
+        } catch {
+          fail("Resposta WebSocket inválida.");
+        }
+      });
+      socket.addEventListener("error", () => {
+        fail("Falha na conexão WebSocket /ws.");
+      });
+      socket.addEventListener("close", () => {
+        release();
+        if (!settled) fail("Conexão WebSocket /ws encerrada antes de ficar pronta.");
+      });
+    });
+    return socket;
+  })();
+}
+
+function closeWebSocket(socket: WebSocket): Promise<void> {
+  if (socket.readyState === WebSocket.CLOSED) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 2_000);
+    socket.addEventListener(
+      "close",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+    try {
+      socket.close(1000, "perf-done");
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
 }
 
 export async function startBackgroundSearches(
@@ -60,6 +180,19 @@ export async function startBackgroundSearches(
   stats.distinctSessions = new Set([admin, ...clients]).size;
   if (stats.distinctSessions !== stats.requestedClients)
     throw new Error("As cinco sessões precisam ser distintas.");
+  const sockets: WebSocket[] = [];
+  const results = await Promise.allSettled(
+    clients.map((cookie) => openEventWebSocket(origin, cookie, stats)),
+  );
+  let firstError: unknown;
+  for (const result of results) {
+    if (result.status === "fulfilled") sockets.push(result.value);
+    else if (firstError === undefined) firstError = result.reason;
+  }
+  if (firstError !== undefined) {
+    await Promise.all(sockets.map(closeWebSocket));
+    throw firstError;
+  }
   let running = true;
   let inFlight = 0;
   const workers = clients.map(async (cookie, index) => {
@@ -105,7 +238,11 @@ export async function startBackgroundSearches(
   });
   return async () => {
     running = false;
-    await Promise.all(workers);
+    try {
+      await Promise.all(workers);
+    } finally {
+      await Promise.all(sockets.map(closeWebSocket));
+    }
     if (stats.searches.some((worker) => !worker.completed || worker.failed))
       throw new Error("Carga concorrente incompleta. Consulte load.searches.");
   };

@@ -9,7 +9,9 @@ import {
   presentInstrumentResult,
 } from "@pluma/medcalc-presentation/resultPresentation";
 
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useTheme } from "../theme";
+import { ClinicalReviewSection } from "./patients/clinical-review-section";
 import { Icon } from "../icons";
 import { keyedContent } from "../list-content";
 import { specializedLimitations } from "@pluma/medcalc-presentation/native-form";
@@ -273,11 +275,13 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
 
 export function CalculatorDetail({
   hub,
+  user,
   back,
   calculatorId,
-}: Pick<ScreenProps, "hub" | "back"> & { calculatorId: string }) {
+}: Pick<ScreenProps, "hub" | "user" | "back"> & { calculatorId: string }) {
   const engine = calculatorEngine(hub);
   const catalog = useCatalog(engine);
+  const canWrite = roleHasPermission(user.role, "clinical:write");
   return (
     <Load query={catalog}>
       {(entries) => {
@@ -290,17 +294,30 @@ export function CalculatorDetail({
             </Screen>
           );
 
-        return <Instrument key={calculatorId} engine={engine} entry={entry} back={back} />;
+        return (
+          <Instrument
+            key={calculatorId}
+            hub={hub}
+            canWrite={canWrite}
+            engine={engine}
+            entry={entry}
+            back={back}
+          />
+        );
       }}
     </Load>
   );
 }
 
 function Instrument({
+  hub,
+  canWrite,
   engine,
   entry,
   back,
 }: {
+  hub: ScreenProps["hub"];
+  canWrite: boolean;
   engine: CalculatorEngine;
   entry: CatalogEntry;
   back: () => void;
@@ -396,6 +413,16 @@ function Instrument({
           )}
         </Section>
       )}
+      <ClinicalReviewSection
+        key={`${descriptor.id}/${descriptor.clinicalVersion}`}
+        hub={hub}
+        canWrite={canWrite}
+        itemKind="medcalc"
+        itemId={descriptor.id}
+        currentVersion={descriptor.clinicalVersion}
+        defaultSourceReference={descriptor.references[0]}
+        defaultAssociatedCalculatorId={descriptor.id}
+      />
       <Action variant="ghost" icon="arrow-left" label="Voltar às calculadoras" onPress={back} />
     </Screen>
   );
@@ -670,7 +697,12 @@ function InstrumentForm({
       input: Readonly<Record<string, unknown>>;
       signal: AbortSignal;
     }) => {
-      const result = await engine.evaluate(descriptor.id, input, signal);
+      const result = await engine.evaluate(
+        descriptor.id,
+        input,
+        signal,
+        descriptor.clinicalVersion,
+      );
       if (result.calculatorId !== descriptor.id)
         throw new Error("A resposta do motor clínico não corresponde ao instrumento.");
       if (

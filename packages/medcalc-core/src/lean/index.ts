@@ -1,6 +1,14 @@
 import { Option, Schema } from "effect";
 import { leanEngineAdapter } from "#lean-engine";
 
+let expectedClinicalVersionLookup: ((calculatorId: string) => string | undefined) | undefined;
+
+export function registerExpectedClinicalVersionLookup(
+  lookup: (calculatorId: string) => string | undefined,
+): void {
+  expectedClinicalVersionLookup = lookup;
+}
+
 import type { ClinicalEvaluation } from "../shared/clinical/contracts";
 import type {
   ClinicalEngineAdapter,
@@ -143,6 +151,33 @@ export function preloadLeanEngine(
   return entry.promise;
 }
 
+function assertEnvelopeIdentity(
+  calculatorId: string,
+  parsed: Omit<LeanEngineEnvelope<unknown>, "engineRuntime">,
+  options?: ClinicalEvaluateOptions,
+): void {
+  if (parsed.calculatorId !== calculatorId) {
+    throw new Error("A resposta do motor clínico não corresponde ao instrumento solicitado.");
+  }
+  if (parsed.ok) {
+    if (!parsed.clinicalVersion.trim() || !parsed.engineVersion.trim()) {
+      throw new Error("A resposta do motor clínico omitiu a versão do algoritmo.");
+    }
+    if (
+      options?.expectedClinicalVersion !== undefined &&
+      parsed.clinicalVersion !== options.expectedClinicalVersion
+    ) {
+      throw new Error("A versão clínica devolvida pelo motor divergiu da versão esperada.");
+    }
+    if (
+      options?.expectedEngineVersion !== undefined &&
+      parsed.engineVersion !== options.expectedEngineVersion
+    ) {
+      throw new Error("A versão do motor clínico divergiu da versão esperada.");
+    }
+  }
+}
+
 export async function evaluateLeanEnvelope(
   calculatorId: string,
   input: unknown,
@@ -152,6 +187,7 @@ export async function evaluateLeanEnvelope(
   const parsed = Schema.decodeUnknownSync(leanEnvelopeSchema)(
     await trackEngineCall(adapter, adapter.evaluate(calculatorId, input ?? null, options)),
   );
+  assertEnvelopeIdentity(calculatorId, parsed, options);
   return {
     ...parsed,
     engineRuntime: adapter.runtime,
@@ -167,6 +203,7 @@ export async function evaluateLeanJson(
   const parsed = Schema.decodeUnknownSync(leanEnvelopeSchema)(
     await trackEngineCall(adapter, adapter.evaluateJson(calculatorId, inputJson, options)),
   );
+  assertEnvelopeIdentity(calculatorId, parsed, options);
   return { ...parsed, engineRuntime: adapter.runtime };
 }
 
@@ -177,7 +214,14 @@ export async function evaluateLeanCalculator<TResult>(
   options?: ClinicalEvaluateOptions,
   adapter: ClinicalEngineAdapter = leanEngineAdapter,
 ): Promise<ClinicalEvaluation<TResult>> {
-  const envelope = await evaluateLeanEnvelope(calculatorId, input, options, adapter);
+  const expectedClinicalVersion =
+    options?.expectedClinicalVersion ?? expectedClinicalVersionLookup?.(calculatorId);
+  const envelope = await evaluateLeanEnvelope(
+    calculatorId,
+    input,
+    expectedClinicalVersion === undefined ? options : { ...options, expectedClinicalVersion },
+    adapter,
+  );
   if (!envelope.ok) {
     const { reason, fieldErrors } = envelope;
     return { ok: false, reason, ...(fieldErrors && { fieldErrors }) };
@@ -200,9 +244,14 @@ export async function getLeanCatalog(
   if (!pending) {
     pending = trackEngineCall(
       adapter,
-      Promise.resolve(adapter.getCatalog()).then((value: unknown) =>
-        Schema.decodeUnknownSync(leanCatalogSchema)(value),
-      ),
+      Promise.resolve(adapter.getCatalog()).then((value: unknown) => {
+        const parsed = Schema.decodeUnknownSync(leanCatalogSchema)(value);
+        const ids = new Set(parsed.calculators.map((entry) => entry.id));
+        if (parsed.count !== parsed.calculators.length || ids.size !== parsed.calculators.length) {
+          throw new Error("Catálogo clínico inconsistente devolvido pelo motor.");
+        }
+        return parsed;
+      }),
     ).catch((error: unknown) => {
       catalogs.delete(adapter);
       throw error;
@@ -230,7 +279,12 @@ export async function getLeanCalculatorSpec(
       const result = Schema.decodeUnknownSync(leanCalculatorSpecSchema)(
         await adapter.getCalculatorSpec(calculatorId),
       );
-      if (result.ok) return result.calculator;
+      if (result.ok) {
+        if (result.calculator.id !== calculatorId) {
+          throw new Error("O descritor devolvido não corresponde ao instrumento solicitado.");
+        }
+        return result.calculator;
+      }
       if (result.code === "UNKNOWN_CALCULATOR") return null;
       throw new Error("Erro ao carregar o descritor clínico.");
     };

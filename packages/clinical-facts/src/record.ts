@@ -22,6 +22,7 @@ import {
 } from "@pluma/contracts/clinical/encounter-documents";
 import {
   assistantMemorySchema,
+  clinicalLibraryReviewSchema,
   documentTemplateSchema,
   knowledgeDocumentSchema,
   savedPromptSchema,
@@ -82,7 +83,7 @@ function recordDefinition<S extends Schema.Decoder<unknown>>(
     allowsTombstone = false,
     patientLink = "fixed",
   }: {
-    permission?: "clinical:write" | "settings:manage";
+    permission?: "clinical:write" | "schedule:write" | "settings:manage";
     strict?: boolean;
     allowsTombstone?: boolean;
     patientLink?: "fixed" | "reassignable";
@@ -160,7 +161,7 @@ export const clinicalRecordDefinitions = {
       "AppointmentTrashed.v1",
       "AppointmentRestored.v1",
     ],
-    { patientLink: "reassignable", allowsTombstone: true },
+    { permission: "schedule:write", patientLink: "reassignable", allowsTombstone: true },
   ),
   consultation: recordDefinition(
     consultationSchema,
@@ -181,6 +182,7 @@ export const clinicalRecordDefinitions = {
       "EncounterDocumentUpdated.v1",
       "EncounterDocumentCertified.v1",
       "EncounterDocumentAmended.v1",
+      "EncounterDocumentDeliveryUpdated.v1",
       "EncounterDocumentTrashed.v1",
       "EncounterDocumentRestored.v1",
     ],
@@ -221,6 +223,11 @@ export const clinicalRecordDefinitions = {
     ["KnowledgeDocumentCreated.v1", "KnowledgeDocumentUpdated.v1", "KnowledgeDocumentDeleted.v1"],
     { allowsTombstone: true },
   ),
+  clinicalLibraryReview: recordDefinition(
+    clinicalLibraryReviewSchema,
+    ["ClinicalLibraryReviewRecorded.v1", "ClinicalLibraryReviewUpdated.v1"],
+    { permission: "clinical:write" },
+  ),
   assistantThread: recordDefinition(
     storedAssistantThread,
     [
@@ -258,7 +265,7 @@ export const clinicalRecordDefinitions = {
   waitlistEntry: recordDefinition(
     waitlistEntrySchema,
     ["WaitlistEntryCreated.v1", "WaitlistEntryUpdated.v1", "WaitlistEntryDeleted.v1"],
-    { allowsTombstone: true },
+    { permission: "schedule:write", allowsTombstone: true },
   ),
   patientGroup: recordDefinition(
     patientGroupSchema,
@@ -339,6 +346,7 @@ export const clinicalRecordDefinitions = {
     "PrescriptionCreated.v1",
     "PrescriptionUpdated.v1",
     "PrescriptionReviewed.v1",
+    "PrescriptionDeliveryUpdated.v1",
   ]),
   examOrderItem: recordDefinition(
     examOrderItemSchema,
@@ -349,6 +357,7 @@ export const clinicalRecordDefinitions = {
     "ExamRequestCreated.v1",
     "ExamRequestUpdated.v1",
     "ExamRequestReviewed.v1",
+    "ExamRequestDeliveryUpdated.v1",
   ]),
   patientDocument: recordDefinition(patientDocumentSchema, [
     "PatientDocumentArchived.v1",
@@ -360,6 +369,7 @@ export const clinicalRecordDefinitions = {
     "MedicalCertificateCreated.v1",
     "MedicalCertificateUpdated.v1",
     "MedicalCertificateReviewed.v1",
+    "MedicalCertificateDeliveryUpdated.v1",
   ]),
   settings: recordDefinition(appSettingsSchema, ["SettingsUpdated.v1"], {
     permission: "settings:manage",
@@ -609,7 +619,70 @@ export function readClinicalRecordPayload(value: unknown) {
   return { ...payload, entity: parseClinicalEntity(payload.kind, payload.entity) };
 }
 
+const equivalentPrescription = Schema.toEquivalence(prescriptionSchema);
+const equivalentExamRequest = Schema.toEquivalence(examRequestSchema);
+const equivalentMedicalCertificate = Schema.toEquivalence(medicalCertificateSchema);
 const equivalentEncounterDocument = Schema.toEquivalence(encounterDocumentSchema);
+function validateDeliveryUpdate(
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  type: string,
+  tombstone: boolean,
+): boolean {
+  if (
+    type !== "PrescriptionDeliveryUpdated.v1" &&
+    type !== "ExamRequestDeliveryUpdated.v1" &&
+    type !== "MedicalCertificateDeliveryUpdated.v1" &&
+    type !== "EncounterDocumentDeliveryUpdated.v1"
+  )
+    return false;
+  if (!previous || previous.deleted || tombstone) throw new ClinicalFactError("invalid-fact");
+  if ("sourceHead" in entity && entity.sourceHead !== undefined)
+    throw new ClinicalFactError("invalid-fact");
+  switch (type) {
+    case "PrescriptionDeliveryUpdated.v1": {
+      const prior = Schema.decodeUnknownSync(prescriptionSchema)(previous.entity);
+      const next = Schema.decodeUnknownSync(prescriptionSchema)(entity);
+      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
+      const expected =
+        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
+      if (!equivalentPrescription(expected, next)) throw new ClinicalFactError("invalid-fact");
+      return true;
+    }
+    case "ExamRequestDeliveryUpdated.v1": {
+      const prior = Schema.decodeUnknownSync(examRequestSchema)(previous.entity);
+      const next = Schema.decodeUnknownSync(examRequestSchema)(entity);
+      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
+      const expected =
+        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
+      if (!equivalentExamRequest(expected, next)) throw new ClinicalFactError("invalid-fact");
+      return true;
+    }
+    case "MedicalCertificateDeliveryUpdated.v1": {
+      const prior = Schema.decodeUnknownSync(medicalCertificateSchema)(previous.entity);
+      const next = Schema.decodeUnknownSync(medicalCertificateSchema)(entity);
+      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
+      const expected =
+        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
+      if (!equivalentMedicalCertificate(expected, next))
+        throw new ClinicalFactError("invalid-fact");
+      return true;
+    }
+    case "EncounterDocumentDeliveryUpdated.v1": {
+      const prior = Schema.decodeUnknownSync(encounterDocumentSchema)(previous.entity);
+      const next = Schema.decodeUnknownSync(encounterDocumentSchema)(entity);
+      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
+      const expected =
+        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
+      if (!prior.certification || !equivalentEncounterDocument(expected, next))
+        throw new ClinicalFactError("invalid-fact");
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 function validateDocumentApproval(
   entity: ClinicalEntity,
   actor: NativeActor,
@@ -618,6 +691,7 @@ function validateDocumentApproval(
   reason: string,
   tombstone: boolean,
 ): void {
+  if (validateDeliveryUpdate(entity, previous, type, tombstone)) return;
   if ("sourceHead" in entity && entity.sourceHead !== undefined)
     throw new ClinicalFactError("invalid-fact");
   if ("issue" in entity && entity.issue) {
@@ -652,9 +726,14 @@ function validateDocumentApproval(
       Date.parse(next.updatedAt) <= Date.parse(original.updatedAt) ||
       (type === "EncounterDocumentCertified.v1" ? prior !== undefined : !prior) ||
       approval.version !== (prior?.version ?? 0) + 1 ||
+      (next.deliveredAt !== undefined && next.deliveredAt !== null)
+    )
+      throw new ClinicalFactError("invalid-fact");
+    const { deliveredAt: _priorDeliveredAt, ...originalBase } = original;
+    if (
       !equivalentEncounterDocument(
         {
-          ...original,
+          ...originalBase,
           title: next.title,
           kind: next.kind,
           contentJson: next.contentJson,
@@ -663,6 +742,7 @@ function validateDocumentApproval(
           certification: approval,
           ...(next.issue && { issue: next.issue }),
           ...(next.purpose && { purpose: next.purpose }),
+          ...(next.deliveredAt === null && { deliveredAt: null }),
         },
         next,
       )

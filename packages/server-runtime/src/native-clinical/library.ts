@@ -6,18 +6,24 @@ import {
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import {
+  clinicalLibraryReviewSchema,
   createAssistantMemoryInputSchema,
   createDocumentTemplateInputSchema,
   createKnowledgeDocumentInputSchema,
   createSavedPromptInputSchema,
+  recordClinicalLibraryReviewInputSchema,
   updateAssistantMemoryInputSchema,
   updateDocumentTemplateInputSchema,
   updateSavedPromptInputSchema,
+  type ClinicalLibraryItemKind,
+  type ClinicalLibraryReview,
   type DocumentTemplate,
   type KnowledgeDocument,
   type KnowledgeSearchHit,
   type LibraryScope,
 } from "@pluma/contracts/clinical/library";
+import { getCalculator } from "@pluma/medcalc-core";
+import { getProtocol } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
 import type { ClinicalContext } from "./context";
@@ -578,6 +584,123 @@ export class NativeLibrary {
 
   searchKnowledge(query: string, limit = 5): KnowledgeSearchHit[] {
     return rankKnowledge(this.listKnowledge(), query, limit);
+  }
+
+  private clinicalReviewId(
+    itemKind: ClinicalLibraryItemKind,
+    itemId: string,
+    itemVersion: string,
+    variantId?: string,
+  ): string {
+    const hex = createHash("sha256")
+      .update(
+        JSON.stringify(["clinical-library-review", itemKind, itemId, itemVersion, variantId ?? ""]),
+      )
+      .digest("hex");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  }
+
+  listClinicalLibraryReviews(
+    filters: {
+      readonly itemKind?: ClinicalLibraryItemKind | undefined;
+      readonly itemId?: string | undefined;
+      readonly itemVersion?: string | undefined;
+    } = {},
+  ): ClinicalLibraryReview[] {
+    return this.context
+      .list("clinicalLibraryReview")
+      .map(({ entity }) => entity)
+      .filter(
+        (item) =>
+          (!filters.itemKind || item.itemKind === filters.itemKind) &&
+          (!filters.itemId || item.itemId === filters.itemId) &&
+          (!filters.itemVersion || item.itemVersion === filters.itemVersion),
+      )
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+  }
+
+  recordClinicalLibraryReview(input: unknown): ClinicalLibraryReview {
+    this.context.writePermission();
+    const data = Schema.decodeUnknownSync(recordClinicalLibraryReviewInputSchema)(input);
+    const itemId = data.itemId.trim();
+    const itemVersion = data.itemVersion.trim();
+    const variantId = data.variantId?.trim() || undefined;
+    if (data.itemKind === "medcalc") {
+      if (!getCalculator(itemId)) {
+        throw new AppError("Instrumento clínico não encontrado no catálogo MedCalc.", 404);
+      }
+    } else {
+      const protocol = getProtocol(itemId);
+      if (!protocol) {
+        throw new AppError("Protocolo clínico não encontrado no catálogo Rx.", 404);
+      }
+    }
+    if (data.associatedCalculation) {
+      const associated = getCalculator(data.associatedCalculation.calculatorId);
+      if (!associated) {
+        throw new AppError("Calculadora associada não encontrada no catálogo MedCalc.", 400);
+      }
+      if (data.associatedCalculation.calculatorVersion !== associated.version) {
+        throw new AppError(
+          "A versão da calculadora associada não corresponde ao catálogo ativo.",
+          400,
+        );
+      }
+    }
+    const id = this.clinicalReviewId(data.itemKind, itemId, itemVersion, variantId);
+    const existing = this.context.find("clinicalLibraryReview", id)?.entity;
+    const now = this.context.now(existing?.updatedAt);
+    const divergenceReason = data.divergenceReason?.trim() || undefined;
+    const notes = data.notes?.trim() || undefined;
+    const sourceCheckedAt = data.sourceCheckedAt?.trim() || undefined;
+    const sourceReference = data.sourceReference?.trim() || undefined;
+    if (sourceCheckedAt && data.validUntil && data.validUntil < sourceCheckedAt) {
+      throw new AppError(
+        "A data de reavaliação deve ser igual ou posterior à conferência da fonte.",
+        400,
+      );
+    }
+    const review = Schema.decodeUnknownSync(clinicalLibraryReviewSchema)({
+      id,
+      itemKind: data.itemKind,
+      itemId,
+      itemVersion,
+      ...(variantId !== undefined && { variantId }),
+      status: data.status,
+      humanReviewConfirmed: data.status === "pending" ? false : data.humanReviewConfirmed,
+      ...(divergenceReason !== undefined && { divergenceReason }),
+      ...(data.associatedCalculation !== undefined && {
+        associatedCalculation: data.associatedCalculation,
+      }),
+      temporalProvenance: {
+        reviewedAt: now,
+        ...(sourceCheckedAt !== undefined && { sourceCheckedAt }),
+        ...(sourceReference !== undefined && { sourceReference }),
+        ...(data.validUntil !== undefined && { validUntil: data.validUntil }),
+      },
+      reviewedByUserId: this.context.actor.id,
+      reviewedByName: this.context.actor.name,
+      reviewedByRole: this.context.actor.role,
+      ...(notes !== undefined && { notes }),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    });
+    return this.context.save(
+      "clinicalLibraryReview",
+      id,
+      review,
+      {
+        itemKind: review.itemKind,
+        itemId: review.itemId,
+        itemVersion: review.itemVersion,
+        status: review.status,
+        humanReviewConfirmed: review.humanReviewConfirmed,
+      },
+      {
+        type: existing ? "ClinicalLibraryReviewUpdated.v1" : "ClinicalLibraryReviewRecorded.v1",
+        reason: `Revisão clínica da biblioteca (${review.itemKind}:${review.itemId}@${review.itemVersion} → ${review.status})`,
+      },
+    );
   }
 }
 

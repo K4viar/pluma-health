@@ -29,6 +29,7 @@ import {
 } from "../../components/ui/primitives";
 import { listRxCatalog } from "../../lib/api";
 import { useFavoriteRxProtocols } from "../../lib/rx-preferences";
+import { ClinicalReviewPanel } from "./clinical-review-panel";
 
 const emptyCatalog: readonly RxProtocol[] = [];
 
@@ -331,7 +332,12 @@ function ProtocolReader({
           </div>
           <p className="text-sm text-clinical-muted">{protocol.indications}</p>
           <p className="text-xs text-clinical-muted">
-            {[rxSettingLabel(protocol.careSetting), ...protocol.specialties, rxAuditLabel(protocol)]
+            {[
+              `v${protocol.version}`,
+              rxSettingLabel(protocol.careSetting),
+              ...protocol.specialties,
+              rxAuditLabel(protocol),
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -511,6 +517,15 @@ function ProtocolReader({
           </ul>
         </details>
       ) : null}
+
+      <ClinicalReviewPanel
+        key={`${protocol.protocolId}/${protocol.version}`}
+        itemKind="rx_protocol"
+        itemId={protocol.protocolId}
+        currentVersion={protocol.version}
+        consultativeOnly={!protocol.issuanceEligible}
+        defaultSourceReference={protocol.references[0]}
+      />
     </Panel>
   );
 }

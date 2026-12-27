@@ -40,6 +40,7 @@ export const encounterDocumentSchema = Schema.Struct({
   templateId: Schema.NullOr(idSchema),
   contentJson: richTextNodeSchema,
   renderedHtml: Schema.String,
+  deliveredAt: Schema.optionalKey(Schema.NullOr(isoDateTimeSchema)),
   createdByUserId: Schema.String,
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,

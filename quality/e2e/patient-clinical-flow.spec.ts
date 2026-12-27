@@ -509,6 +509,7 @@ test("clinician completes one linked encounter from note through clinical docume
     name: "Exportar prontuário em texto legível",
   });
   await expect(exportDialog.getByText("Paciente Atendimento E2E")).toBeVisible();
+  await exportDialog.getByLabel("Formato do arquivo").selectOption("json");
   await exportDialog
     .getByLabel("Finalidade auditável da exportação")
     .fill("Cópia solicitada pelo paciente no teste E2E");
@@ -518,11 +519,13 @@ test("clinician completes one linked encounter from note through clinical docume
     .fill("EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA");
   await expectNoSeriousAccessibilityViolations(page);
   const chartDownload = page.waitForEvent("download");
-  await exportDialog.getByRole("button", { name: "Baixar JSON legível" }).click();
+  await exportDialog.getByRole("button", { name: "Baixar JSON v2" }).click();
   expect((await chartDownload).suggestedFilename()).toContain(
     "prontuario-paciente-atendimento-e2e",
   );
-  const exportToast = page.locator(".app-toast").filter({ hasText: "Prontuário exportado." });
+  const exportToast = page
+    .locator(".app-toast")
+    .filter({ hasText: "Prontuário exportado (JSON v2)." });
   await expect(exportToast).toBeVisible();
   // Check contrast at the start of the entrance animation, not just after it settles.
   await exportToast.evaluate((element) => {

@@ -8,7 +8,8 @@ import { useDebouncedValue } from "../../lib/use-debounced-value";
 
 export const patientPageSize = 25;
 
-export function usePatientDirectory() {
+export function usePatientDirectory(options: { canReadGroups?: boolean } = {}) {
+  const canReadGroups = options.canReadGroups ?? true;
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState<"recent" | "name">("recent");
   const [groupId, setGroupId] = useState<string>();
@@ -19,6 +20,7 @@ export function usePatientDirectory() {
   const groupsQuery = useQuery({
     queryKey: workspaceKey("groups"),
     queryFn: workspaceApi.listGroups,
+    enabled: canReadGroups,
   });
   const groups = groupsQuery.data?.groups ?? [];
   const group = groups.find((item) => item.id === groupId);

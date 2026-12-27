@@ -20,6 +20,7 @@ import {
 
 export const settingsRoles: { value: Role; label: string }[] = [
   { value: "clinician", label: "Médico/Clínico" },
+  { value: "reception", label: "Recepção" },
   { value: "viewer", label: "Leitura" },
   { value: "admin", label: "Administrador" },
 ];

@@ -6,7 +6,7 @@ import {
   type ClinicalEngineRuntime,
 } from "./lean/index";
 import type { LocalMedCalcMcpClient } from "./mcp/client";
-import { isEngineCalculatorId } from "./registry";
+import { getCalculator, isEngineCalculatorId } from "./registry";
 import { getCalculatorInputSchema } from "./input-schema";
 
 export class CalculatorError extends Schema.TaggedError<CalculatorError>()("CalculatorError", {
@@ -16,6 +16,7 @@ export class CalculatorError extends Schema.TaggedError<CalculatorError>()("Calc
 }) {}
 
 export interface CalculatorEvaluation {
+  readonly calculatorId: string;
   readonly value: unknown;
   readonly engineRuntime: ClinicalEngineRuntime;
   /** The chart writer supplies computedAt when it stamps the persisted result. */
@@ -33,6 +34,7 @@ export function calculateEffect(
       new CalculatorError({ code: "unknown_calculator", reason: "Calculadora desconhecida." }),
     );
   }
+  const expectedClinicalVersion = getCalculator(calculatorId)?.version;
   return Effect.gen(function* () {
     const validated = yield* Schema.decodeUnknownEffect(getCalculatorInputSchema(calculatorId))(
       input,
@@ -48,14 +50,31 @@ export function calculateEffect(
     const envelope = yield* Effect.tryPromise({
       try: (signal) =>
         transport
-          ? transport.callCalculator(calculatorId, validated, { signal })
-          : evaluateLeanEnvelope(calculatorId, validated, { signal }, adapter),
-      catch: () =>
+          ? transport.callCalculator(calculatorId, validated, {
+              signal,
+              expectedClinicalVersion,
+            })
+          : evaluateLeanEnvelope(
+              calculatorId,
+              validated,
+              { signal, expectedClinicalVersion },
+              adapter,
+            ),
+      catch: (error) =>
         new CalculatorError({
           code: "engine_unavailable",
-          reason: "Núcleo clínico Lean indisponível.",
+          reason:
+            error instanceof Error && error.message.trim()
+              ? error.message
+              : "Núcleo clínico Lean indisponível.",
         }),
     });
+    if (envelope.calculatorId !== calculatorId) {
+      return yield* new CalculatorError({
+        code: "engine_unavailable",
+        reason: "A resposta do motor clínico não corresponde ao instrumento solicitado.",
+      });
+    }
     if (!envelope.ok) {
       return yield* new CalculatorError({
         code: envelope.code === "UNKNOWN_CALCULATOR" ? "unknown_calculator" : "invalid_input",
@@ -63,7 +82,17 @@ export function calculateEffect(
         ...(envelope.fieldErrors ? { fieldErrors: envelope.fieldErrors } : {}),
       });
     }
+    if (
+      expectedClinicalVersion !== undefined &&
+      envelope.clinicalVersion !== expectedClinicalVersion
+    ) {
+      return yield* new CalculatorError({
+        code: "engine_unavailable",
+        reason: "A versão clínica devolvida pelo motor divergiu da versão esperada.",
+      });
+    }
     return {
+      calculatorId: envelope.calculatorId,
       value: envelope.value,
       engineRuntime: envelope.engineRuntime,
       engineStamp: {

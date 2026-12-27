@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
   createManualPairingToken,
+  createPatientAndOpen,
   expectNoSeriousAccessibilityViolations,
   openMainNavigation,
   signInAsAdmin,
@@ -80,7 +81,41 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await page.getByRole("button", { name: "Validar cópia antes de restaurar" }).click();
   await expect(page.getByText(/Prévia validada:/u)).toBeVisible();
   await expect(page.getByLabel("Digite RESTAURAR para confirmar")).toBeEmpty();
+  const verificationCard = page.getByRole("region", { name: "Estado de recuperação verificada" });
+  await expect(verificationCard).toBeVisible();
+  await expect(verificationCard.getByText("Arquivo verificado em disco")).toBeVisible();
+  await expect(
+    verificationCard.getByText("Nenhuma restauração aplicada registrada neste cofre"),
+  ).toBeVisible();
+  await expect(
+    verificationCard.getByText("Última prévia verificada (isolada, sem substituir o cofre)"),
+  ).toBeVisible();
+  await expect(
+    verificationCard.getByText(
+      "Pastas distintas neste computador não garantem discos físicos separados.",
+    ),
+  ).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("html").evaluate((element) => element.classList.add("dark"));
+  await expect(verificationCard).toBeVisible();
+  const createBackupButton = page.getByRole("button", { name: "Criar cópia completa agora" });
+  await createBackupButton.focus();
+  await expect(createBackupButton).toBeFocused();
+  expect(
+    await verificationCard.evaluate(
+      (node) => node.getBoundingClientRect().right <= window.innerWidth + 1,
+    ),
+  ).toBe(true);
+  await page.locator("html").evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
+    }
+  });
+  await expectNoSeriousAccessibilityViolations(page);
+  await page.locator("html").evaluate((element) => element.classList.remove("dark"));
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/u);
@@ -140,3 +175,72 @@ async function assertRestrictedAccount(
   await expectNoSeriousAccessibilityViolations(page);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
 }
+
+test("offline password login and manual encounter run without third-party origins, and disconnect flags unconfirmed writes without auto-retry", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const externalRequests: string[] = [];
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
+      externalRequests.push(route.request().url());
+      return route.abort("blockedbyclient");
+    }
+    return route.continue();
+  });
+
+  await signInAsAdmin(page);
+  await createPatientAndOpen(page, {
+    name: "Paciente Offline E2E",
+    cpf: "731.482.956-09",
+  });
+  await page.getByRole("button", { name: "Iniciar consulta", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Registro do atendimento" })).toBeVisible();
+  await page.getByLabel("Motivo do atendimento").fill("Revisão clínica totalmente offline");
+  await page.getByLabel("Avaliação", { exact: true }).fill("Evolução estável sem sinais de alarme");
+  await page.getByLabel("Conduta", { exact: true }).fill("Manter acompanhamento ambulatorial");
+  await page.getByRole("button", { name: "Revisar e concluir" }).first().click();
+  const completionDialog = page.getByRole("dialog", { name: "Concluir atendimento" });
+  await expect(completionDialog).toBeVisible();
+  await completionDialog.getByRole("button", { name: "Confirmar conclusão" }).click();
+  await expect(completionDialog).toBeHidden();
+  expect(externalRequests).toEqual([]);
+
+  // Simulate a transport drop during an active write and confirm zero automatic retry.
+  let patientCreateAttempts = 0;
+  let dropWrites = true;
+  await page.route("**/api/patients", (route) => {
+    if (route.request().method() === "POST" && dropWrites) {
+      patientCreateAttempts += 1;
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
+  await openMainNavigation(page, "Pacientes");
+  await page.getByRole("button", { name: "Novo paciente" }).click();
+  const drawer = page.getByRole("dialog", { name: "Novo paciente" });
+  await drawer.getByLabel("Nome completo").fill("Paciente Interrompido E2E");
+  await drawer.getByLabel("Nascimento", { exact: true }).fill("10/03/1988");
+  await drawer.getByLabel("CPF").fill("456.789.123-64");
+  await drawer.getByRole("button", { name: "Criar e abrir prontuário" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Conexão interrompida com envio pendente" }),
+  ).toBeVisible();
+  await expect(page.getByText("Envio pendente — não confirmado")).toBeVisible();
+  await expect(page.getByText(/não repete escritas automaticamente/u)).toBeVisible();
+  await expectNoSeriousAccessibilityViolations(page);
+
+  dropWrites = false;
+  await page.getByRole("button", { name: "Reconectar", exact: true }).click();
+  const dismissNotice = page.getByRole("button", { name: "Entendi, conferir prontuário" });
+  await expect(dismissNotice).toBeVisible();
+  expect(patientCreateAttempts).toBe(1);
+  await expect(
+    page.getByText(/A conexão anterior caiu durante um envio não confirmado/u),
+  ).toBeVisible();
+  await expectNoSeriousAccessibilityViolations(page);
+  await dismissNotice.click();
+  await expect(dismissNotice).toBeHidden();
+});

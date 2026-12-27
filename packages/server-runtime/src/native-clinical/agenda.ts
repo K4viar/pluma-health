@@ -5,6 +5,7 @@ import {
   updateAppointmentInputSchema,
   appointmentListQuerySchema,
 } from "@pluma/contracts/appointment";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { listClinicalRecords } from "@pluma/projections/record";
 import { newId } from "@pluma/shared/ids";
 import { AppError } from "@pluma/shared/errors";
@@ -57,6 +58,12 @@ export class NativeAgenda {
     const patient = data.patientId ? this.context.patient(data.patientId) : null;
     if (patient && data.patientName !== patient.fullName)
       throw new AppError("Confira o paciente selecionado no cadastro.", 409);
+    const canClinicalWrite = roleHasPermission(this.context.actor.role, "clinical:write");
+    const clinicianUserId =
+      data.clinicianUserId ?? (canClinicalWrite ? this.context.actor.id : null);
+    if (!clinicianUserId) {
+      throw new AppError("Selecione o profissional responsável pelo agendamento.", 400);
+    }
     const now = this.context.now();
     const id = newId();
     const appointment: Appointment = {
@@ -67,7 +74,7 @@ export class NativeAgenda {
       durationMinutes: data.durationMinutes,
       reason: data.reason,
       notes: data.notes,
-      clinicianUserId: data.clinicianUserId ?? this.context.actor.id,
+      clinicianUserId,
       serviceId: data.serviceId ?? null,
       locationId: data.locationId ?? null,
       modality: data.modality ?? "in_person",
@@ -120,6 +127,18 @@ export class NativeAgenda {
         "O paciente de um agendamento com atendimento não pode ser alterado.",
         409,
       );
+    const canClinicalWrite = roleHasPermission(this.context.actor.role, "clinical:write");
+    let nextClinicianUserId = current.clinicianUserId;
+    if (data.clinicianUserId !== undefined) {
+      const resolved = data.clinicianUserId ?? (canClinicalWrite ? this.context.actor.id : null);
+      if (!resolved) {
+        throw new AppError("Selecione o profissional responsável pelo agendamento.", 400);
+      }
+      if (resolved !== this.context.actor.id || !canClinicalWrite) {
+        new NativeScheduleConfig(this.context).requireProfessional(resolved);
+      }
+      nextClinicianUserId = resolved;
+    }
     const appointment: Appointment = {
       ...current,
       patientId,
@@ -128,10 +147,7 @@ export class NativeAgenda {
       durationMinutes: data.durationMinutes ?? current.durationMinutes,
       reason: data.reason ?? current.reason,
       notes: data.notes ?? current.notes,
-      clinicianUserId:
-        data.clinicianUserId === undefined
-          ? current.clinicianUserId
-          : (data.clinicianUserId ?? this.context.actor.id),
+      clinicianUserId: nextClinicianUserId,
       serviceId: data.serviceId === undefined ? current.serviceId : data.serviceId,
       locationId: data.locationId === undefined ? current.locationId : data.locationId,
       modality: data.modality ?? current.modality,
@@ -152,9 +168,14 @@ export class NativeAgenda {
       current.locationId !== appointment.locationId ||
       (current.status !== "scheduled" && appointment.status === "scheduled");
     if (active && rescheduling) {
-      // Match creation: an unspecified professional uses the current actor.
+      // Match creation: an unspecified professional uses the current actor only when clinical.
       // Legacy unassigned rows retain their identity until deliberately rebooked.
-      appointment.clinicianUserId ??= this.context.actor.id;
+      if (!appointment.clinicianUserId) {
+        if (!canClinicalWrite) {
+          throw new AppError("Selecione o profissional responsável pelo agendamento.", 400);
+        }
+        appointment.clinicianUserId = this.context.actor.id;
+      }
       new NativeScheduleConfig(this.context).requireBookingReview(
         appointment,
         data.conflictReview,
