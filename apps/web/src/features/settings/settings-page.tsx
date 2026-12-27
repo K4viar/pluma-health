@@ -52,6 +52,9 @@ const sectionLoaders = {
   integrations: () => import("./integrations-section"),
   documents: () => import("./document-settings-form"),
 } as const;
+const SecuritySection = lazy(async () => ({
+  default: (await import("./security-section")).SecuritySection,
+}));
 const GeneralSettingsSection = lazy(async () => ({
   default: (await sectionLoaders.general()).GeneralSettingsSection,
 }));
@@ -214,9 +217,14 @@ export function SettingsPage() {
   const access = useAccessScope();
   const user = session.data?.user;
   const manage = Boolean(user && roleHasPermission(user.role, "settings:manage"));
+  const canReadSettings = Boolean(user && roleHasPermission(user.role, "settings:read"));
   const canManageUsers = Boolean(user && roleHasPermission(user.role, "users:manage"));
   const canBindCalendar = Boolean(user && roleHasPermission(user.role, "clinical:write"));
+  const visibleDailySections = canReadSettings
+    ? dailySections
+    : dailySections.filter(({ id }) => id === "general");
   const canAccessSection = (id: SettingsSectionId) => {
+    if (!canReadSettings) return id === "general";
     const required = adminSectionPermission.get(id);
     return !required || Boolean(user && roleHasPermission(user.role, required));
   };
@@ -229,12 +237,12 @@ export function SettingsPage() {
   const status = useQuery({
     queryKey: queryKeys.settingsStatus,
     queryFn: getSettingsStatus,
-    enabled: authenticated && activeSection === "access",
+    enabled: authenticated && canReadSettings && activeSection === "access",
   });
   const environment = useQuery({
     queryKey: queryKeys.environment,
     queryFn: ({ signal }) => getEnvironment(signal),
-    enabled: authenticated && activeSection === "access",
+    enabled: authenticated && canReadSettings && activeSection === "access",
     staleTime: 60_000,
   });
   const settings = useQuery({
@@ -297,7 +305,7 @@ export function SettingsPage() {
             <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
               Perfil e agenda
             </p>
-            {dailySections.map(renderSectionButton)}
+            {visibleDailySections.map(renderSectionButton)}
             {visibleAdminSections.length > 0 ? (
               <>
                 <span
@@ -336,7 +344,11 @@ export function SettingsPage() {
               }
             >
               {activeSection === "general" ? (
-                <GeneralSettingsSection canBindCalendar={canBindCalendar} user={user} />
+                canReadSettings ? (
+                  <GeneralSettingsSection canBindCalendar={canBindCalendar} user={user} />
+                ) : user ? (
+                  <SecuritySection key={user.id} user={user} />
+                ) : null
               ) : null}
 
               {activeSection === "access" && (environment.isError || status.isError) ? (

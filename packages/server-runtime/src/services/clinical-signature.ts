@@ -3,6 +3,7 @@ import type { UserSession } from "@pluma/contracts/auth";
 const roleLabels: Record<UserSession["role"], string> = {
   admin: "Administrador",
   clinician: "Clínico",
+  reception: "Recepção",
   viewer: "Visualizador",
 };
 

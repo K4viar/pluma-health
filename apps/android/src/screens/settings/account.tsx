@@ -20,6 +20,7 @@ import { Choices, Load, Row, Save, dateTime } from "../controls";
 
 const roles: ReadonlyArray<readonly [Role, string]> = [
   ["viewer", "Leitura"],
+  ["reception", "Recepção"],
   ["clinician", "Profissional clínico"],
   ["admin", "Administrador"],
 ];

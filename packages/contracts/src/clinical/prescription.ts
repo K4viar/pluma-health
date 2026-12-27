@@ -57,6 +57,7 @@ export const prescriptionSchema = Schema.Struct({
   interactionWarnings: Schema.Array(Schema.String).pipe(Schema.mutable),
   warningAcknowledgementReason: Schema.NullOr(Schema.String),
   warningAcknowledgedAt: Schema.NullOr(isoDateTimeSchema),
+  deliveredAt: Schema.optionalKey(Schema.NullOr(isoDateTimeSchema)),
   createdByUserId: Schema.String,
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,

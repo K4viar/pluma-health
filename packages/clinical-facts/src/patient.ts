@@ -125,7 +125,7 @@ export function preparePatientCorrection(actorInput: unknown, patientId: string,
 }
 
 export function prepareRecordAccess(actorInput: unknown, input: unknown) {
-  const actor = authorizedActor(actorInput, "records:read");
+  const actor = authorizedActor(actorInput, "patients:read");
   const request = decode(NativeRecordAccessInputSchema, input);
   return {
     type: "RecordAccessed.v1" as const,
@@ -178,7 +178,7 @@ export function reduceRecordAccess(
   input: unknown,
 ): NativeRecordAccess {
   const fact = decodeRecordAccessFact(input);
-  requirePermission(fact.actor, "records:read");
+  requirePermission(fact.actor, "patients:read");
   if (previous !== null || fact.streamVersion !== 1) throw new ClinicalFactError("conflict");
   if (fact.streamId === fact.patientId || fact.data.patientId !== fact.patientId)
     throw new ClinicalFactError("patient-link");

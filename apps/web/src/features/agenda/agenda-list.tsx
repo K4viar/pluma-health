@@ -34,6 +34,7 @@ export function AgendaList({
   blocks,
   blocksFailed,
   canWrite,
+  canSchedule = canWrite,
   actions,
   offset,
   setOffset,
@@ -46,6 +47,7 @@ export function AgendaList({
   blocks: readonly ScheduleBlock[];
   blocksFailed: boolean;
   canWrite: boolean;
+  canSchedule?: boolean;
   actions: ReturnType<typeof useAppointmentActions>;
   offset: number;
   setOffset: (offset: number) => void;
@@ -102,7 +104,25 @@ export function AgendaList({
                 as="article"
                 key={appointment.id}
                 aria-label={`Agendamento de ${appointment.patientName}`}
-                className="-mx-2 grid gap-3 rounded-md px-2 py-3 md:grid-cols-[160px_1fr_auto] md:items-start"
+                tabIndex={patientId ? 0 : undefined}
+                onKeyDown={
+                  patientId
+                    ? (event) => {
+                        if (
+                          event.key !== "Enter" ||
+                          event.defaultPrevented ||
+                          event.target !== event.currentTarget
+                        )
+                          return;
+                        event.preventDefault();
+                        void navigate({
+                          to: "/patients/$patientId",
+                          params: { patientId },
+                        });
+                      }
+                    : undefined
+                }
+                className="-mx-2 grid gap-3 rounded-md px-2 py-3 focus-visible:outline-2 focus-visible:outline-clinical-primary md:grid-cols-[160px_1fr_auto] md:items-start"
                 onActivate={
                   patientId
                     ? () =>
@@ -165,6 +185,7 @@ export function AgendaList({
                 <AppointmentActions
                   appointment={appointment}
                   canWrite={canWrite}
+                  canSchedule={canSchedule}
                   actions={actions}
                   primaryStart={appointment.id === primaryStartId}
                 />

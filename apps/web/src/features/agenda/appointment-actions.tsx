@@ -154,12 +154,14 @@ export function useAppointmentActions() {
 export function AppointmentActions({
   appointment,
   canWrite,
+  canSchedule = canWrite,
   actions,
   align = "end",
   primaryStart = true,
 }: {
   appointment: Appointment;
   canWrite: boolean;
+  canSchedule?: boolean;
   actions: ReturnType<typeof useAppointmentActions>;
   align?: "start" | "end";
   /** Only the next/late appointment of the day gets the primary button. */
@@ -195,7 +197,7 @@ export function AppointmentActions({
               {status === "in_progress" ? "Retomar consulta" : "Iniciar consulta"}
             </Button>
           ) : null}
-          {canWrite && !patientId ? (
+          {canSchedule && !patientId ? (
             <Button
               variant="secondary"
               onClick={() =>
@@ -206,7 +208,7 @@ export function AppointmentActions({
               Vincular paciente
             </Button>
           ) : null}
-          {canWrite && status === "scheduled" ? (
+          {canSchedule && status === "scheduled" ? (
             <DropdownMenu
               label={`Mais ações do agendamento de ${appointment.patientName}`}
               align="end"
@@ -237,7 +239,7 @@ export function AppointmentActions({
               ))}
             </DropdownMenu>
           ) : null}
-          {canWrite && (status === "cancelled" || status === "no_show") ? (
+          {canSchedule && (status === "cancelled" || status === "no_show") ? (
             <Button
               variant="secondary"
               disabled={actions.updateStatus.isPending}
@@ -254,7 +256,7 @@ export function AppointmentActions({
             </Button>
           ) : null}
         </div>
-        {canWrite && interaction?.kind === "status" ? (
+        {canSchedule && interaction?.kind === "status" ? (
           <form
             className="grid w-full gap-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink p-2 md:w-80"
             onSubmit={(event) => {
@@ -285,7 +287,7 @@ export function AppointmentActions({
           </form>
         ) : null}
       </div>
-      {canWrite && interaction?.kind === "edit" ? (
+      {canSchedule && interaction?.kind === "edit" ? (
         <AppointmentEditor
           appointment={appointment}
           initialFocus={interaction.focus}

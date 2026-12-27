@@ -9,9 +9,18 @@ import {
   DropdownMenuSubmenu,
   useToast,
 } from "@pluma/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
+import {
+  chartExportRecipientSchema,
+  type ChartExportRecipient,
+} from "@pluma/contracts/chart-export";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import {
+  chartExportRecipientLabels,
+  chartExportRecipientSummaries,
+} from "@pluma/client-runtime/operations/exports";
 import { patientSafetyEntrySchema, type PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { Schema } from "effect";
 import { useId, useRef, useState } from "react";
@@ -35,12 +44,12 @@ import {
 } from "../../components/ui/primitives";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import { useDialogFocus } from "../../components/use-dialog-focus";
+import { createAppointment, createPatientSafetyEntry, getSession, queryKeys } from "../../lib/api";
 import {
-  createAppointment,
-  createPatientSafetyEntry,
+  downloadBinaryFile,
+  exportPatientBundle,
   exportPatientChart,
-  queryKeys,
-} from "../../lib/api";
+} from "../../lib/api/portability";
 import { workspaceApi } from "../../lib/api/workspace-ops";
 import { localDateTimeInput, parseAppointmentStart } from "../agenda/appointment-editor";
 import { downloadJson, formatAge, formatCpf, formatDate, nextReturnStartAt } from "./helpers";
@@ -91,8 +100,12 @@ export function PatientHeader({
     localDateTimeInput(nextReturnStartAt()),
   );
   const [returnDuration, setReturnDuration] = useState(30);
+  const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+  const canAuditRead = roleHasPermission(sessionQuery.data?.user?.role ?? "viewer", "audit:read");
   const [safetyAddOpen, setSafetyAddOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportRecipient, setExportRecipient] = useState<ChartExportRecipient>("patient");
+  const [exportFormat, setExportFormat] = useState<"bundle" | "json">("bundle");
   const [exportPurpose, setExportPurpose] = useState("");
   const [exportConfirmation, setExportConfirmation] = useState("");
   const [exportAcknowledged, setExportAcknowledged] = useState(false);
@@ -105,14 +118,32 @@ export function PatientHeader({
     },
   });
   const exportMutation = useMutation({
-    mutationFn: () => exportPatientChart(patient.id, exportPurpose.trim()),
-    onSuccess: (data) => {
-      downloadJson(`prontuario-${patient.fullName}.json`, data);
+    mutationFn: async () => {
+      const trimmedPurpose = exportPurpose.trim();
+      const recipient: ChartExportRecipient =
+        exportRecipient === "internal_full" && !canAuditRead ? "patient" : exportRecipient;
+      if (exportFormat === "bundle") {
+        const bundle = await exportPatientBundle(patient.id, {
+          purpose: trimmedPurpose,
+          recipient,
+        });
+        return { kind: "bundle" as const, bundle };
+      }
+      const data = await exportPatientChart(patient.id, trimmedPurpose, recipient);
+      return { kind: "json" as const, data, recipient };
+    },
+    onSuccess: (result) => {
+      if (result.kind === "bundle") {
+        downloadBinaryFile(result.bundle.fileName, result.bundle.bytes, "application/zip");
+        toast({ title: "Pacote completo exportado (ZIP).", tone: "success" });
+      } else {
+        downloadJson(`prontuario-${patient.fullName}-${result.recipient}.json`, result.data);
+        toast({ title: "Prontuário exportado (JSON v2).", tone: "success" });
+      }
       setExportDialogOpen(false);
       setExportPurpose("");
       setExportConfirmation("");
       setExportAcknowledged(false);
-      toast({ title: "Prontuário exportado.", tone: "success" });
     },
   });
   const appointmentMutation = useMutation({
@@ -431,11 +462,18 @@ export function PatientHeader({
       {canExport && exportDialogOpen ? (
         <ExportPatientDialog
           patient={patient}
+          canAuditRead={canAuditRead}
+          recipient={
+            exportRecipient === "internal_full" && !canAuditRead ? "patient" : exportRecipient
+          }
+          format={exportFormat}
           purpose={exportPurpose}
           confirmation={exportConfirmation}
           acknowledged={exportAcknowledged}
           pending={exportMutation.isPending}
           error={exportMutation.error}
+          onRecipient={setExportRecipient}
+          onFormat={setExportFormat}
           onPurpose={setExportPurpose}
           onConfirmation={setExportConfirmation}
           onAcknowledged={setExportAcknowledged}
@@ -552,11 +590,16 @@ function ReturnAppointmentDialog({
 
 function ExportPatientDialog({
   patient,
+  canAuditRead,
+  recipient,
+  format,
   purpose,
   confirmation,
   acknowledged,
   pending,
   error,
+  onRecipient,
+  onFormat,
   onPurpose,
   onConfirmation,
   onAcknowledged,
@@ -564,11 +607,16 @@ function ExportPatientDialog({
   onConfirm,
 }: {
   patient: Patient;
+  canAuditRead: boolean;
+  recipient: ChartExportRecipient;
+  format: "bundle" | "json";
   purpose: string;
   confirmation: string;
   acknowledged: boolean;
   pending: boolean;
   error: Error | null;
+  onRecipient: (value: ChartExportRecipient) => void;
+  onFormat: (value: "bundle" | "json") => void;
   onPurpose: (value: string) => void;
   onConfirmation: (value: string) => void;
   onAcknowledged: (value: boolean) => void;
@@ -578,6 +626,10 @@ function ExportPatientDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useDialogFocus(dialogRef, onCancel, !pending);
+  const recipientOptions: readonly ChartExportRecipient[] = canAuditRead
+    ? ["patient", "referral", "legal_archive", "internal_full"]
+    : ["patient", "referral", "legal_archive"];
+  const summary = chartExportRecipientSummaries[recipient];
   const valid =
     purpose.trim().length >= 5 &&
     confirmation === "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA" &&
@@ -604,9 +656,56 @@ function ExportPatientDialog({
           Nascimento {formatDate(patient.dateOfBirth)} · CPF {formatCpf(patient.documentId)}
         </p>
         <p className="mt-2">
-          O arquivo JSON conterá dados clínicos sem criptografia e será baixado neste dispositivo.
+          {format === "bundle"
+            ? "O pacote ZIP conterá JSON v2, HTML legível, manifesto SHA-256 e anexos originais assinados sem criptografia."
+            : "O arquivo JSON v2 conterá dados clínicos sem criptografia e será baixado neste dispositivo."}{" "}
           Guarde-o somente em destino controlado.
         </p>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Field label="Destinatário da exportação">
+          <Select
+            value={recipient}
+            disabled={pending}
+            onChange={(event) => {
+              onRecipient(Schema.decodeUnknownSync(chartExportRecipientSchema)(event.target.value));
+            }}
+          >
+            {recipientOptions.map((option) => (
+              <option key={option} value={option}>
+                {chartExportRecipientLabels[option]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Formato do arquivo">
+          <Select
+            value={format}
+            disabled={pending}
+            onChange={(event) => onFormat(event.target.value === "json" ? "json" : "bundle")}
+          >
+            <option value="bundle">Pacote completo ZIP (JSON v2 + HTML + anexos)</option>
+            <option value="json">Apenas JSON v2</option>
+          </Select>
+        </Field>
+      </div>
+      <div className="mt-3 grid gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3 text-xs text-clinical-text">
+        <div>
+          <strong className="text-clinical-success-ink">Incluído:</strong>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-clinical-muted">
+            {summary.includes.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <strong className="text-clinical-warning-ink">Omitido nesta finalidade:</strong>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-clinical-muted">
+            {summary.excludes.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
       </div>
       <div className="mt-4 grid gap-3">
         <Field label="Finalidade auditável da exportação">
@@ -625,7 +724,8 @@ function ExportPatientDialog({
             checked={acknowledged}
             onChange={(event) => onAcknowledged(event.target.checked)}
           />
-          Conferi a identidade, a finalidade e o destino do arquivo sem criptografia.
+          Conferi a identidade, o destinatário, a finalidade e o destino do arquivo sem
+          criptografia.
         </label>
         <Field label="Digite EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA">
           <Input
@@ -650,8 +750,10 @@ function ExportPatientDialog({
               <ActivityIcon kind="upload" size={16} className="text-current" />
               <span>Exportando...</span>
             </>
+          ) : format === "bundle" ? (
+            "Baixar pacote ZIP"
           ) : (
-            "Baixar JSON legível"
+            "Baixar JSON v2"
           )}
         </Button>
       </div>

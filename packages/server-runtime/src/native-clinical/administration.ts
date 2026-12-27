@@ -1,6 +1,12 @@
 import { calendarDayWindow, localCalendarDay } from "@pluma/shared/agenda-calendar";
-import { auditEventSchema, auditEventListQuerySchema } from "@pluma/contracts/audit";
+import {
+  auditEventSchema,
+  auditEventListOutputSchema,
+  auditEventListQuerySchema,
+} from "@pluma/contracts/audit";
 import type { AuditEvent, AuditEntityType } from "@pluma/contracts/audit";
+import { auditTypeLabel } from "@pluma/shared/audit-labels";
+import { formatCsvDocument } from "@pluma/shared/csv";
 import {
   appSettingsSchema,
   updateSettingsInputSchema,
@@ -26,6 +32,85 @@ import { Schema } from "effect";
 import { isNativePairingType } from "@pluma/clinical-facts/pairing";
 import { NativePairingEventSchema } from "@pluma/contracts/native-pairing";
 import { StreamResolutionType } from "@pluma/vault-store";
+import { examTrackingPending } from "./exam-order-tracking";
+
+const readAuditEventTypes = new Set([
+  "ClinicalDataAccessed.v1",
+  "RecordAccessed.v1",
+  "PatientSearchPerformed.v1",
+  "JobProgressed.v1",
+]);
+const maxAuditCsvRows = 10_000;
+
+function normalizeAuditSearch(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+}
+
+const auditEntityLabels: Partial<Record<AuditEvent["entityType"], string>> = {
+  user: "usuário",
+  patient: "paciente",
+  consultation: "consulta",
+  encounterDocument: "documento de atendimento",
+  letterhead: "papel timbrado",
+  documentTemplate: "modelo de documento",
+  savedPrompt: "prompt salvo",
+  assistantMemory: "memória do assistente",
+  knowledgeDocument: "base de conhecimento",
+  clinicalLibraryReview: "revisão clínica",
+  assistantThread: "conversa do assistente",
+  clinicService: "serviço",
+  clinicLocation: "local",
+  scheduleAvailability: "disponibilidade",
+  scheduleBlock: "bloqueio de agenda",
+  holidayPreference: "feriados",
+  waitlistEntry: "lista de espera",
+  patientGroup: "grupo de pacientes",
+  patientExtended: "cadastro ampliado",
+  pendingItem: "pendência",
+  notificationAlert: "notificação",
+  notificationPreferences: "preferências de notificação",
+  apiKey: "chave de API",
+  mcpServer: "servidor MCP",
+  googleCalendarBinding: "Google Agenda",
+  prescription: "receita",
+  examRequest: "pedido de exame",
+  examOrderItem: "item de exame",
+  patientDocument: "anexo do paciente",
+  patientSafetyEntry: "segurança clínica",
+  medicalCertificate: "atestado",
+  clinicalRevision: "revisão clínica",
+  pairingToken: "pareamento",
+  appointment: "agendamento",
+  clinicalSummary: "resumo clínico",
+  vitalSigns: "sinais vitais",
+  labResult: "resultado laboratorial",
+  acceptedScore: "escore clínico aceito",
+  transcriptFinal: "transcrição",
+  settings: "configurações",
+  session: "sessão",
+  vault: "cofre",
+  credential: "credencial",
+  verification: "verificação",
+  draft: "rascunho",
+};
+
+function matchesAuditSearch(entry: AuditEvent, nativeType: string, search: string): boolean {
+  return [
+    auditTypeLabel(entry.type),
+    auditTypeLabel(nativeType),
+    entry.type,
+    nativeType,
+    entry.entityType,
+    auditEntityLabels[entry.entityType] ?? "",
+    entry.entityId,
+    entry.actorUserId ?? "",
+    ...Object.values(entry.metadata).map((value) => JSON.stringify(value)),
+  ].some((value) => normalizeAuditSearch(value).includes(search));
+}
+
+function formatAuditCsvDate(date: string): string {
+  return new Date(date).toLocaleString("pt-BR");
+}
 
 const legacyAuditTypes: Record<string, string> = {
   PatientRegistered: "patient.created",
@@ -101,19 +186,83 @@ export class NativeAdministration {
   dashboard(input: unknown) {
     const { startsFrom, startsBefore, view } =
       Schema.decodeUnknownSync(dashboardQuerySchema)(input);
-    const window = calendarDayWindow(localCalendarDay(new Date()));
+    const canReadRecords = roleHasPermission(this.context.actor.role, "records:read");
+    if (view !== "queue" && !canReadRecords) throw new AppError("Permissão insuficiente.", 403);
+    if (view === "queue" && !roleHasPermission(this.context.actor.role, "schedule:read"))
+      throw new AppError("Permissão insuficiente.", 403);
+    const nowMs = Date.now();
+    const window = calendarDayWindow(localCalendarDay(new Date(nowMs)));
     const since = Date.parse(startsFrom ?? window.startsFrom);
     const until = Date.parse(startsBefore ?? window.startsBefore);
+    const allAppointments = this.context.list("appointment").map(({ entity }) => entity);
     const matches: { appointment: Appointment; timestamp: number }[] = [];
-    for (const { entity: appointment } of this.context.list("appointment")) {
+    for (const appointment of allAppointments) {
       const timestamp = Date.parse(appointment.startsAt);
       if (timestamp >= since && timestamp < until) matches.push({ appointment, timestamp });
     }
     matches.sort((a, b) => a.timestamp - b.timestamp);
     const appointments = matches.map(({ appointment }) => appointment);
+    if (!canReadRecords) {
+      return Schema.decodeUnknownSync(dashboardQueueOutputSchema)({
+        todayAppointments: appointments,
+      });
+    }
+    const archivedPatients = new Set(
+      this.context
+        .list("patientExtended")
+        .filter(({ entity }) => Boolean(entity.archivedAt))
+        .map(({ entity }) => entity.patientId),
+    );
+    const isActivePatient = (patientId: string | null | undefined) =>
+      !patientId || !archivedPatients.has(patientId);
+    const activeConsultations = this.context
+      .list("consultation")
+      .filter(({ entity }) => isActivePatient(entity.patientId));
+    const activeConsultationIds = new Set(activeConsultations.map(({ entity }) => entity.id));
+    const openEncounters = activeConsultations.filter(
+      ({ entity }) => entity.status === "in_progress",
+    ).length;
+    const undeliveredDocuments =
+      this.context
+        .list("prescription")
+        .filter(({ entity }) => isActivePatient(entity.patientId) && !entity.deliveredAt).length +
+      this.context
+        .list("examRequest")
+        .filter(({ entity }) => isActivePatient(entity.patientId) && !entity.deliveredAt).length +
+      this.context
+        .list("medicalCertificate")
+        .filter(({ entity }) => isActivePatient(entity.patientId) && !entity.deliveredAt).length +
+      this.context
+        .list("encounterDocument")
+        .filter(
+          ({ entity }) =>
+            isActivePatient(entity.patientId) &&
+            activeConsultationIds.has(entity.consultationId) &&
+            Boolean(entity.certification) &&
+            !entity.deliveredAt,
+        ).length;
+    const pendingExams = examTrackingPending(this.context).filter(
+      (item) => item.status === "open" && isActivePatient(item.patientId),
+    ).length;
+    const openPendingItems = this.context
+      .list("pendingItem")
+      .filter(({ entity }) => entity.status === "open" && isActivePatient(entity.patientId)).length;
+    const futureReturnAppointments = allAppointments.filter(
+      (appointment) =>
+        appointment.status === "scheduled" &&
+        Date.parse(appointment.startsAt) >= nowMs &&
+        /\bretorno\b/iu.test(appointment.reason),
+    ).length;
+    const worklist = {
+      openEncounters,
+      undeliveredDocuments,
+      pendingExams,
+      pendingReturns: openPendingItems + futureReturnAppointments,
+    };
     if (view === "queue")
       return Schema.decodeUnknownSync(dashboardQueueOutputSchema)({
         todayAppointments: appointments,
+        worklist,
       });
     const patients = searchNativePatients(this.context.vault, { limit: 5, offset: 0 });
     return Schema.decodeUnknownSync(dashboardOutputSchema)({
@@ -132,6 +281,7 @@ export class NativeAdministration {
         todayAppointments: appointments.length,
       },
       todayAppointments: appointments,
+      worklist,
       recentPatients: patients.patients,
     });
   }
@@ -180,12 +330,34 @@ export class NativeAdministration {
       }),
     );
   }
-  audit(input: unknown, unbounded = false) {
+  private scanAudit(
+    input: unknown,
+    options: { unbounded?: boolean; maxRows?: number; ignoreCursor?: boolean } = {},
+  ) {
     if (!roleHasPermission(this.context.actor.role, "audit:read"))
       throw new AppError("Permissão insuficiente.", 403);
-    const query = Schema.decodeUnknownSync(auditEventListQuerySchema)(input),
-      result: AuditEvent[] = [];
+    const query = Schema.decodeUnknownSync(auditEventListQuerySchema)(input);
+    const excludeReads = query.excludeReads === true || query.excludeReads === "true";
+    const searchTerm = query.search ? normalizeAuditSearch(query.search.trim()) : "";
+    const fromMs = query.from ? Date.parse(query.from) : null;
+    const toMs = query.to ? Date.parse(query.to) : null;
+    const cursor = options.ignoreCursor ? undefined : query.cursor;
+    const maxRows = options.unbounded ? Infinity : (options.maxRows ?? query.limit);
+    let seenCursor = !cursor;
+    const result: AuditEvent[] = [];
+    let hasMore = false;
     this.context.vault.visitFacts((fact, proof) => {
+      if (!seenCursor) {
+        if (fact.header.factId === cursor) seenCursor = true;
+        return true;
+      }
+      if (excludeReads && readAuditEventTypes.has(fact.content.type)) return true;
+      const publicType = publicAuditType(fact.content.type);
+      if (excludeReads && readAuditEventTypes.has(publicType)) return true;
+      if (query.type && publicType !== query.type && fact.content.type !== query.type) return true;
+      const recordedMs = Date.parse(fact.content.recordedAt);
+      if (fromMs !== null && recordedMs < fromMs) return true;
+      if (toMs !== null && recordedMs > toMs) return true;
       let entityType: AuditEntityType = "vault",
         entityId = fact.header.vaultId,
         patientId: string | null = null,
@@ -298,10 +470,14 @@ export class NativeAdministration {
           entityId = event.data.userId;
         }
       }
+      const actorUserId = fact.content.actorId === "system:vault" ? null : fact.content.actorId;
+      if (query.patientId && patientId !== query.patientId) return true;
+      if (query.actorUserId && actorUserId !== query.actorUserId) return true;
+      if (query.entityType && entityType !== query.entityType) return true;
       const entry = Schema.decodeUnknownSync(auditEventSchema)({
         id: fact.header.factId,
-        type: publicAuditType(fact.content.type),
-        actorUserId: fact.content.actorId === "system:vault" ? null : fact.content.actorId,
+        type: publicType,
+        actorUserId,
         patientId,
         consultationId,
         entityType,
@@ -318,18 +494,38 @@ export class NativeAdministration {
         hash: fact.contentHash,
         createdAt: fact.content.recordedAt,
       });
-      if (
-        (!query.patientId || entry.patientId === query.patientId) &&
-        (!query.actorUserId || entry.actorUserId === query.actorUserId) &&
-        (!query.type || entry.type === query.type || fact.content.type === query.type) &&
-        (!query.from || entry.createdAt >= query.from) &&
-        (!query.to || entry.createdAt <= query.to)
-      ) {
-        result.push(entry);
-        if (!unbounded && result.length === query.limit) return false;
+      if (searchTerm && !matchesAuditSearch(entry, fact.content.type, searchTerm)) return true;
+      if (Number.isFinite(maxRows) && result.length === maxRows) {
+        hasMore = true;
+        return false;
       }
+      result.push(entry);
       return true;
     }, "newest");
-    return result;
+    const nextCursor = hasMore ? (result.at(-1)?.id ?? null) : null;
+    return { auditEvents: result, nextCursor, hasMore };
+  }
+  audit(input: unknown, unbounded = false): AuditEvent[] {
+    return this.scanAudit(input, { unbounded }).auditEvents;
+  }
+  auditPage(input: unknown) {
+    return Schema.decodeUnknownSync(auditEventListOutputSchema)(this.scanAudit(input));
+  }
+  auditCsv(input: unknown): { csv: string; truncated: boolean } {
+    const { auditEvents, hasMore } = this.scanAudit(input, {
+      maxRows: maxAuditCsvRows,
+      ignoreCursor: true,
+    });
+    const csv = formatCsvDocument(
+      ["Data/Hora", "Ação", "Tipo", "Registro", "Usuário"],
+      auditEvents.map((event) => [
+        formatAuditCsvDate(event.createdAt),
+        auditTypeLabel(event.type),
+        event.entityType,
+        event.entityId,
+        event.actorUserId ?? "",
+      ]),
+    );
+    return { csv, truncated: hasMore };
   }
 }

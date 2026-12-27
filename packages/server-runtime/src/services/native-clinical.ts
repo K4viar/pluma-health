@@ -1,4 +1,12 @@
+import { createHash } from "node:crypto";
 import { parseClinicalEntity } from "@pluma/clinical-facts/record";
+import {
+  applyChartExportMinimization,
+  buildStoreZip,
+  renderReadableChartHtml,
+  sanitizeBundleFileName,
+} from "@pluma/clinical-domain/chart-export-bundle";
+import { listPatientAcceptedScores } from "@pluma/projections/longitudinal";
 import { NativeDocumentReviews } from "../native-clinical/document-review";
 import { hasVaultSession } from "../auth/local-auth";
 import { AppError } from "@pluma/shared/errors";
@@ -31,7 +39,13 @@ import type { Projection } from "@pluma/vault-store";
 import { StreamResolutionType } from "@pluma/vault-store";
 import { DeltaResolutionFactSchema } from "@pluma/contracts/vault-delta";
 import { NativeAdministration } from "../native-clinical/administration";
-import { chartExportSchema } from "@pluma/contracts/chart-export";
+import {
+  chartExportSchema,
+  type ChartExportAttachmentManifestItem,
+  type ChartExportRecipient,
+  type ChartExportRedactionItem,
+} from "@pluma/contracts/chart-export";
+import type { PatientDocument } from "@pluma/contracts/patient-document";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 
 // HTTP model requests and their deferred work retain the originating login, not just a user ID.
@@ -169,27 +183,31 @@ export class NativeClinicalRepository {
 
   readonly administration: NativeAdministration;
 
-  chart(patientId: string, purpose: string) {
-    this.context.writePermission();
+  private buildChartExportPayload(
+    patientId: string,
+    purpose: string,
+    recipient: ChartExportRecipient,
+    options: { embedBase64: boolean },
+  ) {
+    const hasAuditRead = roleHasPermission(this.context.actor.role, "audit:read");
+    if (recipient === "internal_full" && !hasAuditRead) {
+      throw new AppError(
+        "Permissão de auditoria necessária para exportação interna completa.",
+        403,
+      );
+    }
     const patient = this.context.patient(patientId);
-    this.context.vault.appendSystem(
-      prepareSystemAudit(
-        {
-          type: "PatientChartExported.v1",
-          actor: this.context.actor,
-          data: { patientId, purpose },
-        },
-        newId(),
-      ),
-      nativeSystemAuditReducer,
-    );
     const consultations = this.encounters.list(patientId),
       prescriptions = this.documents.prescriptions(patientId),
       examRequests = this.documents.exams(patientId),
       examOrderItems = examTrackingItems(this.context, patientId),
       medicalCertificates = this.documents.certificates(patientId),
       vitalSigns = this.structured.vitals(patientId),
-      safety = this.structured.safety(patientId);
+      safety = this.structured.safety(patientId),
+      labResults = this.structured.labs(patientId),
+      acceptedScores = listPatientAcceptedScores(this.context.vault, patientId),
+      extendedProfile = this.context.find("patientExtended", patientId)?.entity ?? null,
+      carePlan = this.workspaceOps.carePlan(patientId);
     const encounterIds = new Set(consultations.map(({ id }) => id));
     const encounterDocuments = this.context
       .list("encounterDocument", patientId)
@@ -207,29 +225,230 @@ export class NativeClinicalRepository {
       ...medicalCertificates.flatMap((row) => this.history("medicalCertificate", row.id)),
       ...safety.flatMap((row) => this.history("patientSafetyEntry", row.id)),
       ...vitalSigns.flatMap((row) => this.history("vitalSigns", row.id)),
-      ...this.structured.labs(patientId).flatMap((row) => this.history("labResult", row.id)),
+      ...labResults.flatMap((row) => this.history("labResult", row.id)),
     ];
-    return Schema.decodeUnknownSync(chartExportSchema)({
+
+    const archives = this.documents.archives(patientId);
+    const archiveById = new Map(archives.map((doc) => [doc.id, doc]));
+    const detachedSignatureIds = new Set<string>();
+    for (const doc of archives) {
+      if (doc.signedPdf?.detachedSignature && doc.signedPdf.detachedSignatureDocumentId) {
+        detachedSignatureIds.add(doc.signedPdf.detachedSignatureDocumentId);
+      }
+    }
+
+    const redactionReport: ChartExportRedactionItem[] = [];
+    const attachmentManifest: ChartExportAttachmentManifestItem[] = [];
+    const patientDocuments: PatientDocument[] = [];
+    const bundleFiles: { path: string; data: Buffer; sha256: string }[] = [];
+    const bundledPaths = new Set<string>();
+
+    const addBundleFile = (path: string, bytes: Buffer, sha256: string) => {
+      if (bundledPaths.has(path)) return;
+      bundledPaths.add(path);
+      bundleFiles.push({ path, data: bytes, sha256 });
+    };
+
+    try {
+      for (const doc of archives) {
+        if (doc.documentType === "consultation_audio") {
+          patientDocuments.push({ ...doc, contentBase64: "" });
+          redactionReport.push({
+            section: `patientDocuments.${doc.id}`,
+            reason:
+              "Gravação de áudio omitida da exportação portável para evitar sobrecarga de memória; baixe o arquivo original no prontuário.",
+          });
+          continue;
+        }
+
+        if (detachedSignatureIds.has(doc.id)) {
+          if (options.embedBase64) {
+            const sigFile = this.documents.archiveFile(doc.id, "original");
+            try {
+              patientDocuments.push({ ...doc, contentBase64: sigFile.file.toString("base64") });
+            } finally {
+              sigFile.file.fill(0);
+            }
+          } else {
+            patientDocuments.push({ ...doc, contentBase64: "" });
+          }
+          continue;
+        }
+
+        const original = this.documents.archiveFile(doc.id, "original");
+        let originalManaged = false;
+        try {
+          const sha256 = createHash("sha256").update(original.file).digest("hex");
+          const bundlePath = `anexos/${doc.id}-${sanitizeBundleFileName(doc.fileName)}`;
+
+          let detachedSignatureBundlePath: string | undefined;
+          let detachedSignatureSha256: string | undefined;
+          const detached = doc.signedPdf?.detachedSignature;
+          if (detached && doc.signedPdf?.detachedSignatureDocumentId) {
+            const sig = this.documents.archiveFile(doc.id, "signature", detached.sha256);
+            const sigDoc = archiveById.get(detached.id);
+            const sigName = sigDoc?.fileName ?? sig.fileName;
+            detachedSignatureBundlePath = `anexos/${detached.id}-${sanitizeBundleFileName(sigName)}`;
+            detachedSignatureSha256 = detached.sha256;
+            if (options.embedBase64) {
+              sig.file.fill(0);
+            } else {
+              addBundleFile(detachedSignatureBundlePath, sig.file, detached.sha256);
+            }
+          }
+
+          attachmentManifest.push({
+            documentId: doc.id,
+            fileName: doc.fileName,
+            bundlePath,
+            mimeType: doc.mimeType,
+            sizeBytes: doc.sizeBytes,
+            sha256,
+            signedPdf: Boolean(doc.signedPdf),
+            ...(detachedSignatureBundlePath ? { detachedSignatureBundlePath } : {}),
+            ...(detachedSignatureSha256 ? { detachedSignatureSha256 } : {}),
+          });
+
+          if (options.embedBase64) {
+            patientDocuments.push({ ...doc, contentBase64: original.file.toString("base64") });
+          } else {
+            patientDocuments.push({ ...doc, contentBase64: "" });
+            addBundleFile(bundlePath, original.file, sha256);
+            originalManaged = true;
+          }
+        } finally {
+          if (!originalManaged) original.file.fill(0);
+        }
+      }
+    } catch (error) {
+      for (const file of bundleFiles) file.data.fill(0);
+      throw error;
+    }
+
+    const includeAudit =
+      hasAuditRead && (recipient === "internal_full" || recipient === "legal_archive");
+    if (!hasAuditRead && recipient === "legal_archive") {
+      redactionReport.push({
+        section: "auditEvents",
+        reason:
+          "Eventos de auditoria omitidos porque a conta atual não possui permissão de leitura de auditoria.",
+      });
+    }
+    const raw = Schema.decodeUnknownSync(chartExportSchema)({
+      schemaVersion: 2,
+      recipient,
+      purpose,
       exportedAt: new Date().toISOString(),
       patient,
+      extendedProfile,
       clinicalSummary: this.structured.summary(patientId),
       vitalSigns,
+      labResults,
+      acceptedScores,
       consultations,
       encounterDocuments,
       prescriptions,
       examRequests,
       examOrderItems,
-      patientDocuments: this.documents
-        .archives(patientId)
-        .map((document) => this.documents.archive(document.id)),
+      patientDocuments,
+      attachmentManifest,
       medicalCertificates,
       patientSafetyEntries: safety,
-      carePlan: this.workspaceOps.carePlan(patientId),
+      carePlan,
       clinicalRevisions: revisions,
-      auditEvents: roleHasPermission(this.context.actor.role, "audit:read")
-        ? this.administration.audit({ patientId, limit: 100 }, true)
-        : [],
+      auditEvents: includeAudit ? this.administration.audit({ patientId, limit: 100 }, true) : [],
+      redactionReport,
     });
+
+    const chart = Schema.decodeUnknownSync(chartExportSchema)(
+      applyChartExportMinimization(raw, recipient),
+    );
+    return { patient, chart, bundleFiles };
+  }
+
+  chart(patientId: string, purpose: string, recipient?: ChartExportRecipient) {
+    this.context.writePermission();
+    this.context.patient(patientId);
+    const hasAuditRead = roleHasPermission(this.context.actor.role, "audit:read");
+    const resolvedRecipient: ChartExportRecipient =
+      recipient ?? (hasAuditRead ? "internal_full" : "patient");
+    this.context.vault.appendSystem(
+      prepareSystemAudit(
+        {
+          type: "PatientChartExported.v1",
+          actor: this.context.actor,
+          data: { patientId, purpose, recipient: resolvedRecipient, format: "json" },
+        },
+        newId(),
+      ),
+      nativeSystemAuditReducer,
+    );
+    return this.buildChartExportPayload(patientId, purpose, resolvedRecipient, {
+      embedBase64: true,
+    }).chart;
+  }
+
+  chartBundle(patientId: string, purpose: string, recipient?: ChartExportRecipient) {
+    this.context.writePermission();
+    this.context.patient(patientId);
+    const hasAuditRead = roleHasPermission(this.context.actor.role, "audit:read");
+    const resolvedRecipient: ChartExportRecipient =
+      recipient ?? (hasAuditRead ? "internal_full" : "patient");
+    this.context.vault.appendSystem(
+      prepareSystemAudit(
+        {
+          type: "PatientChartExported.v1",
+          actor: this.context.actor,
+          data: { patientId, purpose, recipient: resolvedRecipient, format: "bundle" },
+        },
+        newId(),
+      ),
+      nativeSystemAuditReducer,
+    );
+    const { patient, chart, bundleFiles } = this.buildChartExportPayload(
+      patientId,
+      purpose,
+      resolvedRecipient,
+      { embedBase64: false },
+    );
+    try {
+      const encoder = new TextEncoder();
+      const jsonBytes = encoder.encode(JSON.stringify(chart, null, 2));
+      const htmlBytes = encoder.encode(renderReadableChartHtml(chart));
+      const jsonSha256 = createHash("sha256").update(jsonBytes).digest("hex");
+      const htmlSha256 = createHash("sha256").update(htmlBytes).digest("hex");
+
+      const manifest = {
+        schemaVersion: 2,
+        exportedAt: chart.exportedAt,
+        patientId: patient.id,
+        recipient: resolvedRecipient,
+        purpose,
+        files: [
+          { path: "prontuario.json", sizeBytes: jsonBytes.byteLength, sha256: jsonSha256 },
+          { path: "prontuario.html", sizeBytes: htmlBytes.byteLength, sha256: htmlSha256 },
+          ...bundleFiles.map((file) => ({
+            path: file.path,
+            sizeBytes: file.data.byteLength,
+            sha256: file.sha256,
+          })),
+        ],
+        attachments: chart.attachmentManifest,
+        redactionReport: chart.redactionReport,
+      };
+      const manifestBytes = encoder.encode(JSON.stringify(manifest, null, 2));
+      const bytes = buildStoreZip([
+        { name: "manifest.json", data: manifestBytes },
+        { name: "prontuario.json", data: jsonBytes },
+        { name: "prontuario.html", data: htmlBytes },
+        ...bundleFiles.map((file) => ({ name: file.path, data: file.data })),
+      ]);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const fileName = `prontuario-${sanitizeBundleFileName(patient.fullName)}-${resolvedRecipient}.zip`;
+      return { fileName, bytes, sha256 };
+    } finally {
+      for (const file of bundleFiles) file.data.fill(0);
+    }
   }
 }
 export interface NativeClinicalServiceShape {

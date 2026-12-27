@@ -338,7 +338,7 @@ function Shell({ userName, role, variant = clinicalShellVariant }: AppShellProps
   const [paletteOpen, setPaletteOpen] = useState(false);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const clinical = variant.kind === "clinical";
-  useCommandPaletteShortcut(clinical ? pathname : null, openPalette);
+  useCommandPaletteShortcut(clinical ? pathname : null, role, openPalette);
   const [helpOpen, setHelpOpen] = useState(false);
   const showHelp = useCallback(() => setHelpOpen(true), []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -561,7 +561,9 @@ function SidebarContents({
   const navigate = useNavigate();
   const performance = usePerformanceMode();
   const items = quickCreate.filter((item) => canSeeTarget(role, item));
-  const groups = native ? [{ label: "Cofre", links: nativeLinks }] : navigationGroups;
+  const groups = (native ? [{ label: "Cofre", links: nativeLinks }] : navigationGroups)
+    .map((group) => ({ ...group, links: group.links.filter((link) => canSeeTarget(role, link)) }))
+    .filter((group) => group.links.length > 0);
 
   return (
     <>
@@ -618,22 +620,20 @@ function SidebarContents({
                 </p>
               )
             ) : null}
-            {links
-              .filter((link) => canSeeTarget(role, link))
-              .map(({ to, label: labelLocal, icon: Icon }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  activeOptions={{ exact: to === "/", includeSearch: false }}
-                  aria-label={collapsed ? labelLocal : undefined}
-                  title={collapsed ? labelLocal : undefined}
-                  className={`flex min-h-10 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary lg:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
-                  onClick={onNavigate}
-                >
-                  <Icon size={15} aria-hidden="true" className="shrink-0" />
-                  {collapsed ? null : labelLocal}
-                </Link>
-              ))}
+            {links.map(({ to, label: labelLocal, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                activeOptions={{ exact: to === "/", includeSearch: false }}
+                aria-label={collapsed ? labelLocal : undefined}
+                title={collapsed ? labelLocal : undefined}
+                className={`flex min-h-10 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary lg:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
+                onClick={onNavigate}
+              >
+                <Icon size={15} aria-hidden="true" className="shrink-0" />
+                {collapsed ? null : labelLocal}
+              </Link>
+            ))}
           </div>
         ))}
       </nav>
@@ -752,9 +752,12 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
             `${lockShortcut} bloqueia a sessão atual`,
             "Ctrl+S salva a evolução ou documento adicional aberto",
             `${searchShortcut} abre a busca global, o comando rápido no prontuário ou a busca de calculadoras`,
+            "Ctrl+Shift+K abre a busca global de pacientes e telas em qualquer página",
             "Esc fecha painéis abertos",
-            "Alt+N inicia uma nova consulta",
-            "Alt+P abre receitas",
+            "Alt+N abre a aba Consulta no prontuário",
+            "Alt+P abre a aba Receitas",
+            "Alt+E abre a aba Exames",
+            "Alt+A abre a aba Atestados",
           ]}
         />
 
@@ -799,6 +802,7 @@ function roleLabel(role: Role): string {
     admin: "Administrador",
     clinician: "Médico/Clínico",
     viewer: "Somente leitura",
+    reception: "Recepção",
   }[role];
 }
 
@@ -852,7 +856,7 @@ function MedCalcLayout({ role }: { role: Role }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
-  useCommandPaletteShortcut(pathname, openPalette);
+  useCommandPaletteShortcut(pathname, role, openPalette);
   const { triggerSessionLock, lockingSession, inactivityMinutes } =
     useSessionLock(clinicalShellVariant);
 
