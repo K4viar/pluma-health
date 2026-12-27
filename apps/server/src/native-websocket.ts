@@ -17,12 +17,47 @@ const target: WebSocketTicketTarget = { purpose: "events" };
 const decodeServerMessage = Schema.decodeUnknownSync(serverWebSocketMessageSchema);
 const decodeClientMessage = Schema.decodeUnknownSync(clientWebSocketMessageSchema);
 
+const receptionScheduleEntityTypes = new Set([
+  "appointment",
+  "waitlistEntry",
+  "clinicLocation",
+  "clinicService",
+  "scheduleAvailability",
+  "scheduleBlock",
+  "holidayPreference",
+]);
+
 const allowed = (event: PublishedServerEvent, session: VaultSessionInfo) => {
+  const canReadRecords = roleHasPermission(session.user.role, "records:read");
+  if (!canReadRecords) {
+    if (event.event.type === "server.ready" || event.event.type === "vault.security.changed")
+      return true;
+    if (event.event.type !== "record.changed" || event.event.draft) return false;
+    const { audience } = event;
+    const { entityType } = event.event;
+    if (entityType === "notificationAlert") {
+      return audience.type === "user" && audience.userId === session.user.id;
+    }
+    if (entityType === "patient") {
+      return (
+        roleHasPermission(session.user.role, "patients:read") &&
+        audience.type === "permission" &&
+        (audience.permission === "records:read" || audience.permission === "patients:read")
+      );
+    }
+    if (receptionScheduleEntityTypes.has(entityType)) {
+      return (
+        roleHasPermission(session.user.role, "schedule:read") &&
+        audience.type === "permission" &&
+        (audience.permission === "records:read" || audience.permission === "schedule:read")
+      );
+    }
+    return false;
+  }
   if (
     event.event.type === "record.changed" &&
     event.event.draft &&
-    (event.event.draft.authorUserId !== session.user.id ||
-      !roleHasPermission(session.user.role, "records:read"))
+    event.event.draft.authorUserId !== session.user.id
   )
     return false;
   const audience = event.audience;

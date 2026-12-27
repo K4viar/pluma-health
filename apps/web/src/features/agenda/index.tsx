@@ -55,12 +55,13 @@ export function AgendaPage({
   const actor = session.data?.user;
   const role = actor?.role ?? "viewer";
   const canWrite = roleHasPermission(role, "clinical:write");
+  const canSchedule = roleHasPermission(role, "schedule:write");
   const canRegisterPatient = roleHasPermission(role, "patients:write");
   const routedPatientId = newAppointment && !seed && requestedPatientId ? requestedPatientId : "";
   const routedPatient = useQuery({
     queryKey: queryKeys.patient(routedPatientId),
     queryFn: () => getPatient(routedPatientId),
-    enabled: canWrite && Boolean(routedPatientId),
+    enabled: canSchedule && Boolean(routedPatientId),
   });
   const professionals = useQuery({
     queryKey: schedule.scheduleKeys.resource("professionals"),
@@ -117,7 +118,7 @@ export function AgendaPage({
   const newSeed = {
     startsAt:
       selectedDate === todayLocalDate() ? localDateTimeInput(new Date()) : selectedDate + "T09:00",
-    clinicianUserId: clinician || actor?.id,
+    clinicianUserId: clinician || (canWrite ? actor?.id : professionals.data?.[0]?.id),
   };
 
   const updateSearch = (next: { date?: string | null; status?: AppointmentStatus | null }) => {
@@ -164,7 +165,7 @@ export function AgendaPage({
               <Settings2 size={16} aria-hidden="true" /> Configurações da agenda
             </Link>
           ) : null}
-          {canWrite ? (
+          {canSchedule ? (
             <Button
               type="button"
               className="order-first w-full sm:order-none sm:w-auto"
@@ -211,6 +212,7 @@ export function AgendaPage({
           blocks={scheduleBlocks}
           blocksFailed={blocks.isError}
           canWrite={canWrite}
+          canSchedule={canSchedule}
           actions={actions}
           offset={offset}
           setOffset={setOffset}
@@ -237,7 +239,7 @@ export function AgendaPage({
             blocks={scheduleBlocks}
             holidays={holidays.data ?? []}
             onInspect={(id, anchor) => setInspection({ id, anchor })}
-            onCreate={canWrite ? (startsAt) => setSeed({ ...newSeed, startsAt }) : undefined}
+            onCreate={canSchedule ? (startsAt) => setSeed({ ...newSeed, startsAt }) : undefined}
           />
         </>
       )}
@@ -261,7 +263,12 @@ export function AgendaPage({
           {inspected.teamContext ? (
             <p className="text-sm text-clinical-muted">{inspected.teamContext}</p>
           ) : null}
-          <AppointmentActions appointment={inspected} canWrite={canWrite} actions={actions} />
+          <AppointmentActions
+            appointment={inspected}
+            canWrite={canWrite}
+            canSchedule={canSchedule}
+            actions={actions}
+          />
           {actions.start.error || actions.updateStatus.error ? (
             <p role="alert">{(actions.start.error ?? actions.updateStatus.error)?.message}</p>
           ) : null}
@@ -269,7 +276,7 @@ export function AgendaPage({
       ) : null}
       {waitlistOpen ? (
         <WaitlistDrawer
-          canWrite={canWrite}
+          canWrite={canSchedule}
           onClose={() => setWaitlistOpen(false)}
           professionals={professionals.data ?? []}
           onBook={(entry) => {
@@ -284,7 +291,7 @@ export function AgendaPage({
           }}
         />
       ) : null}
-      {canWrite && (seed || newAppointment) ? (
+      {canSchedule && (seed || newAppointment) ? (
         routedPatientId && !routedPatient.isSuccess ? (
           <ScheduleDialog title="Novo agendamento" onClose={closeAppointment} drawer>
             {routedPatient.isError ? (

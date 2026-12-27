@@ -186,7 +186,10 @@ export function registerNativeRequestSecurity(
                   ))
               ? 16 * 1024 * 1024
               : (c.req.method === "POST" || c.req.method === "PATCH") &&
-                  c.req.path.startsWith("/api/letterheads")
+                  (c.req.path.startsWith("/api/letterheads") ||
+                    (c.req.method === "POST" &&
+                      (c.req.path === "/api/imports/patients/preview" ||
+                        c.req.path === "/api/imports/patients/apply")))
                 ? 4 * 1024 * 1024
                 : c.req.method === "POST" && c.req.path === "/api/library/knowledge"
                   ? 2 * 1024 * 1024

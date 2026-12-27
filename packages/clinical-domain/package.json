@@ -10,6 +10,8 @@
     "./prescription-regime": "./src/prescription-regime.ts",
     "./lab-measurement": "./src/lab-measurement.ts",
     "./clinic-calendar": "./src/clinic-calendar.ts",
+    "./chart-export-bundle": "./src/chart-export-bundle.ts",
+    "./patient-import": "./src/patient-import.ts",
     "./document-purpose": "./src/document-purpose.ts",
     "./payload": "./src/payload.ts",
     "./schedule-slots": "./src/schedule-slots.ts",

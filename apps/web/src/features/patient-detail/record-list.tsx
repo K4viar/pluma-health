@@ -1,7 +1,85 @@
-import { ChevronDown } from "lucide-react";
+import type { DeliverableDocumentType } from "@pluma/contracts/clinical/document-delivery";
+import { useToast } from "@pluma/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, ChevronDown, Circle } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { EmptyState } from "../../components/ui/primitives";
+import { Button, EmptyState } from "../../components/ui/primitives";
+import { queryKeys, recordDocumentDelivery } from "../../lib/api";
 import { SectionAnchor } from "./section-anchor";
+
+export function DocumentDeliveryToggle({
+  documentType,
+  documentId,
+  deliveredAt,
+  canWrite,
+  onUpdated,
+}: {
+  documentType: DeliverableDocumentType;
+  documentId: string;
+  deliveredAt?: string | null | undefined;
+  canWrite: boolean;
+  onUpdated: () => Promise<unknown> | void;
+}) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const delivered = Boolean(deliveredAt);
+  const mutation = useMutation({
+    mutationFn: (nextDelivered: boolean) =>
+      recordDocumentDelivery({ documentType, documentId, delivered: nextDelivered }),
+    onSuccess: async (result) => {
+      toast({
+        title: result.deliveredAt
+          ? "Documento marcado como entregue."
+          : "Marcação de entrega removida.",
+        tone: "success",
+      });
+      await Promise.all([
+        Promise.resolve(onUpdated()),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+      ]);
+    },
+    onError: (error) => {
+      toast({
+        title: error instanceof Error ? error.message : "Não foi possível atualizar a entrega.",
+        tone: "danger",
+      });
+    },
+  });
+
+  if (!canWrite) {
+    if (!deliveredAt) return null;
+    return (
+      <span className="no-print inline-flex items-center gap-1 text-xs font-medium text-clinical-success-ink">
+        <CheckCircle2 size={14} aria-hidden="true" />
+        Entregue em {new Date(deliveredAt).toLocaleDateString("pt-BR")}
+      </span>
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={delivered ? "secondary" : "ghost"}
+      className="no-print"
+      disabled={mutation.isPending}
+      aria-pressed={delivered}
+      title={
+        deliveredAt
+          ? `Entregue em ${new Date(deliveredAt).toLocaleString("pt-BR")}`
+          : "Registrar entrega ao paciente"
+      }
+      onClick={() => mutation.mutate(!delivered)}
+    >
+      {delivered ? (
+        <CheckCircle2 size={14} aria-hidden="true" className="text-clinical-success-ink" />
+      ) : (
+        <Circle size={14} aria-hidden="true" />
+      )}
+      {delivered ? "Entregue" : "Marcar como entregue"}
+    </Button>
+  );
+}
 
 type RecordItem = {
   id: string;

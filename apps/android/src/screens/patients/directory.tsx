@@ -33,6 +33,7 @@ import {
 } from "../../ui";
 import { DateField } from "../../date-field";
 import { Load, Row } from "../controls";
+import { PatientImportDialog } from "./import";
 
 const sexes = [
   ["female", "Feminino"],
@@ -163,11 +164,14 @@ export function PatientDirectory({
   startNew,
 }: ScreenProps & { startNew?: boolean }) {
   const queryClient = useQueryClient();
-  const canRead = roleHasPermission(user.role, "records:read");
+  const canReadPatients = roleHasPermission(user.role, "patients:read");
+  const canReadGroups = roleHasPermission(user.role, "records:read");
   const canWrite = roleHasPermission(user.role, "patients:write");
+  const canManageGroups = roleHasPermission(user.role, "clinical:write");
   const [searchText, setSearch] = useState("");
   const search = useDeferredValue(searchText);
   const [registering, setRegistering] = useState(Boolean(startNew && canWrite));
+  const [importing, setImporting] = useState(false);
   const [groupEditing, setGroupEditing] = useState<PatientGroup | "new" | null>(null);
   const [groupColor, setGroupColor] = useState("sage");
   const [groupDescription, setGroupDescription] = useState("");
@@ -178,12 +182,12 @@ export function PatientDirectory({
   const [limit, setLimit] = useState(25);
   const groups = useQuery({
     queryKey: ["patient-groups"],
-    enabled: canRead,
+    enabled: canReadGroups,
     queryFn: () => hub.request("/api/patient-groups", patientGroupsSchema),
   });
   const patients = useQuery({
     queryKey: [...patientDirectoryPrefix, search, groupId, order, missing, limit],
-    enabled: canRead,
+    enabled: canReadPatients,
     queryFn: ({ signal }) =>
       hub.request(
         "/api/patient-directory/search",
@@ -232,7 +236,7 @@ export function PatientDirectory({
       await invalidatePatientDirectory(queryClient);
     },
   });
-  if (!canRead)
+  if (!canReadPatients)
     return (
       <Screen title="Pacientes" hideTitle>
         <Message error>Acesso indisponível.</Message>
@@ -252,10 +256,25 @@ export function PatientDirectory({
       }
       action={
         canWrite ? (
-          <Action icon="user-plus" label="Novo paciente" onPress={() => setRegistering(true)} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Action
+              secondary
+              icon="file-text"
+              label="Importar pacientes"
+              onPress={() => setImporting(true)}
+            />
+            <Action icon="user-plus" label="Novo paciente" onPress={() => setRegistering(true)} />
+          </View>
         ) : undefined
       }
     >
+      {importing && canWrite && (
+        <PatientImportDialog
+          hub={hub}
+          onClose={() => setImporting(false)}
+          onImported={() => invalidatePatientDirectory(queryClient)}
+        />
+      )}
       {registering && canWrite && (
         <Dialog title="Novo paciente" onClose={() => setRegistering(false)}>
           <PatientDemographics
@@ -298,59 +317,65 @@ export function PatientDirectory({
               }}
             />
 
-            {groups.error && <Message error>{groups.error.message}</Message>}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              <FilterChip
-                label="Todos os grupos"
-                active={!groupId}
-                onPress={() => {
-                  setGroupId(undefined);
-                  setLimit(25);
-                }}
-              />
+            {canReadGroups ? (
+              <>
+                {groups.error && <Message error>{groups.error.message}</Message>}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  <FilterChip
+                    label="Todos os grupos"
+                    active={!groupId}
+                    onPress={() => {
+                      setGroupId(undefined);
+                      setLimit(25);
+                    }}
+                  />
 
-              {groups.data?.groups.map((group) => (
-                <FilterChip
-                  key={group.id}
-                  label={group.name}
-                  active={group.id === groupId}
-                  onPress={() => {
-                    setGroupId(group.id);
-                    setLimit(25);
-                  }}
-                />
-              ))}
-              {canWrite && (
-                <Action
-                  size="sm"
-                  variant="ghost"
-                  icon="plus"
-                  label="Novo grupo"
-                  onPress={() => {
-                    setGroupName("");
-                    setGroupColor("sage");
-                    setGroupDescription("");
-                    setGroupEditing("new");
-                  }}
-                />
-              )}
-              {canWrite && groupId && groups.data?.groups.find((group) => group.id === groupId) ? (
-                <Action
-                  size="sm"
-                  variant="secondary"
-                  label="Editar grupo"
-                  onPress={() => {
-                    const group = groups.data?.groups.find((g) => g.id === groupId);
-                    if (group) {
-                      setGroupName(group.name);
-                      setGroupColor(group.color);
-                      setGroupDescription(group.description);
-                      setGroupEditing(group);
-                    }
-                  }}
-                />
-              ) : null}
-            </View>
+                  {groups.data?.groups.map((group) => (
+                    <FilterChip
+                      key={group.id}
+                      label={group.name}
+                      active={group.id === groupId}
+                      onPress={() => {
+                        setGroupId(group.id);
+                        setLimit(25);
+                      }}
+                    />
+                  ))}
+                  {canManageGroups && (
+                    <Action
+                      size="sm"
+                      variant="ghost"
+                      icon="plus"
+                      label="Novo grupo"
+                      onPress={() => {
+                        setGroupName("");
+                        setGroupColor("sage");
+                        setGroupDescription("");
+                        setGroupEditing("new");
+                      }}
+                    />
+                  )}
+                  {canManageGroups &&
+                  groupId &&
+                  groups.data?.groups.find((group) => group.id === groupId) ? (
+                    <Action
+                      size="sm"
+                      variant="secondary"
+                      label="Editar grupo"
+                      onPress={() => {
+                        const group = groups.data?.groups.find((g) => g.id === groupId);
+                        if (group) {
+                          setGroupName(group.name);
+                          setGroupColor(group.color);
+                          setGroupDescription(group.description);
+                          setGroupEditing(group);
+                        }
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </>
+            ) : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {(
                 [
@@ -376,7 +401,7 @@ export function PatientDirectory({
             </View>
           </>
         ) : null}
-        {canWrite && groupEditing && (
+        {canManageGroups && groupEditing && (
           <Dialog
             title={groupEditing === "new" ? "Novo grupo" : "Editar grupo"}
             onClose={() => setGroupEditing(null)}

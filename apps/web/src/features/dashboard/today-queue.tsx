@@ -10,12 +10,14 @@ export function TodayQueue({
   actions,
   appointments,
   canWrite,
+  canSchedule = canWrite,
   nextAppointmentId,
   now,
 }: {
   actions: ReturnType<typeof useAppointmentActions>;
   appointments: readonly Appointment[];
   canWrite: boolean;
+  canSchedule?: boolean;
   nextAppointmentId: string | null;
   now: number;
 }) {
@@ -47,7 +49,25 @@ export function TodayQueue({
                 as="article"
                 key={appointment.id}
                 aria-label={`Agendamento de ${appointment.patientName}`}
-                className={`flex min-w-0 flex-col gap-2 rounded-md border border-clinical-border px-2.5 py-2 ${
+                tabIndex={patientId ? 0 : undefined}
+                onKeyDown={
+                  patientId
+                    ? (event) => {
+                        if (
+                          event.key !== "Enter" ||
+                          event.defaultPrevented ||
+                          event.target !== event.currentTarget
+                        )
+                          return;
+                        event.preventDefault();
+                        void navigate({
+                          to: "/patients/$patientId",
+                          params: { patientId },
+                        });
+                      }
+                    : undefined
+                }
+                className={`flex min-w-0 flex-col gap-2 rounded-md border border-clinical-border px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-clinical-primary ${
                   next ? "border-clinical-primary/30 bg-clinical-primary/5" : ""
                 }`}
                 onActivate={
@@ -106,6 +126,7 @@ export function TodayQueue({
                   <AppointmentActions
                     appointment={appointment}
                     canWrite={canWrite}
+                    canSchedule={canSchedule}
                     actions={actions}
                     align="start"
                     primaryStart={next}

@@ -37,9 +37,9 @@ export const navigationGroups: { label: string; links: readonly NavigationTarget
     label: "Principal",
     links: [
       { label: "Painel", to: "/", icon: House },
-      { label: "Agenda", to: "/agenda", icon: CalendarDays },
-      { label: "Atendimentos", to: "/encounters", icon: ClipboardList },
-      { label: "Pacientes", to: "/patients", icon: Users, permission: "records:read" },
+      { label: "Agenda", to: "/agenda", icon: CalendarDays, permission: "schedule:read" },
+      { label: "Atendimentos", to: "/encounters", icon: ClipboardList, permission: "records:read" },
+      { label: "Pacientes", to: "/patients", icon: Users, permission: "patients:read" },
     ],
   },
   {
@@ -57,16 +57,16 @@ export const navigationGroups: { label: string; links: readonly NavigationTarget
         icon: Mic,
         permission: "clinical:write",
       },
-      { label: "Biblioteca", to: "/library", icon: BookOpen },
-      { label: "MedCalc", to: "/calculators", icon: Calculator },
+      { label: "Biblioteca", to: "/library", icon: BookOpen, permission: "records:read" },
+      { label: "MedCalc", to: "/calculators", icon: Calculator, permission: "records:read" },
     ],
   },
   {
     label: "Gestão",
     links: [
-      { label: "Pendências", to: "/pending", icon: ListTodo },
+      { label: "Pendências", to: "/pending", icon: ListTodo, permission: "records:read" },
       { label: "Auditoria", to: "/audit", icon: FileClock, permission: "audit:read" },
-      { label: "Configurações", to: "/settings", icon: Settings, permission: "settings:read" },
+      { label: "Configurações", to: "/settings", icon: Settings },
     ],
   },
 ];
@@ -91,7 +91,7 @@ export const quickCreate: readonly NavigationTarget[] = [
     to: "/agenda",
     search: { new: "1" },
     icon: CalendarDays,
-    permission: "clinical:write",
+    permission: "schedule:write",
   },
 ];
 
@@ -103,14 +103,15 @@ export function targetHref(target: NavigationTarget) {
   return target.search ? `${target.to}?${new URLSearchParams(target.search)}` : target.to;
 }
 
-export function useCommandPaletteShortcut(pathname: string | null, onOpen: () => void) {
+export function useCommandPaletteShortcut(pathname: string | null, role: Role, onOpen: () => void) {
   useEffect(() => {
     if (!pathname) return undefined;
-    const localShortcut =
-      /^\/patients\/[^/]+\/?$/u.test(pathname) ||
-      (/^\/calculators\/[^/]+\/?$/u.test(pathname) &&
-        pathname.replace(/\/$/u, "") !== "/calculators/about");
-    if (localShortcut) return undefined;
+    const onPatientChart = /^\/patients\/[^/]+\/?$/u.test(pathname);
+    const onCalculatorDetail =
+      /^\/calculators\/[^/]+\/?$/u.test(pathname) &&
+      pathname.replace(/\/$/u, "") !== "/calculators/about";
+    const localCtrlK =
+      onCalculatorDetail || (onPatientChart && roleHasPermission(role, "clinical:write"));
 
     function onKeyDown(event: KeyboardEvent) {
       if (
@@ -119,17 +120,17 @@ export function useCommandPaletteShortcut(pathname: string | null, onOpen: () =>
         event.isComposing ||
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
-        event.shiftKey ||
         event.key.toLowerCase() !== "k" ||
         document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
       )
         return;
+      if (!event.shiftKey && localCtrlK) return;
       event.preventDefault();
       onOpen();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [pathname, onOpen]);
+  }, [pathname, role, onOpen]);
 }
 
 type Command = { id: string; label: string; detail?: string; icon: ReactNode; run: () => void };
@@ -159,7 +160,8 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
   const listId = useId();
   const term = query.trim();
   const debouncedTerm = useDebouncedValue(term);
-  const canSearchPatients = roleHasPermission(role, "records:read") && term.length >= 2;
+  const canReadClinical = roleHasPermission(role, "records:read");
+  const canSearchPatients = roleHasPermission(role, "patients:read") && term.length >= 2;
   const patients = useQuery({
     queryKey: queryKeys.patients(debouncedTerm, 0, 6),
     queryFn: ({ signal }) => listPatients(debouncedTerm, { limit: 6 }, signal),
@@ -175,11 +177,12 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
   } = useQuery({
     queryKey: ["calculator-catalog"],
     queryFn: loadCatalog,
+    enabled: canReadClinical,
     staleTime: Infinity,
     retry: false,
   });
   const calculatorItems =
-    catalog && term.length >= 2
+    canReadClinical && catalog && term.length >= 2
       ? calculatorPaletteItems(
           catalog.searchCatalog(catalog.CATALOG, { search: term, category: null }).slice(0, 6),
         )
@@ -249,7 +252,7 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
   const activeOptionId = activeCommand ? `${listId}-${activeIndex}` : undefined;
   const waiting =
     (canSearchPatients && (term !== debouncedTerm || patients.isFetching)) ||
-    (term.length >= 2 && catalogPending);
+    (canReadClinical && term.length >= 2 && catalogPending);
   const searchError = canSearchPatients && term === debouncedTerm && patients.isError;
 
   useEffect(() => {
@@ -307,9 +310,11 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
           }}
         />
       </div>
-      {term.length === 1 && roleHasPermission(role, "records:read") && commands.length ? (
+      {term.length === 1 && roleHasPermission(role, "patients:read") && commands.length ? (
         <output className="block border-b border-clinical-border px-5 py-2 text-xs text-clinical-muted">
-          Digite ao menos 2 letras para buscar pacientes e calculadoras.
+          {canReadClinical
+            ? "Digite ao menos 2 letras para buscar pacientes e calculadoras."
+            : "Digite ao menos 2 letras para buscar pacientes."}
         </output>
       ) : null}
       {/* eslint-disable jsx-a11y/prefer-tag-over-role -- The command palette uses rich grouped options with icons and active-descendant keyboard navigation. */}
@@ -380,14 +385,16 @@ export function CommandPalette({ role, onClose }: { role: Role; onClose: () => v
             Tentar novamente
           </button>
         </div>
-      ) : term.length >= 2 && catalogError ? (
+      ) : canReadClinical && term.length >= 2 && catalogError ? (
         <output className="block px-5 py-3 text-sm text-clinical-muted">
           Não foi possível buscar calculadoras.
         </output>
       ) : !commands.length ? (
         <output className="block px-5 py-3 text-sm text-clinical-muted">
-          {term.length === 1 && roleHasPermission(role, "records:read")
-            ? "Digite ao menos 2 letras para buscar pacientes e calculadoras."
+          {term.length === 1 && roleHasPermission(role, "patients:read")
+            ? canReadClinical
+              ? "Digite ao menos 2 letras para buscar pacientes e calculadoras."
+              : "Digite ao menos 2 letras para buscar pacientes."
             : "Nenhum resultado encontrado."}
         </output>
       ) : null}

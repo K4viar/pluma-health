@@ -25,6 +25,7 @@
     "./native-patient": "./src/services/native-patient.ts",
     "./document-review": "./src/native-clinical/document-review.ts",
     "./native-clinical": "./src/services/native-clinical.ts",
+    "./patient-import": "./src/native-clinical/patient-import.ts",
     "./encounter-documents": "./src/native-clinical/encounter-documents.ts",
     "./library": "./src/native-clinical/library.ts",
     "./schedule-config": "./src/native-clinical/schedule-config.ts",

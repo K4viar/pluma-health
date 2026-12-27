@@ -110,7 +110,7 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
   });
   app.post("/api/patient-directory/search", async (c) => {
     const input = await body(c, directoryInput);
-    return c.json(await read(c, (ops) => ops.listPatients(input)));
+    return c.json(await work(c, "patients:read", (ops) => ops.listPatients(input)));
   });
   app.get("/api/patients/:id/care-plan", async (c) =>
     c.json(await read(c, (ops) => ops.carePlan(id(c)))),
@@ -135,7 +135,7 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
     return c.json({ profile: await write(c, (ops) => ops.archivePatient(id(c), reason)) });
   });
   app.get("/api/patients-completeness", async (c) =>
-    c.json(await read(c, (ops) => ops.completenessSummary())),
+    c.json(await work(c, "patients:read", (ops) => ops.completenessSummary())),
   );
 
   app.get("/api/pending-items", async (c) => {
@@ -180,7 +180,7 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
 
   app.delete("/api/appointments/:id", async (c) => {
     const { reason } = await body(c, reasonSchema);
-    await write(c, (ops) => ops.trashAppointment(id(c), reason));
+    await work(c, "schedule:write", (ops) => ops.trashAppointment(id(c), reason));
     return c.json(ok);
   });
   app.get("/api/trash", async (c) => {

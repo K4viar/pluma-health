@@ -505,7 +505,9 @@ function ChartWorkspace({
 }: ChartProps & { accessEpoch: number | null }) {
   const { colors } = useTheme();
   const { hub, user, open } = base;
+  const canReadPatients = roleHasPermission(user.role, "patients:read");
   const canRead = roleHasPermission(user.role, "records:read");
+  const canWritePatients = roleHasPermission(user.role, "patients:write");
   const canWrite = roleHasPermission(user.role, "clinical:write");
   const [tab, setTab] = useState<(typeof tabs)[number][0]>(
     initialTab ?? (encounterId ? "consultation" : "summary"),
@@ -523,7 +525,7 @@ function ChartWorkspace({
   const [headerDialog, setHeaderDialog] = useState<"return" | "safety" | "export">();
   const patientQuery = useQuery({
     queryKey: ["chart", patientId, "patient"],
-    enabled: canRead,
+    enabled: canReadPatients,
     queryFn: () => hub.patients.getPatient(patientId),
   });
   const patient = patientQuery.data?.patient;
@@ -543,10 +545,10 @@ function ChartWorkspace({
     ...consultationOptions,
     enabled: canRead && patient?.id === patientId,
   });
-  if (!canRead || !patient || patient.id !== patientId)
+  if (!canReadPatients || !patient || patient.id !== patientId)
     return (
       <Screen title="Prontuário" hideTitle>
-        {!canRead ? (
+        {!canReadPatients ? (
           <Message error>Acesso indisponível.</Message>
         ) : patientQuery.error ? (
           <>
@@ -561,6 +563,33 @@ function ChartWorkspace({
         ) : (
           <Skeleton format="detail" />
         )}
+      </Screen>
+    );
+  if (!canRead)
+    return (
+      <Screen title="Cadastro" hideTitle>
+        <Section title={patient.fullName}>
+          <Message muted>
+            Visualização cadastral (acesso clínico restrito ao perfil de atendimento).
+          </Message>
+        </Section>
+        <Section title="Dados cadastrais">
+          <PatientDemographics
+            key={patient.updatedAt}
+            initial={patient}
+            editable={canWritePatients}
+            save={(input) =>
+              hub.patients.updatePatient(patient.id, {
+                ...input,
+                expectedUpdatedAt: patient.updatedAt,
+              })
+            }
+            onSaved={(saved) => {
+              queries.setQueryData(["chart", patient.id, "patient"], { patient: saved });
+              void invalidatePatientDirectory(queries);
+            }}
+          />
+        </Section>
       </Screen>
     );
   const context = resolveChartEncounter(patientId, accessEpoch, records);

@@ -5,6 +5,5 @@ export * from "./patients";
 export * from "./clinical";
 export * from "./documents";
 export * from "./settings";
-export * from "./exports";
 export * from "./users";
 export * from "./pairing";

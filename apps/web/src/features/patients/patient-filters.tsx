@@ -15,10 +15,12 @@ const pillBase =
 
 export function PatientFilters({
   directory,
+  canReadGroups = true,
   canWrite,
   setGroupEditor,
 }: {
   directory: ReturnType<typeof usePatientDirectory>;
+  canReadGroups?: boolean;
   canWrite: boolean;
   setGroupEditor: (group: PatientGroup | "new") => void;
 }) {
@@ -65,44 +67,46 @@ export function PatientFilters({
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2" aria-label="Grupos de pacientes">
-        <button
-          className={pillBase}
-          type="button"
-          aria-pressed={!groupId}
-          onClick={() => {
-            setGroupId(undefined);
-            setOffset(0);
-          }}
-        >
-          Todos os grupos
-        </button>
-        {groups.map((item) => (
+      {canReadGroups ? (
+        <div className="flex flex-wrap items-center gap-2" aria-label="Grupos de pacientes">
           <button
             className={pillBase}
             type="button"
-            key={item.id}
-            aria-pressed={groupId === item.id}
+            aria-pressed={!groupId}
             onClick={() => {
-              setGroupId(item.id);
+              setGroupId(undefined);
               setOffset(0);
             }}
           >
-            {item.name}
+            Todos os grupos
           </button>
-        ))}
-        {canWrite && (
-          <Button variant="ghost" onClick={() => setGroupEditor("new")}>
-            <Plus size={15} />
-            Novo grupo
-          </Button>
-        )}
-        {canWrite && group && (
-          <Button variant="ghost" onClick={() => setGroupEditor(group)}>
-            Editar {group.name}
-          </Button>
-        )}
-      </div>
+          {groups.map((item) => (
+            <button
+              className={pillBase}
+              type="button"
+              key={item.id}
+              aria-pressed={groupId === item.id}
+              onClick={() => {
+                setGroupId(item.id);
+                setOffset(0);
+              }}
+            >
+              {item.name}
+            </button>
+          ))}
+          {canWrite && (
+            <Button variant="ghost" onClick={() => setGroupEditor("new")}>
+              <Plus size={15} />
+              Novo grupo
+            </Button>
+          )}
+          {canWrite && group && (
+            <Button variant="ghost" onClick={() => setGroupEditor(group)}>
+              Editar {group.name}
+            </Button>
+          )}
+        </div>
+      ) : null}
       <details
         className="border-t border-clinical-border pt-3"
         open={filtersOpen}

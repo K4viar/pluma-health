@@ -22,6 +22,12 @@ import type { Vault } from "@pluma/vault-store";
 import { currentVaultActor } from "../services/native-authority";
 
 type Change = Extract<PlumaServerEvent, { type: "record.changed" }>;
+const deliveryEventTypes = new Set([
+  "PrescriptionDeliveryUpdated.v1",
+  "ExamRequestDeliveryUpdated.v1",
+  "MedicalCertificateDeliveryUpdated.v1",
+  "EncounterDocumentDeliveryUpdated.v1",
+]);
 export class ClinicalContext {
   readonly changes: Change[] = [];
   // The audit view lists committed facts by factId. One notification after the
@@ -32,7 +38,11 @@ export class ClinicalContext {
     readonly actor: NativeActor,
   ) {
     this.actor = currentVaultActor(vault, actor);
-    if (!roleHasPermission(actor.role, "records:read"))
+    if (
+      !roleHasPermission(this.actor.role, "records:read") &&
+      !roleHasPermission(this.actor.role, "patients:read") &&
+      !roleHasPermission(this.actor.role, "schedule:read")
+    )
       throw new AppError("Permissão insuficiente.", 403);
   }
   writePermission(kind: ClinicalRecordKind = "consultation"): void {
@@ -45,10 +55,15 @@ export class ClinicalContext {
       "apiKey",
       "mcpServer",
     ];
+    const scheduleKinds: readonly ClinicalRecordKind[] = ["appointment", "waitlistEntry"];
     if (
       !roleHasPermission(
         this.actor.role,
-        adminKinds.includes(kind) ? "settings:manage" : "clinical:write",
+        adminKinds.includes(kind)
+          ? "settings:manage"
+          : scheduleKinds.includes(kind)
+            ? "schedule:write"
+            : "clinical:write",
       )
     )
       throw new AppError("Permissão insuficiente.", 403);
@@ -63,6 +78,14 @@ export class ClinicalContext {
   }
   find<K extends ClinicalRecordKind>(kind: K, id: string): ClinicalRecord<K> | null {
     return getClinicalRecord(this.vault, kind, id);
+  }
+  clinicalSourceHead(record: ClinicalRecord): string {
+    const facts = this.vault.readStream(record.streamId);
+    for (let i = facts.length - 1; i >= 0; i--) {
+      const fact = facts[i]!;
+      if (!deliveryEventTypes.has(fact.content.type)) return fact.contentHash;
+    }
+    return record.revision.head;
   }
   require<K extends ClinicalRecordKind>(kind: K, id: string): ClinicalRecord<K> {
     const record = this.find(kind, id);

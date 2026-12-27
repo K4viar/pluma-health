@@ -62,7 +62,7 @@ flowchart LR
   Header -->|"••• Mais ações: [Agendar consulta]"| AgendaNew["/agenda?new=1&patientId=:id"]
   Header -->|"••• Mais ações: [Agendar retorno]"| ReturnDlg["ReturnAppointmentDialog\nPOST /api/appointments"]
   Header -->|"[Omni] ou Ctrl+K"| OmniDlg["OmniDialog (local parser)"]
-  Header -->|"••• Mais ações: [Exportar]"| ExportDlg["ExportPatientDialog\nPOST /api/exports/patients/:id/chart"]
+  Header -->|"••• Mais ações: [Exportar]"| ExportDlg["ExportPatientDialog\nPOST /api/exports/patients/:id/{chart,bundle}"]
   Header -->|"••• Mais ações: [Imprimir/PDF]"| PrintSummary["/print/patients/:id/summary (_blank)"]
   Header -->|"[Adicionar segurança]"| SafetyQuick["SafetyQuickAdd\nPOST /api/patient-safety"]
 
@@ -117,7 +117,7 @@ flowchart LR
 | `/calculators/about` | Vault + Session | `MedCalcAboutPage` (`apps/web/src/features/medcalc/medcalc-about-page.tsx`) | Determinism, native Lean server execution in Pluma Health Desktop, and browser preference privacy info |
 | `/calculators/$calculatorId` | Vault + Session | `MedCalcCalculatorPage` (`apps/web/src/features/medcalc/medcalc-calculator-page.tsx`) | Lazy-loaded calculator or multi-tool suite (`?tool=...`) evaluated via `/api/medcalc/*` + documentation + quick search |
 | `/calculator/$id` | Redirect | `legacyCalculatorRoute` (`apps/web/src/router.tsx`) | Redirects (`replace: true`) to `/calculators/$calculatorId` preserving search/hash/state |
-| `/audit` | Vault + Session + `audit:read` | `AuditPage` (`apps/web/src/features/audit-page.tsx`) | Last 100 operational audit events (admin only; others see restricted notice) |
+| `/audit` | Vault + Session + `audit:read` | `AuditPage` (`apps/web/src/features/audit-page.tsx`) | Server-side paginated and searchable operational audit events (`GET /api/audit-events` with `search`, `entityType`, `excludeReads`, `from`, `cursor`) + cursor `Carregar mais` + formula-safe CSV export (`GET /api/audit-events/export.csv`, admin only) |
 | `/settings` | Vault + Session + `settings:read` | `SettingsPage` (`apps/web/src/features/settings-page.tsx`) | Dois mundos com sub-navegação (`?section=...`): **Perfil e agenda** — `general` (perfil/PIN/senha, aparência, editor, Google Agenda, diagnóstico de assinatura e validade do certificado local), `access` (endereços HTTPS, teste de conexão, QR e configuração do Tailscale Serve), `schedule` (agenda/bloqueios/feriados/locais), `services`, `notifications`, `trash`; **Administração** (só `settings:manage`, exceto `ai`, que exige `clinical:write` — o mesmo gate das rotas `/api/settings/ai` no servidor) — `vault` (segurança do cofre), `data` (backups/restore, delta), `team` (usuários, pareamento), `telemetry`, `resources`, `ai` (funções de IA), `integrations` (chaves de API/MCP), `documents` (cabeçalho de documentos). Sem `settings:manage`, uma seção de Administração mostra um aviso de acesso restrito (exceto `ai`, aberta a quem tem `clinical:write`). |
 | `/settings/trash` | Vault + Session + `settings:read` | `SettingsPage` (`apps/web/src/features/settings-page.tsx`) | Direct URL for auditable organization trash and restoration |
 | `/capture/$encounterId` | `captureToken` OR Session | `MobileCapturePage` (`apps/web/src/features/mobile-capture/mobile-capture-page.tsx`) | Phone/tab 16 kHz PCM audio capture, collaborative Yjs quick notes, live transcript |
@@ -184,8 +184,8 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 
 | Button / Control | Gate / Condition | Leads to / Effect |
 | --- | --- | --- |
-| `+ Novo` quick-create dropdown | Permissions per target (`clinical:write` / `patients:write`) | Opens `/encounters?new=1`, `/patients?new=1`, or `/agenda?new=1` |
-| `Ctrl+K` / `Cmd+K` and header `Buscar` icon button | Clinical shell & MedCalc | Opens global `CommandPalette` (pages, live patient search, permitted quick actions, theme, performance mode, help) |
+| `+ Novo` quick-create dropdown | Permissions per target (`clinical:write` / `patients:write` / `schedule:write`) | Opens `/encounters?new=1`, `/patients?new=1`, or `/agenda?new=1` |
+| `Ctrl+K` / `Cmd+K`, `Ctrl+Shift+K` and header `Buscar` icon button | Clinical shell & MedCalc | `Ctrl+Shift+K` always opens global `CommandPalette` (even inside a chart); `Ctrl+K` opens global palette everywhere except inside calculators or charts when `clinical:write` holds (so `viewer`/`reception` keep global search). Navigation and search results obey role permissions (`reception` sees only `/`, `/agenda`, `/patients`, and own profile in `/settings?section=general`). |
 | Sidebar and mobile drawer | Shared permission-filtered navigation groups | Painel, Agenda, Atendimentos, Pacientes, Assistente Clínico, Microfone, Biblioteca, MedCalc, Pendências, Auditoria and Configurações. Navigation closes the mobile drawer. The command palette shares the same page permissions. |
 | Native sidebar links: `Pacientes` (`/vault/patients`), `Calculadoras` (`/calculators`), `Cofre` (`/vault/settings` → `/settings`), `Painel clínico` (`/`) | Native vault shell | Client-side route navigation |
 | `Dispositivos` in the header | Clinical shell | Shows the connection, recording, session and vault status. Allows reconnecting, opening the pairing QR, following the linked encounter or entering microphone mode. |
@@ -194,7 +194,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | User profile menu (sidebar footer) | Clinical & native shell | Switches theme (`Claro`/`Escuro`/`Sistema`), toggles performance mode, opens help, locks session, or locks vault (`settings:manage`) |
 | `Abrir navegação` / `Fechar navegação` | Viewport `< md` | Opens / closes `MobileNavigation` dialog |
 | `ThemeToggle` (`Claro` / `Escuro` / `Sistema`) | Clinical shell (`xl`+) | Updates color scheme in `ThemeProvider` / browser storage |
-| `Ajuda` (`?` icon) → `Fechar` | Clinical shell (auto-opens once per browser) | Opens / closes `HelpDialog` (shortcuts, macros, workflow, privacy) |
+| `Ajuda` (`?` icon) → `Fechar` | Clinical shell (auto-opens once per browser) | Opens / closes `HelpDialog` (`Ctrl+Shift+K`, `Alt+N` Consulta, `Alt+P` Receitas, `Alt+E` Exames, `Alt+A` Atestados, macros, workflow, privacy) |
 | `Bloquear sessão` (`Ctrl+L` / `Cmd+L`, or inactivity timeout) | All authenticated users | Clears private client state, `POST /api/auth/lock-session`, navigates to `/login` (vault stays unlocked) |
 | `Trancar cofre` | `settings:manage` (`admin`) | Clears private client state, `POST /api/vault/lock` (closes SQLite, zeros VMK, cancels active assistant streams) |
 
@@ -202,7 +202,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 
 | Button / Control | Gate / Condition | Leads to / Effect |
 | --- | --- | --- |
-| `Buscar paciente` (`/`) | All roles | Navigates to `/patients` |
+| `Buscar paciente` (`/`) | All roles | Navigates to `/patients`. Dashboard also displays an inline non-blocking banner when WebSocket is reconnecting/offline, a compact `worklist` summary strip deep-linking to `/encounters`, `/pending`, and `/agenda` (only when `records:read` and any count > 0; omitted for `reception`), and keyboard-focusable queue/agenda rows (`Enter` navigates without hijacking inputs). |
 | `Ver agenda completa` (`/`) / `Voltar ao painel do dia` (`/agenda`) | All roles | Switches between today's dashboard and multi-day `/agenda` |
 | `Lista` / `Dia` / `Semana` / `Mês` (seletor único, `Lista` padrão) / `Status` (`/agenda`) | All roles | Switches the agenda view; `Dia`/`Semana`/`Mês` navigate by period (`Data` + `Hoje`); `Lista` shows upcoming appointments, or the `?date=` day with `Ver próximos` to clear it. Updates `/agenda` search params. Agenda and dashboard queries pass the browser's local day boundaries as UTC instants. The end boundary is exclusive. |
 | `Atender` / `Retomar` (agenda row) | `clinical:write` & linked `patientId` & `scheduled\|in_progress` | `POST /api/consultations/start`, prefetches patient & safety → `/patients/$patientId?tab=consulta` |
@@ -236,7 +236,7 @@ On commit, `OmniDialog` invalidates `patientSafety`, `vitalSigns`, `dashboard`, 
 | `Omni` (`Ctrl+K`) | `clinical:write` & `safetyState === "ready"` | Opens `OmniDialog` (Section 4): `Confirmar criação` / `Cancelar` / `Fechar Omni` |
 | `••• Mais ações` → `Agendar consulta` | `clinical:write`, no prior consultation | Navigates to `/agenda?new=1&patientId=:id` |
 | `••• Mais ações` → `Agendar retorno` | `clinical:write` | Opens `ReturnAppointmentDialog`: `Confirmar retorno` (`POST /api/appointments`) / `Cancelar`; success shows `Ver agenda.` (`/agenda?date=YYYY-MM-DD`) |
-| `••• Mais ações` → `Exportar` | `clinical:write && records:read` | Opens `ExportPatientDialog`: requires purpose (>= 5 chars), checkbox, and `EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA` → `Baixar JSON legível` (`POST /api/exports/patients/:id/chart`). Includes active encounter documents linked to the exported patient and consultations. |
+| `••• Mais ações` → `Exportar` | `clinical:write && records:read` | Opens `ExportPatientDialog`: chooses recipient (`patient`/`referral`/`legal_archive`, plus `internal_full` if `audit:read`) and format (`bundle` ZIP with `prontuario.json`, `prontuario.html`, `manifest.json`, and signed PDF/`.p7s`, or `json`), requires purpose (>= 5 chars), checkbox, and `EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA` → `POST /api/exports/patients/:id/{bundle,chart}`. |
 | `••• Mais ações` → `Imprimir/PDF` | All roles | Opens `/print/patients/$patientId/summary` in new tab (`_blank`) |
 | `Receitas` tab (`Alt+P`) | All roles (write needs `clinical:write`) | Receives prescriptions; the header no longer has an `Emitir receita` button. |
 | `Adicionar segurança` → `Salvar` / `Cancelar` | `clinical:write` & `safetyState === "ready"` | Patient header opens `SafetyQuickAdd` with the patient's name and CPF. Saving calls `POST /api/patient-safety`. |

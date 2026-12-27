@@ -28,6 +28,11 @@ import type { NativeEncounters } from "./encounters";
 import { listProtocols, pediatricCheck } from "@pluma/rx-protocols";
 import { PediatricWeightInput } from "@pluma/contracts/rx/protocol";
 
+import {
+  recordDocumentDeliveryInputSchema,
+  recordDocumentDeliveryOutputSchema,
+  type RecordDocumentDeliveryOutput,
+} from "@pluma/contracts/clinical/document-delivery";
 import { resolvePrescriptionSafety } from "./prescription-safety";
 export class NativeDocuments {
   constructor(
@@ -190,6 +195,82 @@ export class NativeDocuments {
   certificate(id: string) {
     return documentView(this.context.require("medicalCertificate", id));
   }
+  recordDelivery(input: unknown): RecordDocumentDeliveryOutput {
+    const data = Schema.decodeUnknownSync(recordDocumentDeliveryInputSchema, {
+      onExcessProperty: "error",
+    })(input);
+    this.context.writePermission(data.documentType);
+    const reason = data.delivered
+      ? "Documento marcado como entregue ao paciente"
+      : "Marcação de entrega do documento removida";
+    const deliveredAt = data.delivered ? this.context.now() : null;
+    const intent = {
+      documentType: data.documentType,
+      documentId: data.documentId,
+      delivered: data.delivered,
+    };
+    let savedDeliveredAt: string | null = null;
+    switch (data.documentType) {
+      case "prescription": {
+        const record = this.context.require("prescription", data.documentId);
+        const saved = this.context.save(
+          "prescription",
+          data.documentId,
+          { ...record.entity, deliveredAt },
+          intent,
+          { reason, type: "PrescriptionDeliveryUpdated.v1" },
+        );
+        savedDeliveredAt = saved.deliveredAt ?? null;
+        break;
+      }
+      case "examRequest": {
+        const record = this.context.require("examRequest", data.documentId);
+        const saved = this.context.save(
+          "examRequest",
+          data.documentId,
+          { ...record.entity, deliveredAt },
+          intent,
+          { reason, type: "ExamRequestDeliveryUpdated.v1" },
+        );
+        savedDeliveredAt = saved.deliveredAt ?? null;
+        break;
+      }
+      case "medicalCertificate": {
+        const record = this.context.require("medicalCertificate", data.documentId);
+        const saved = this.context.save(
+          "medicalCertificate",
+          data.documentId,
+          { ...record.entity, deliveredAt },
+          intent,
+          { reason, type: "MedicalCertificateDeliveryUpdated.v1" },
+        );
+        savedDeliveredAt = saved.deliveredAt ?? null;
+        break;
+      }
+      case "encounterDocument": {
+        const record = this.context.require("encounterDocument", data.documentId);
+        if (!record.entity.certification)
+          throw new AppError(
+            "Somente documentos aprovados podem ser marcados como entregues.",
+            409,
+          );
+        const saved = this.context.save(
+          "encounterDocument",
+          data.documentId,
+          { ...record.entity, deliveredAt },
+          intent,
+          { reason, type: "EncounterDocumentDeliveryUpdated.v1" },
+        );
+        savedDeliveredAt = saved.deliveredAt ?? null;
+        break;
+      }
+    }
+    return Schema.decodeUnknownSync(recordDocumentDeliveryOutputSchema)({
+      documentType: data.documentType,
+      documentId: data.documentId,
+      deliveredAt: savedDeliveredAt,
+    });
+  }
   createCertificate(_input: unknown): import("@pluma/contracts/certificate").MedicalCertificate {
     throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   }
@@ -213,7 +294,7 @@ export class NativeDocuments {
           !source ||
           source.deleted ||
           source.entity.patientId !== patientId ||
-          source.revision.head !== signature.sourceHead
+          this.context.clinicalSourceHead(source) !== signature.sourceHead
         )
           return document;
         return {

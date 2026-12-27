@@ -28,6 +28,7 @@ import { registerNativeBackupRoutes } from "./native-backup-routes";
 import { registerNativeClinicalRoutes } from "./native-clinical-routes";
 import { registerNativeEncounterDocRoutes } from "./native-encounter-docs-routes";
 import { registerNativeEncounterRoutes } from "./native-encounter-routes";
+import { registerNativeExportImportRoutes } from "./native-export-import-routes";
 import { registerNativeEncounterWebSocket } from "./native-encounter-websocket";
 import { registerNativeExternalRxRoutes } from "./native-external-rx-routes";
 import { registerNativeGoogleCalendarRoutes } from "./native-google-calendar-routes";
@@ -219,7 +220,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
         return yield* (yield* NativeClinicalService).perform(
           current,
           work,
-          permission === "records:read"
+          permission === "records:read" || permission === "patients:read"
             ? {
                 operation: c.req.routePath,
                 subjectId: Schema.is(UuidString)(c.req.param("id")) ? c.req.param("id")! : null,
@@ -231,6 +232,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
   };
   registerNativeAssistantRoutes(app, { runtime: input.runtime, actor, session: readSession });
   registerNativeExternalRxRoutes(app, input.runtime, access);
+  registerNativeExportImportRoutes(app, runClinical);
   registerNativeClinicalRoutes(app, runClinical);
   const clearSigningRoutes = registerNativeVidaasRoutes(
     app,
