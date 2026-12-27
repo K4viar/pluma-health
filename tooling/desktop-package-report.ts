@@ -8,6 +8,7 @@ import { join, relative, resolve, sep } from "node:path";
 // Electron locales beyond the pt-BR/en-US allowlist in electron-builder.yml.
 
 export const ALLOWED_LOCALES = new Set(["pt-BR.pak", "en-US.pak"]);
+export const DEFAULT_MAX_GROWTH_PERCENT = 15;
 
 interface AsarEntry {
   readonly size?: number;
@@ -75,16 +76,116 @@ const total = (files: readonly AsarFile[]) => files.reduce((sum, file) => sum + 
 const top = (files: readonly AsarFile[], count: number) =>
   files.toSorted((a, b) => b.bytes - a.bytes).slice(0, count);
 
+export interface DesktopPackageBaseline {
+  readonly installers: readonly AsarFile[];
+  readonly unpacked: { readonly bytes: number } | null;
+  readonly asar: { readonly bytes: number } | null;
+}
+
+export interface DesktopPackageComparison {
+  readonly installerBytes: number;
+  readonly baselineInstallerBytes: number | null;
+  readonly installerDeltaBytes: number | null;
+  readonly installerGrowthPercent: number | null;
+  readonly unpackedDeltaBytes: number | null;
+  readonly unpackedGrowthPercent: number | null;
+  readonly asarDeltaBytes: number | null;
+  readonly asarGrowthPercent: number | null;
+}
+
+export interface DesktopPackageReportOptions {
+  readonly baseline?: DesktopPackageBaseline;
+  readonly maxGrowthPercent?: number;
+  readonly maxInstallerBytes?: number;
+  readonly maxAsarBytes?: number;
+}
+
 export interface DesktopPackageReport {
   readonly outputDirectory: string;
   readonly installers: AsarFile[];
   readonly unpacked: { readonly bytes: number; readonly topFiles: AsarFile[] } | null;
   readonly asar: { readonly bytes: number; readonly topFiles: AsarFile[] } | null;
   readonly locales: AsarFile[];
+  readonly comparison?: DesktopPackageComparison;
   readonly violations: string[];
 }
 
-export function desktopPackageReport(outputDirectory: string): DesktopPackageReport {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isSizeSummary(value: unknown): value is { readonly bytes: number } | null {
+  return value === null || (isRecord(value) && isNonNegativeFiniteNumber(value["bytes"]));
+}
+
+function isAsarFile(value: unknown): value is AsarFile {
+  return (
+    isRecord(value) &&
+    typeof value["path"] === "string" &&
+    isNonNegativeFiniteNumber(value["bytes"])
+  );
+}
+
+/** Parse and validate a previously emitted DesktopPackageReport baseline JSON. */
+export function parseDesktopPackageBaseline(raw: string): DesktopPackageBaseline {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(
+      `baseline JSON could not be parsed: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (
+    !isRecord(parsed) ||
+    !Array.isArray(parsed["installers"]) ||
+    !parsed["installers"].every(isAsarFile) ||
+    !isSizeSummary(parsed["unpacked"]) ||
+    !isSizeSummary(parsed["asar"])
+  ) {
+    throw new Error("baseline JSON must contain installers[], unpacked, and asar size fields");
+  }
+  return {
+    installers: parsed["installers"],
+    unpacked: parsed["unpacked"],
+    asar: parsed["asar"],
+  };
+}
+
+function growthPercent(current: number, baseline: number): number | null {
+  if (baseline <= 0) return null;
+  return Number((((current - baseline) / baseline) * 100).toFixed(2));
+}
+
+function checkGrowth(
+  label: string,
+  current: number | null,
+  baseline: number | null,
+  maxGrowthPercent: number,
+  violations: string[],
+): { delta: number | null; growth: number | null } {
+  if (current === null || baseline === null) return { delta: null, growth: null };
+  const delta = current - baseline;
+  const rawGrowth = baseline > 0 ? ((current - baseline) / baseline) * 100 : null;
+  const growth = growthPercent(current, baseline);
+  if (rawGrowth !== null && rawGrowth > maxGrowthPercent) {
+    violations.push(
+      `${label} grew by ${growth}% (${baseline} -> ${current} bytes, +${delta} bytes), ` +
+        `exceeding maxGrowthPercent (${maxGrowthPercent}%)`,
+    );
+  }
+  return { delta, growth };
+}
+
+export function desktopPackageReport(
+  outputDirectory: string,
+  options?: DesktopPackageReportOptions,
+): DesktopPackageReport {
   const root = resolve(outputDirectory);
   const violations: string[] = [];
   const installers = existsSync(root)
@@ -155,17 +256,197 @@ export function desktopPackageReport(outputDirectory: string): DesktopPackageRep
       );
     }
   }
-  return { outputDirectory: root, installers, unpacked, asar, locales, violations };
+
+  let comparison: DesktopPackageComparison | undefined;
+  const hasRegressionControls =
+    options?.baseline !== undefined ||
+    options?.maxGrowthPercent !== undefined ||
+    options?.maxInstallerBytes !== undefined ||
+    options?.maxAsarBytes !== undefined;
+  if (hasRegressionControls) {
+    const installerBytes = total(installers);
+    const maxGrowthPercent = options.maxGrowthPercent ?? DEFAULT_MAX_GROWTH_PERCENT;
+    if (!Number.isFinite(maxGrowthPercent) || maxGrowthPercent < 0) {
+      violations.push(`invalid maxGrowthPercent: ${String(maxGrowthPercent)}`);
+    }
+    if (
+      options.maxInstallerBytes !== undefined &&
+      (!Number.isSafeInteger(options.maxInstallerBytes) || options.maxInstallerBytes < 0)
+    ) {
+      violations.push(`invalid maxInstallerBytes: ${String(options.maxInstallerBytes)}`);
+    } else if (
+      options.maxInstallerBytes !== undefined &&
+      installerBytes > options.maxInstallerBytes
+    ) {
+      violations.push(
+        `installer size (${installerBytes} bytes) exceeds maxInstallerBytes ` +
+          `(${options.maxInstallerBytes} bytes)`,
+      );
+    }
+    if (
+      options.maxAsarBytes !== undefined &&
+      (!Number.isSafeInteger(options.maxAsarBytes) || options.maxAsarBytes < 0)
+    ) {
+      violations.push(`invalid maxAsarBytes: ${String(options.maxAsarBytes)}`);
+    } else if (
+      options.maxAsarBytes !== undefined &&
+      asar !== null &&
+      asar.bytes > options.maxAsarBytes
+    ) {
+      violations.push(
+        `app.asar size (${asar.bytes} bytes) exceeds maxAsarBytes (${options.maxAsarBytes} bytes)`,
+      );
+    }
+
+    const baseline = options.baseline;
+    const baselineInstallerBytes = baseline ? total(baseline.installers) : null;
+    const installerDiff = baseline
+      ? checkGrowth(
+          "installer",
+          installerBytes,
+          baselineInstallerBytes,
+          maxGrowthPercent,
+          violations,
+        )
+      : { delta: null, growth: null };
+    const unpackedDiff = baseline
+      ? checkGrowth(
+          "win-unpacked",
+          unpacked?.bytes ?? null,
+          baseline.unpacked?.bytes ?? null,
+          maxGrowthPercent,
+          violations,
+        )
+      : { delta: null, growth: null };
+    const asarDiff = baseline
+      ? checkGrowth(
+          "app.asar",
+          asar?.bytes ?? null,
+          baseline.asar?.bytes ?? null,
+          maxGrowthPercent,
+          violations,
+        )
+      : { delta: null, growth: null };
+    comparison = {
+      installerBytes,
+      baselineInstallerBytes,
+      installerDeltaBytes: installerDiff.delta,
+      installerGrowthPercent: installerDiff.growth,
+      unpackedDeltaBytes: unpackedDiff.delta,
+      unpackedGrowthPercent: unpackedDiff.growth,
+      asarDeltaBytes: asarDiff.delta,
+      asarGrowthPercent: asarDiff.growth,
+    };
+  }
+
+  return {
+    outputDirectory: root,
+    installers,
+    unpacked,
+    asar,
+    locales,
+    ...(comparison ? { comparison } : {}),
+    violations,
+  };
 }
 
 const mib = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MiB`;
 
+interface CliArgs {
+  readonly directory: string;
+  readonly json: boolean;
+  readonly baselinePath?: string;
+  readonly maxGrowthPercent?: number;
+  readonly maxInstallerBytes?: number;
+  readonly maxAsarBytes?: number;
+  readonly errors: string[];
+}
+
+function parseNumberArg(name: string, raw: string | undefined, integer: boolean, errors: string[]) {
+  if (raw === undefined || raw.trim() === "") {
+    errors.push(`missing value for ${name}`);
+    return undefined;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || (integer && !Number.isSafeInteger(value))) {
+    errors.push(`invalid value for ${name}: ${raw}`);
+    return undefined;
+  }
+  return value;
+}
+
+function parseCliArgs(args: readonly string[]): CliArgs {
+  let directory: string | undefined;
+  let json = false;
+  let baselinePath: string | undefined;
+  let maxGrowthPercent: number | undefined;
+  let maxInstallerBytes: number | undefined;
+  let maxAsarBytes: number | undefined;
+  const errors: string[] = [];
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === "--json") {
+      json = true;
+    } else if (arg === "--baseline") {
+      const value = args[++index];
+      if (!value || value.startsWith("--")) errors.push("missing value for --baseline");
+      else baselinePath = value;
+    } else if (arg === "--max-growth-percent") {
+      maxGrowthPercent = parseNumberArg(arg, args[++index], false, errors);
+    } else if (arg === "--max-installer-bytes") {
+      maxInstallerBytes = parseNumberArg(arg, args[++index], true, errors);
+    } else if (arg === "--max-asar-bytes") {
+      maxAsarBytes = parseNumberArg(arg, args[++index], true, errors);
+    } else if (arg.startsWith("--")) {
+      errors.push(`unknown flag: ${arg}`);
+    } else if (directory === undefined) {
+      directory = arg;
+    } else {
+      errors.push(`unexpected positional argument: ${arg}`);
+    }
+  }
+  return {
+    directory: directory ?? "output/desktop",
+    json,
+    ...(baselinePath !== undefined ? { baselinePath } : {}),
+    ...(maxGrowthPercent !== undefined ? { maxGrowthPercent } : {}),
+    ...(maxInstallerBytes !== undefined ? { maxInstallerBytes } : {}),
+    ...(maxAsarBytes !== undefined ? { maxAsarBytes } : {}),
+    errors,
+  };
+}
+
 if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const json = args.includes("--json");
-  const directory = args.find((arg) => !arg.startsWith("--")) ?? "output/desktop";
-  const report = desktopPackageReport(directory);
-  if (json) {
+  const cli = parseCliArgs(process.argv.slice(2));
+  const cliViolations = [...cli.errors];
+  let baseline: DesktopPackageBaseline | undefined;
+  if (cli.baselinePath !== undefined) {
+    try {
+      baseline = parseDesktopPackageBaseline(readFileSync(cli.baselinePath, "utf8"));
+    } catch (error) {
+      cliViolations.push(
+        `failed to load baseline ${cli.baselinePath}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+  const reportOptions: DesktopPackageReportOptions = {
+    ...(baseline !== undefined ? { baseline } : {}),
+    ...(cli.maxGrowthPercent !== undefined ? { maxGrowthPercent: cli.maxGrowthPercent } : {}),
+    ...(cli.maxInstallerBytes !== undefined ? { maxInstallerBytes: cli.maxInstallerBytes } : {}),
+    ...(cli.maxAsarBytes !== undefined ? { maxAsarBytes: cli.maxAsarBytes } : {}),
+  };
+  const baseReport = desktopPackageReport(
+    cli.directory,
+    Object.keys(reportOptions).length > 0 ? reportOptions : undefined,
+  );
+  const report: DesktopPackageReport = {
+    ...baseReport,
+    violations: [...baseReport.violations, ...cliViolations],
+  };
+  if (cli.json) {
     console.log(JSON.stringify(report, null, 2));
   } else {
     for (const installer of report.installers) {
@@ -180,6 +461,13 @@ if (import.meta.main) {
     if (report.asar) {
       console.log(`app.asar: ${report.asar.bytes} bytes (${mib(report.asar.bytes)})`);
       for (const file of report.asar.topFiles) console.log(`  ${file.bytes}\t${file.path}`);
+    }
+    if (report.comparison) {
+      console.log(
+        `comparison: installer=${report.comparison.installerBytes} bytes ` +
+          `(delta=${report.comparison.installerDeltaBytes ?? "n/a"}, ` +
+          `growth=${report.comparison.installerGrowthPercent ?? "n/a"}%)`,
+      );
     }
     console.log(
       `locales: ${report.locales.map((locale) => locale.path).join(", ") || "none found"}`,

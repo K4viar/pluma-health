@@ -1,5 +1,5 @@
 import { upgradeWebSocket } from "@hono/bun";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { WSContext } from "hono/ws";
 import { Cause, Deferred, Effect, Exit, Fiber, Stream, Schema } from "effect";
 import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
@@ -74,6 +74,7 @@ export function registerNativeWebSocket(
   input: {
     runtime: NativeRuntime;
     origins: ReadonlySet<string>;
+    isLoopback: (c: Context) => boolean;
   },
 ): void {
   app.get(
@@ -81,6 +82,7 @@ export function registerNativeWebSocket(
     upgradeWebSocket(async (c) => {
       if (!input.origins.has(c.req.header("origin") ?? ""))
         throw new AppError("Origem não autorizada.", 403);
+      const isLoopback = input.isLoopback(c);
       const headers = new Headers(c.req.raw.headers);
       const run = async <A, E>(program: Effect.Effect<A, E, WebSocketTickets>) => {
         const result = await input.runtime.runPromiseExit(program);
@@ -164,6 +166,8 @@ export function registerNativeWebSocket(
                   sessionId: initial.sessionId,
                   userId: initial.user.id,
                   connectedAt: new Date(),
+                  isLoopback,
+                  purpose: "events",
                   send: (message) => Effect.sync(() => send(socket, message)),
                   close: (code, reason) => Effect.sync(() => socket.close(code, reason)),
                 });

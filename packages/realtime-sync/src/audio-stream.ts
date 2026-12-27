@@ -1,7 +1,7 @@
 import { AudioStreamSequenceError, ValidationError } from "@pluma/contracts/primitives/errors";
 import type { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import { AudioStreamConfig, type TranscriptInterim } from "@pluma/contracts/realtime/audio-stream";
-import { Clock, Context, Effect, Layer, Schedule, Schema, Semaphore } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schedule, Schema, Semaphore } from "effect";
 import {
   AudioStagingSink,
   TempFileAudioStagingLive,
@@ -41,8 +41,13 @@ export interface AudioStreamService {
   /** Consume the staged audio within the callback's lifetime while appends are paused. */
   readonly withStagedAudio: <A>(
     streamId: AudioStreamId,
-    use: (chunks: AsyncIterable<Uint8Array>) => Promise<A>,
+    use: (chunks: AsyncIterable<Uint8Array>, signal?: AbortSignal) => Promise<A>,
   ) => Effect.Effect<A, ValidationError | AudioStagingError>;
+  /** Consume staged audio synchronously via readSync when available, while appends are paused. */
+  readonly withStagedAudioSync?: <A, E, R>(
+    streamId: AudioStreamId,
+    use: (chunks: Iterable<Uint8Array>) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<Option.Option<A>, E | ValidationError | AudioStagingError, R>;
   readonly discardStream: (streamId: AudioStreamId) => Effect.Effect<void, AudioStagingError>;
 }
 
@@ -225,10 +230,16 @@ const makeAudioStreamManager = Effect.gen(function* () {
     withStagedAudio: (streamId, use) =>
       withStream(streamId, (state) =>
         Effect.tryPromise({
-          try: () => use(state.stage.read()),
+          try: (signal) => use(state.stage.read(), signal),
           catch: () => stagingError("read"),
-        }).pipe(Effect.uninterruptible),
+        }),
       ),
+    withStagedAudioSync: (streamId, use) =>
+      withStream(streamId, (state) => {
+        const readSync = state.stage.readSync;
+        if (!readSync) return Effect.succeed(Option.none());
+        return use(readSync()).pipe(Effect.map(Option.some), Effect.uninterruptible);
+      }),
     discardStream: (streamId) =>
       Effect.suspend(() => {
         const state = streams.get(streamId);

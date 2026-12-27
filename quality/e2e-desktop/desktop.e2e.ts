@@ -449,6 +449,77 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     await events.connected;
     await checkNavigation(app, page, origin, localFile);
     expect(app.windows()).toHaveLength(1);
+    await app.evaluate(({ dialog }) => {
+      type RecordedPrompt = {
+        title?: string;
+        message?: string;
+        detail?: string;
+        buttons?: string[];
+      };
+      const prompts: RecordedPrompt[] = [];
+      let nextResponse = 0;
+      Reflect.set(globalThis, "plumaClosePromptState", {
+        prompts,
+        setNextResponse: (value: number) => {
+          nextResponse = value;
+        },
+      });
+      dialog.showMessageBox = (arg0: unknown, arg1?: unknown) => {
+        const value = arg1 ?? arg0;
+        if (typeof value === "object" && value !== null) {
+          const title: unknown = Reflect.get(value, "title");
+          const message: unknown = Reflect.get(value, "message");
+          const detail: unknown = Reflect.get(value, "detail");
+          const buttons: unknown = Reflect.get(value, "buttons");
+          prompts.push({
+            ...(typeof title === "string" ? { title } : {}),
+            ...(typeof message === "string" ? { message } : {}),
+            ...(typeof detail === "string" ? { detail } : {}),
+            ...(Array.isArray(buttons) && buttons.every((item) => typeof item === "string")
+              ? { buttons: [...buttons] }
+              : {}),
+          });
+        } else {
+          prompts.push({});
+        }
+        return Promise.resolve({ response: nextResponse, checkboxChecked: false });
+      };
+    });
+
+    // First close attempt with an active second session must warn and stay open on Cancel.
+    await (
+      await app.browserWindow(page)
+    ).evaluate((window) => {
+      window.close();
+    });
+    const readPrompts = () =>
+      app.evaluate(() => {
+        const state: unknown = Reflect.get(globalThis, "plumaClosePromptState");
+        if (typeof state !== "object" || state === null) return [];
+        const prompts: unknown = Reflect.get(state, "prompts");
+        return Array.isArray(prompts) ? prompts : [];
+      });
+    await expect.poll(async () => (await readPrompts()).length).toBe(1);
+    const [recordedPrompt]: unknown[] = await readPrompts();
+    expect(recordedPrompt).toMatchObject({
+      title: "Encerrar servidor local?",
+      buttons: ["Cancelar", "Encerrar servidor e desconectar"],
+    });
+    const detail: unknown =
+      typeof recordedPrompt === "object" && recordedPrompt !== null
+        ? Reflect.get(recordedPrompt, "detail")
+        : "";
+    expect(typeof detail === "string" ? detail : "").toContain("2 sessões ativas");
+    expect(app.windows()).toHaveLength(1);
+    expect((await page.request.get(origin + "/healthz")).ok()).toBe(true);
+
+    // Confirming shutdown closes the host and disconnects active WebSocket clients cleanly.
+    await app.evaluate(() => {
+      const state: unknown = Reflect.get(globalThis, "plumaClosePromptState");
+      if (typeof state !== "object" || state === null) return;
+      const setNext: unknown = Reflect.get(state, "setNextResponse");
+      if (typeof setNext === "function") setNext(1);
+    });
     const [closed] = await Promise.all([
       events.closed,
       app.waitForEvent("close"),

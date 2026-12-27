@@ -24,6 +24,7 @@ import {
   createSessionForUser,
 } from "@pluma/server-runtime/native-auth";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
 import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
@@ -50,6 +51,35 @@ export function registerNativeVaultRoutes(
 ) {
   const { execute, actor } = access;
   const { secureCookie, isLoopbackClient, resolveClientIp } = security;
+
+  app.get("/api/desktop/shutdown-impact", async (c) => {
+    if (!isLoopbackClient(c)) {
+      return c.json(
+        { ok: false, error: "Acesso disponível somente no computador principal." },
+        403,
+      );
+    }
+    const summary = await runtime.runPromise(
+      Effect.gen(function* () {
+        const connections = yield* (yield* WebSocketConnectionsService).activeSummary();
+        const activeRecordings = yield* (yield* EncounterAudioService).activeCount;
+        const status = yield* (yield* VaultLifecycleService).status;
+        const queuedJobs = yield* (yield* NativeJobsService).activeCount;
+        const activeJobs = status.state === "restoring" ? Math.max(1, queuedJobs) : queuedJobs;
+        return {
+          totalConnections: connections.totalConnections,
+          remoteConnections: connections.remoteConnections,
+          distinctSessions: connections.distinctSessions,
+          distinctUsers: connections.distinctUsers,
+          encounterConnections: connections.encounterConnections,
+          activeRecordings,
+          activeJobs,
+        };
+      }),
+    );
+    c.header("Cache-Control", "no-store");
+    return c.json(summary);
+  });
 
   app.get("/api/vault/status", async (c) => {
     const status = await execute(

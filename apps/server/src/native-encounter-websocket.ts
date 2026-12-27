@@ -1,5 +1,5 @@
 import { upgradeWebSocket } from "@hono/bun";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { WSContext } from "hono/ws";
 import { AiPipelineError } from "@pluma/ai-pipeline";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -44,6 +44,7 @@ export function registerNativeEncounterWebSocket(
   input: {
     readonly runtime: NativeRuntime;
     readonly origins: ReadonlySet<string>;
+    readonly isLoopback: (c: Context) => boolean;
     readonly hasSession: (sessionId: string, userId: string) => Promise<boolean>;
   },
 ) {
@@ -73,6 +74,7 @@ export function registerNativeEncounterWebSocket(
     upgradeWebSocket(async (c) => {
       if (!input.origins.has(c.req.header("origin") ?? ""))
         throw new AppError("Origem não autorizada.", 403);
+      const isLoopback = input.isLoopback(c);
       const id = Schema.decodeUnknownSync(UuidString)(c.req.param("encounterId"));
       const headers = new Headers(c.req.raw.headers);
       const token = captureProtocol.exec(headers.get("sec-websocket-protocol") ?? "")?.[1];
@@ -194,6 +196,8 @@ export function registerNativeEncounterWebSocket(
                 sessionId: initial.sessionId,
                 userId: initial.actor.id,
                 connectedAt: new Date(),
+                isLoopback,
+                purpose: "encounter",
                 send: () => Effect.void,
                 close: (code, reason) =>
                   Effect.sync(() => close(socket, code ?? 1008, reason ?? "Sessão encerrada.")),

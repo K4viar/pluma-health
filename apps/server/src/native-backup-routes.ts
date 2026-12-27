@@ -248,6 +248,9 @@ export function registerNativeBackupRoutes(
       pendingReplicas: await run(
         Effect.flatMap(NativeBackupService, (service) => service.replicationStatus(actor)),
       ),
+      verificationSummary: await run(
+        Effect.flatMap(NativeBackupService, (service) => service.verificationSummary(actor)),
+      ),
     });
   });
   app.patch("/api/vault/backup-policy", async (c) => {
@@ -291,6 +294,9 @@ export function registerNativeBackupRoutes(
       ...(input.managed && { managed: true }),
       pendingReplicas: await run(
         Effect.flatMap(NativeBackupService, (service) => service.replicationStatus(actor)),
+      ),
+      verificationSummary: await run(
+        Effect.flatMap(NativeBackupService, (service) => service.verificationSummary(actor)),
       ),
     });
   });

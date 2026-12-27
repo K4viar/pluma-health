@@ -194,12 +194,14 @@ export function createNativeApp(input: CreateNativeAppInput) {
   registerNativeEncounterWebSocket(app, {
     runtime: input.runtime,
     origins,
+    isLoopback: security.isLoopbackClient,
     hasSession: (sessionId, userId) =>
       withVault((vault) => hasVaultSession(vault, sessionId, userId)),
   });
   registerNativeWebSocket(app, {
     runtime: input.runtime,
     origins,
+    isLoopback: security.isLoopbackClient,
   });
   registerNativeUserRoutes(app, {
     runtime: input.runtime,

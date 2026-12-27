@@ -14,8 +14,13 @@ import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { DateTimeString } from "@pluma/contracts/schema";
-import type { NativeBackupPolicy, QueuedJobSummary } from "@pluma/contracts/vault-jobs";
+import type {
+  BackupVerificationSummary,
+  NativeBackupPolicy,
+  QueuedJobSummary,
+} from "@pluma/contracts/vault-jobs";
 import {
+  BackupVerificationSummarySchema,
   NativeBackupPolicyInputSchema,
   NativeJobEventTypeSchema,
   NativeBackupPolicySchema,
@@ -26,7 +31,7 @@ import {
   nativeRestoreUploadMaxBytes,
 } from "@pluma/contracts/vault-jobs";
 import { validateNativeGraph } from "@pluma/projections/integrity";
-import { readNativeJob } from "@pluma/projections/jobs";
+import { readNativeJob, readNativeJobs } from "@pluma/projections/jobs";
 import { getClinicalRecord, listClinicalRecords } from "@pluma/projections/record";
 import {
   nativeSystemAuditReducer,
@@ -47,7 +52,15 @@ import {
   restoreVerifiedSnapshot,
 } from "@pluma/vault-store";
 import { Context, Effect, Exit, Layer, Schedule, Schema, Semaphore, Stream } from "effect";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
 import { prepareImportedIdentity, validateStoredIdentity } from "../auth/import-policy";
@@ -154,6 +167,9 @@ export interface NativeBackupServiceShape {
   readonly beforeShutdown: Effect.Effect<void, unknown>;
   readonly beforeLock: Effect.Effect<void, unknown>;
   readonly replicationStatus: (actor: NativeActor) => Effect.Effect<number, unknown>;
+  readonly verificationSummary: (
+    actor: NativeActor,
+  ) => Effect.Effect<BackupVerificationSummary, unknown>;
   readonly discard: (actor: NativeActor) => Effect.Effect<void, unknown>;
   readonly clearTransient: Effect.Effect<void>;
   readonly delta: ReturnType<typeof makeDeltaOperations>;
@@ -236,6 +252,201 @@ type ReplicaRequest = {
   clinicalProfile: NativeBackupPolicy["clinicalArchive"];
   clinicalArchive: boolean;
 };
+function safeDeviceId(directory: string): bigint | null {
+  try {
+    return statSync(directory, { bigint: true }).dev;
+  } catch {
+    return null;
+  }
+}
+
+function backupPathKey(value: string): string {
+  const resolved = resolve(value);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function summarizeStorageLocality(
+  vaultPath: string,
+  policy: NativeBackupPolicy,
+  privateRecovery: string,
+): BackupVerificationSummary["storageLocality"] {
+  const vaultDev = safeDeviceId(dirname(vaultPath));
+  if (vaultDev === null) {
+    return {
+      sameFilesystemAsVault: null,
+      mirrorsOnSameFilesystemAsVault: 0,
+      checkedDestinations: 0,
+      physicalDiskSeparationGuaranteed: false,
+    };
+  }
+  const recovery = recoveryPolicy(policy);
+  const primaryDir = recovery?.directory ?? privateRecovery;
+  const primaryDev = safeDeviceId(primaryDir);
+  const sameFilesystemAsVault = primaryDev === null ? null : primaryDev === vaultDev;
+  let checkedDestinations = primaryDev === null ? 0 : 1;
+  const seen = new Set<string>([backupPathKey(primaryDir)]);
+  const mirrorDirs = recovery?.mirrorDirectories ?? [];
+  let mirrorsOnSameFilesystemAsVault = 0;
+  for (const dir of mirrorDirs) {
+    const key = backupPathKey(dir);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const dev = safeDeviceId(resolve(dir));
+    if (dev === null) continue;
+    checkedDestinations += 1;
+    if (dev === vaultDev) mirrorsOnSameFilesystemAsVault += 1;
+  }
+  return {
+    sameFilesystemAsVault,
+    mirrorsOnSameFilesystemAsVault,
+    checkedDestinations,
+    physicalDiskSeparationGuaranteed: false,
+  };
+}
+
+interface DiskVerificationTarget {
+  readonly path: string;
+  readonly sha256: string;
+}
+
+function buildVerificationSummarySnapshot(
+  vault: Vault,
+  vaultPath: string,
+  policy: NativeBackupPolicy,
+  allowedRoots: readonly string[],
+  privateRecovery: string,
+): {
+  readonly summary: BackupVerificationSummary;
+  readonly diskTarget: DiskVerificationTarget | null;
+} {
+  const allJobs = readNativeJobs(vault).map((state) => state.job);
+  const audits = readNativeSystemAudit(vault)
+    .filter((entry) => vault.factDeviceId(entry.revision.factId) === vault.deviceId)
+    .map((entry) => entry.event);
+  const recovery = recoveryPolicy(policy);
+  const artifacts = new Map(
+    audits.flatMap((event) =>
+      event.type === "NativeArtifactPublished.v1"
+        ? [[event.data.artifactId, event.data] as const]
+        : [],
+    ),
+  );
+  const latestRecoveryBackup = allJobs
+    .filter(
+      (
+        job,
+      ): job is QueuedJobSummary & {
+        result: Extract<NonNullable<QueuedJobSummary["result"]>, { type: "snapshot" }>;
+      } =>
+        job.status === "succeeded" &&
+        job.type === "vault.snapshot.create" &&
+        job.result?.type === "snapshot" &&
+        !job.result.clinicalArchive,
+    )
+    .toSorted(
+      (a, b) =>
+        (b.result.observedThroughGlobalSeq ?? b.result.checkpoint.throughGlobalSeq) -
+          (a.result.observedThroughGlobalSeq ?? a.result.checkpoint.throughGlobalSeq) ||
+        (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt) ||
+        b.id.localeCompare(a.id),
+    )[0];
+
+  const allowedKeys = new Set(allowedRoots.map(backupPathKey));
+  const allPending = pendingReplicas(vault, policy);
+  let diskTarget: DiskVerificationTarget | null = null;
+  const lastVerifiedBackup = (() => {
+    if (!latestRecoveryBackup) return null;
+    const { result } = latestRecoveryBackup;
+    const published = artifacts.get(result.artifactId);
+    if (published && basename(published.fileName) === published.fileName) {
+      const publishedDir = resolve(published.directory);
+      const target = resolve(join(publishedDir, published.fileName));
+      if (allowedKeys.has(backupPathKey(publishedDir)) && inside(publishedDir, target)) {
+        diskTarget = { path: target, sha256: result.sha256 };
+      }
+    }
+    return {
+      artifactId: result.artifactId,
+      fileName: result.fileName,
+      sha256: result.sha256,
+      completedAt: latestRecoveryBackup.completedAt ?? latestRecoveryBackup.createdAt,
+      throughGlobalSeq: result.checkpoint.throughGlobalSeq,
+      verifiedOnDisk: false,
+      pendingReplicas: allPending.filter((item) => item.artifactId === result.artifactId).length,
+      mirrorDirectoriesCount: (recovery?.mirrorDirectories ?? []).length,
+    };
+  })();
+
+  const latestRestore = allJobs
+    .filter(
+      (
+        job,
+      ): job is QueuedJobSummary & {
+        result: Extract<NonNullable<QueuedJobSummary["result"]>, { type: "restore" }>;
+      } =>
+        job.status === "succeeded" &&
+        job.type === "vault.restore.apply" &&
+        job.result?.type === "restore",
+    )
+    .toSorted(
+      (a, b) =>
+        (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        b.id.localeCompare(a.id),
+    )[0];
+
+  const lastProvenRestore = latestRestore
+    ? {
+        kind: "live_restore" as const,
+        jobId: latestRestore.id,
+        completedAt: latestRestore.completedAt ?? latestRestore.createdAt,
+        sourceSha256: latestRestore.result.sourceSha256,
+        vaultId: latestRestore.result.vaultId,
+        previousVaultId: latestRestore.result.previousVaultId,
+        safetyFileName: latestRestore.result.safetyFileName,
+      }
+    : null;
+
+  const latestPreflight = allJobs
+    .filter(
+      (
+        job,
+      ): job is QueuedJobSummary & {
+        result: Extract<NonNullable<QueuedJobSummary["result"]>, { type: "preflight" }>;
+      } =>
+        job.status === "succeeded" &&
+        job.type === "vault.restore.preflight" &&
+        job.result?.type === "preflight",
+    )
+    .toSorted(
+      (a, b) =>
+        (b.completedAt ?? b.createdAt).localeCompare(a.completedAt ?? a.createdAt) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        b.id.localeCompare(a.id),
+    )[0];
+
+  const lastVerifiedPreflight = latestPreflight
+    ? {
+        jobId: latestPreflight.id,
+        completedAt: latestPreflight.completedAt ?? latestPreflight.createdAt,
+        sourceSha256: latestPreflight.result.sourceSha256,
+        facts: latestPreflight.result.facts,
+        projections: latestPreflight.result.projections,
+        sameVault: latestPreflight.result.sameVault,
+      }
+    : null;
+
+  return {
+    summary: Schema.decodeUnknownSync(BackupVerificationSummarySchema)({
+      lastVerifiedBackup,
+      lastProvenRestore,
+      lastVerifiedPreflight,
+      storageLocality: summarizeStorageLocality(vaultPath, policy, privateRecovery),
+    }),
+    diskTarget,
+  };
+}
+
 const replicaCache = new WeakMap<Vault, { sequence: number; requests: ReplicaRequest[] }>();
 
 function pendingReplicas(vault: Vault, policy: NativeBackupPolicy) {
@@ -339,9 +550,13 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
             );
         }
       };
-      const workDirectory = mkdtempSync(join(tmpdir(), "pluma-native-backup-")),
+      const workDirectory = mkdtempSync(join(tmpdir(), `pluma-native-backup-p${process.pid}-`)),
         uploads = new EncryptedRestoreUploads(),
-        previews = new Map<string, Preflight>();
+        previews = new Map<string, Preflight>(),
+        diskHashCache = new Map<
+          string,
+          { size: number; mtimeMs: number; ctimeMs: number; sha256: string; matched: boolean }
+        >();
       const delta = makeDeltaOperations(
         lifecycle,
         jobs,
@@ -1379,6 +1594,61 @@ export function makeNativeBackupLayer(path: string, options: { snapshotDirectory
             actor,
             (vault, current) => pendingReplicas(vault, getPolicy(vault, current)).length,
           ),
+        verificationSummary: (actor) =>
+          Effect.gen(function* () {
+            const { summary, diskTarget } = yield* access(actor, (vault, current) => {
+              const policy = getPolicy(vault, current);
+              const allowedRoots = [
+                directory,
+                privateRecovery,
+                resolve(policy.directory),
+                ...(policy.recoveryRoutine ? [resolve(policy.recoveryRoutine.directory)] : []),
+              ];
+              return buildVerificationSummarySnapshot(
+                vault,
+                path,
+                policy,
+                allowedRoots,
+                privateRecovery,
+              );
+            });
+            if (!diskTarget || !summary.lastVerifiedBackup) return summary;
+            let verifiedOnDisk = false;
+            try {
+              const info = statSync(diskTarget.path);
+              if (info.isFile()) {
+                const cached = diskHashCache.get(diskTarget.path);
+                if (
+                  cached &&
+                  cached.sha256 === diskTarget.sha256 &&
+                  cached.size === info.size &&
+                  cached.mtimeMs === info.mtimeMs &&
+                  cached.ctimeMs === info.ctimeMs
+                ) {
+                  verifiedOnDisk = cached.matched;
+                } else {
+                  verifiedOnDisk = fileSha256(diskTarget.path) === diskTarget.sha256;
+                  diskHashCache.set(diskTarget.path, {
+                    size: info.size,
+                    mtimeMs: info.mtimeMs,
+                    ctimeMs: info.ctimeMs,
+                    sha256: diskTarget.sha256,
+                    matched: verifiedOnDisk,
+                  });
+                }
+              }
+            } catch {
+              diskHashCache.delete(diskTarget.path);
+              verifiedOnDisk = false;
+            }
+            return {
+              ...summary,
+              lastVerifiedBackup: {
+                ...summary.lastVerifiedBackup,
+                verifiedOnDisk,
+              },
+            };
+          }),
         upload: (actor, body) =>
           Effect.gen(function* () {
             const current = yield* access(actor, (_vault, authorized) => authorized);

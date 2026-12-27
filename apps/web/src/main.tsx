@@ -15,6 +15,9 @@ const queryClient = new QueryClient({
       staleTime: 20_000,
       retry: 1,
     },
+    mutations: {
+      retry: false,
+    },
   },
 });
 

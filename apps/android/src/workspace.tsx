@@ -2,6 +2,7 @@ import { invalidateDraftSnapshot } from "@pluma/client-runtime/operations";
 import { invalidatePatientDirectory } from "./directory-query";
 import { ClinicalAlerts, useClinicalAlert } from "./clinical-alert";
 import { useDialogConfirmation } from "./dialog-host";
+import { registerPendingMutationsChecker } from "./workspace-access";
 import { useCallback, useEffect, useState } from "react";
 import {
   Animated,
@@ -1115,6 +1116,31 @@ export function Workspace({
   );
 
   useEffect(() => hub.registerPrivateState(() => client.clear()), [client, hub]);
+  useEffect(() => {
+    let failedTransportWrite = false;
+    const unsubscribeMutation = client.getMutationCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "error") return;
+      const error: unknown = event.mutation.state.error;
+      if (
+        error &&
+        typeof error === "object" &&
+        "status" in error &&
+        typeof error.status === "number" &&
+        error.status === 0
+      ) {
+        failedTransportWrite = true;
+      }
+    });
+    const unregister = registerPendingMutationsChecker(
+      hub,
+      () => client.isMutating() > 0 || failedTransportWrite,
+    );
+    return () => {
+      failedTransportWrite = false;
+      unsubscribeMutation();
+      unregister();
+    };
+  }, [client, hub]);
   useEffect(() => {
     focusManager.setFocused(visible);
     if (!visible) void client.cancelQueries();

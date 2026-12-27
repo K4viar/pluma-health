@@ -8,8 +8,18 @@ export interface RegisteredWebSocketConnection {
   readonly sessionId: string;
   readonly userId: string;
   readonly connectedAt: Date;
+  readonly isLoopback?: boolean;
+  readonly purpose?: "events" | "encounter";
   readonly send: (message: ServerWebSocketMessage) => Effect.Effect<void>;
   readonly close: (code?: number, reason?: string) => Effect.Effect<void>;
+}
+
+export interface ActiveWebSocketSummary {
+  readonly totalConnections: number;
+  readonly remoteConnections: number;
+  readonly distinctSessions: number;
+  readonly distinctUsers: number;
+  readonly encounterConnections: number;
 }
 
 export interface WebSocketConnectionsServiceShape {
@@ -27,6 +37,7 @@ export interface WebSocketConnectionsServiceShape {
     message: ServerWebSocketMessage,
   ) => Effect.Effect<number>;
   readonly countBySessionId: (sessionId: string) => Effect.Effect<number>;
+  readonly activeSummary: () => Effect.Effect<ActiveWebSocketSummary>;
 }
 
 export class WebSocketConnectionsService extends Context.Service<
@@ -97,6 +108,26 @@ export const makeWebSocketConnections = Effect.sync<WebSocketConnectionsServiceS
           }
         }
         return count;
+      }),
+    activeSummary: () =>
+      Effect.sync(() => {
+        const sessions = new Set<string>();
+        const users = new Set<string>();
+        let remoteConnections = 0;
+        let encounterConnections = 0;
+        for (const connection of connections.values()) {
+          sessions.add(connection.sessionId);
+          users.add(connection.userId);
+          if (connection.isLoopback === false) remoteConnections += 1;
+          if (connection.purpose === "encounter") encounterConnections += 1;
+        }
+        return {
+          totalConnections: connections.size,
+          remoteConnections,
+          distinctSessions: sessions.size,
+          distinctUsers: users.size,
+          encounterConnections,
+        };
       }),
   };
 });

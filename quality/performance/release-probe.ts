@@ -9,9 +9,10 @@ import {
   signInAsAdmin,
   vaultRecoveryPassphrase,
 } from "../e2e/helpers";
+import { measureVaultStorageFootprint } from "./budgets";
 import { prepareDirectory, sampleCount } from "./interactions";
 import { inspectPackagedClinic, launchPackagedClinic } from "./packaged-clinic";
-import { summarize } from "./ui";
+import { sampleChildProcessTreeRssBytes, summarize } from "./ui";
 
 const [mode, location, installed, report] = process.argv.slice(2);
 if (
@@ -91,6 +92,7 @@ try {
         .getAppMetrics()
         .map(({ type, memory }) => ({ type, workingSetKiB: memory.workingSetSize })),
     );
+    const childProcessMemory = sampleChildProcessTreeRssBytes(app.process().pid);
     const repeat = async (): Promise<void> => {
       if (samples.length >= sampleCount) return;
       await prepareDirectory(page, origin);
@@ -100,6 +102,7 @@ try {
     await repeat();
     const summary = summarize(samples, null);
     if (!summary.passed) throw new Error("Missing completed interactions.");
+    const storage = measureVaultStorageFootprint(vault);
     const signedOut = await page.request.post(origin + "/api/auth/sign-out", {
       headers: { Origin: origin },
     });
@@ -122,9 +125,13 @@ try {
           launchToUsableChartMs,
           percentile: "nearest-rank",
           completion: summary,
+          storage,
           workingSetsKiB,
+          childProcessMemory,
           memoryScope:
-            "Electron processes at first usable chart; excludes standalone server and Lean",
+            childProcessMemory.childRssBytes === null
+              ? "Electron processes at first usable chart; standalone server/Lean RSS unavailable"
+              : "Electron processes at first usable chart plus standalone pluma-health/medcalc_native child RSS",
         },
         null,
         2,

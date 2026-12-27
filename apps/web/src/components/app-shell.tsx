@@ -1,4 +1,5 @@
 import { inactivityWarningDelayMs } from "@pluma/client-runtime/session-lock";
+import { unconfirmedWriteReconnectNotice } from "@pluma/client-runtime/connection";
 import { withAsyncCleanup } from "../lib/async-cleanup";
 import type { Role } from "@pluma/contracts/permissions";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -72,6 +73,34 @@ import {
 } from "./command-palette";
 import { useDialogFocus } from "./use-dialog-focus";
 import { VaultAccessGate } from "./vault-access-gate";
+import { webPendingWrites } from "../lib/pending-writes";
+
+function UnconfirmedWriteBanner() {
+  const access = useAccessScope();
+  const notice = useSyncExternalStore(
+    webPendingWrites.subscribe,
+    webPendingWrites.current,
+    () => null,
+  );
+  if (
+    !notice ||
+    !access.identity ||
+    (notice.identity !== null && notice.identity !== access.identity)
+  ) {
+    return null;
+  }
+  return (
+    <div
+      role="alert"
+      className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface px-3 py-2 text-sm text-clinical-warning-ink"
+    >
+      <span>{unconfirmedWriteReconnectNotice}</span>
+      <Button size="sm" variant="secondary" onClick={() => webPendingWrites.clear()}>
+        Entendi, conferir prontuário
+      </Button>
+    </div>
+  );
+}
 
 const clinicalShellVariant = { kind: "clinical" } satisfies AppShellVariant;
 
@@ -503,6 +532,7 @@ function Shell({ userName, role, variant = clinicalShellVariant }: AppShellProps
           />
         </header>
         <main className="px-[var(--layout-page-gutter)] py-2.5 md:py-3">
+          <UnconfirmedWriteBanner />
           <div key={routeStageKey(pathname)} className="app-route-enter">
             <Outlet />
           </div>
@@ -893,6 +923,7 @@ function MedCalcLayout({ role }: { role: Role }) {
         </div>
       </header>
       <main className="px-[var(--layout-page-gutter)] py-3 md:py-3.5">
+        <UnconfirmedWriteBanner />
         <div key={routeStageKey(pathname)} className="app-route-enter">
           <Outlet />
         </div>
@@ -927,6 +958,7 @@ function PrintLayout() {
         </div>
       </header>
       <main className="px-[var(--layout-page-gutter)] py-4 print:p-0">
+        <UnconfirmedWriteBanner />
         <Outlet />
       </main>
     </div>

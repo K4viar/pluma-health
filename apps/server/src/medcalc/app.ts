@@ -19,7 +19,7 @@ import {
   getLeanCatalog,
   getLeanEngineInfo,
 } from "@pluma/medcalc-core/lean/index";
-import { LeanNativeRpcError } from "@pluma/medcalc-core/lean/native";
+import { LeanNativeQueueFullError, LeanNativeRpcError } from "@pluma/medcalc-core/lean/native";
 import { withAbort } from "@pluma/medcalc-core/lean/withAbort";
 
 import { isJsonObject, parseExactJson } from "@pluma/medcalc-core/mcp/json";
@@ -83,13 +83,19 @@ function jsonResponse(body: unknown, status = 200): Response {
   return serializedJsonResponse(JSON.stringify(body), status);
 }
 
-function serializedJsonResponse(body: string, status = 200, cacheControl = "no-store"): Response {
+function serializedJsonResponse(
+  body: string,
+  status = 200,
+  cacheControl = "no-store",
+  extraHeaders?: Record<string, string>,
+): Response {
   return new Response(body, {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       ...noStoreHeaders,
       "cache-control": cacheControl,
+      ...extraHeaders,
     },
   });
 }
@@ -354,6 +360,7 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
           );
         }
 
+        let overloadedError: LeanNativeQueueFullError | undefined;
         const results = await Promise.all(
           batch.success.items.map(async ({ id, calculatorId, input: inputLocal }, index) => {
             const identified = { index, ...(id !== undefined && { id }) };
@@ -367,12 +374,25 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
               return { ...identified, ...envelope, status: evaluationStatus(envelope) };
             } catch (error: unknown) {
               request.signal.throwIfAborted();
+              if (error instanceof LeanNativeQueueFullError) {
+                overloadedError ??= error;
+                return {
+                  ...identified,
+                  calculatorId,
+                  status: 503,
+                  ok: false as const,
+                  apiVersion: API_VERSION,
+                  code: "ENGINE_OVERLOADED",
+                  reason: error.reason,
+                };
+              }
               logEngineError(request, error);
               return { ...identified, calculatorId, status: 500, ...engineFailure };
             }
           }),
         );
         request.signal.throwIfAborted();
+        if (overloadedError) return engineErrorResponse(request, overloadedError);
         return jsonResponse({
           ok: true,
           apiVersion: API_VERSION,
@@ -443,6 +463,19 @@ function engineErrorResponse(request: Request, error: unknown): Response {
     return requestError("REQUEST_CANCELLED", "Avaliação clínica cancelada.", 499);
   }
   logEngineError(request, error);
+  if (error instanceof LeanNativeQueueFullError) {
+    return serializedJsonResponse(
+      JSON.stringify({
+        ok: false,
+        apiVersion: API_VERSION,
+        code: "ENGINE_OVERLOADED",
+        reason: error.reason,
+      }),
+      503,
+      "no-store",
+      { "retry-after": "1" },
+    );
+  }
   return jsonResponse(engineFailure, 500);
 }
 
