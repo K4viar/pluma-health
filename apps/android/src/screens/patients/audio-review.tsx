@@ -61,7 +61,7 @@ export function AudioReviewDialog({
   resolve: (input: ResolveAcousticUncertaintyInput) => void;
   busy: boolean;
 }) {
-  const [opened] = useState(Date.now);
+  const [opened] = useState(() => performance.now());
   const [edit, setEdit] = useState<string>();
   const [audioError, setAudioError] = useState("");
   const [played, setPlayed] = useState(false);
@@ -104,7 +104,7 @@ export function AudioReviewDialog({
     }
     if (request.current === controller) setPlaying(false);
   };
-  const elapsed = () => Math.max(0, Date.now() - opened);
+  const elapsed = () => Math.max(0, Math.round(performance.now() - opened));
   return (
     <Dialog
       title={`Ponto ${index + 1} de ${total}`}
@@ -112,6 +112,9 @@ export function AudioReviewDialog({
       subtitle={targets.map((item) => reviewTargetLabel(item.targetPath)).join(" · ")}
     >
       <Message strong>Trecho transcrito</Message>
+      <Message muted>
+        Transcrição automática com dúvida acústica. Confira o trecho antes de confirmar.
+      </Message>
       <Message>{point.surfaceText || "Possível omissão no áudio"}</Message>
       {targets[0] && <Message muted>{targets[0].reason}</Message>}
       <Action

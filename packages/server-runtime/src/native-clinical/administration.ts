@@ -85,6 +85,8 @@ const auditEntityLabels: Partial<Record<AuditEvent["entityType"], string>> = {
   vitalSigns: "sinais vitais",
   labResult: "resultado laboratorial",
   acceptedScore: "escore clínico aceito",
+  scribeGeneration: "proposta do Scribe",
+  scribeDecision: "revisão de uso do Scribe",
   transcriptFinal: "transcrição",
   settings: "configurações",
   session: "sessão",

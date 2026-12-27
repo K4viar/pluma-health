@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { ScribeDecisionResult } from "@pluma/contracts/ai/scribe-decision";
 import {
   clinicalFormDraftOutputSchema,
   consultationOutputSchema,
@@ -266,13 +267,119 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
       desktop.getByRole("button", { name: "Voltar a sugerir automaticamente", exact: true }),
     ).toBeVisible();
 
-    await desktop.getByRole("button", { name: "Inserir seções sem conflito" }).click();
+    // The peer changes the shared note after generation. The old review may not be
+    // retried against the changed input; even the edited choice needs an explicit new decision.
+    const peerUpdate = "Complemento manual do colega.";
+    const lastManual = colleagueEditor.locator("p").last();
+    await expect(lastManual).toHaveText(desktopNote);
+    await lastManual.click();
+    await colleague.keyboard.press("End");
+    await expect
+      .poll(() =>
+        lastManual.evaluate((last) => {
+          const selection = window.getSelection();
+          if (!selection?.isCollapsed || !selection.rangeCount) return false;
+          const caret = selection.getRangeAt(0);
+          if (!last.contains(caret.endContainer)) return false;
+          const tail = document.createRange();
+          tail.selectNodeContents(last);
+          tail.setStart(caret.endContainer, caret.endOffset);
+          return !tail.toString();
+        }),
+      )
+      .toBe(true);
+    await colleague.keyboard.press("Enter");
+    await colleague.keyboard.type(peerUpdate);
+    await expect(editor.locator("p")).toHaveText([mobileNote, desktopNote, peerUpdate]);
+    const reviewCough = async () => {
+      const held = desktop.getByTestId("scribe-claim").filter({
+        has: desktop.getByText(
+          "Texto proposto: Apresenta tosse seca relatada durante a consulta.",
+          { exact: true },
+        ),
+      });
+      await expect(held.getByRole("option", { name: "Aceitar para rascunho" })).toHaveCount(0);
+      await held.getByRole("combobox").selectOption("reject");
+      const supported = desktop.getByTestId("scribe-claim").filter({
+        has: desktop.getByText("Texto proposto: Paciente refere tosse seca.", { exact: true }),
+      });
+      await supported.getByRole("combobox").selectOption("edit");
+      await supported
+        .getByLabel("Texto de sua autoria")
+        .fill("Apresenta tosse seca relatada durante a consulta.");
+      const [response] = await Promise.all([
+        desktop.waitForResponse(
+          (r) => r.url() === encounterApi + "/scribe/decisions" && r.request().method() === "POST",
+        ),
+        desktop.getByRole("button", { name: "Confirmar decisões selecionadas" }).click(),
+      ]);
+      return response;
+    };
+    const staleReview = await reviewCough();
+    expect(staleReview.status(), await staleReview.text()).toBe(409);
+    await expect(desktop.getByText(/A proposta mudou ou já foi revisada/u)).toBeVisible();
+    await expect(editor).not.toContainText("Apresenta tosse seca relatada durante a consulta.");
+    const [regenerated] = await Promise.all([
+      desktop.waitForResponse(encounterApi + "/scribe/propose"),
+      desktop.getByRole("button", { name: "Gerar rascunho clínico", exact: true }).click(),
+    ]);
+    expect(regenerated.status(), await regenerated.text()).toBe(200);
+    const draftUrl = api(`/api/consultations/${encounterId}/draft`);
+    const [reviewResponse, echoedDraft] = await Promise.all([
+      reviewCough(),
+      desktop.waitForResponse(
+        (r) =>
+          r.url() === draftUrl &&
+          r.request().method() === "PATCH" &&
+          (r.request().postData() ?? "").includes("scribeDecisionId") &&
+          (r.request().postData() ?? "").includes(
+            "Apresenta tosse seca relatada durante a consulta.",
+          ),
+      ),
+    ]);
+    expect(echoedDraft.ok(), await echoedDraft.text()).toBe(true);
+    expect(reviewResponse.ok(), await reviewResponse.text()).toBe(true);
+    const { receipt } = Schema.decodeUnknownSync(ScribeDecisionResult)(await reviewResponse.json());
+    const edited = receipt.items.find((item) => item.action === "edit");
+    if (!edited) throw new Error("Expected a confirmed clinician edit");
+    expect(echoedDraft.request().postDataJSON()).toMatchObject({
+      richTextContentJson: {
+        content: expect.arrayContaining([
+          expect.objectContaining({
+            type: "paragraph",
+            attrs: expect.objectContaining({
+              scribeDecisionId: receipt.id,
+              scribeClaimId: edited.claimId,
+            }),
+          }),
+        ]),
+      },
+    });
+    await expect(
+      desktop.getByText("Texto inserido no rascunho desta consulta.", { exact: true }),
+    ).toBeVisible();
     await expect(editor.getByRole("heading", { name: "exame" })).toBeVisible();
     await expect(editor).toContainText("Apresenta tosse seca relatada durante a consulta.");
     await expect(editor).not.toContainText("Paciente relata dispneia em repouso.");
     await expect(assessment).toHaveValue(manualAssessment);
     await expect(editor).toContainText(desktopNote);
 
+    // Commit the Scribe content before later changes to clinical context (score, pregnancy).
+    // The preceding awaited autosave mirrors the same note; it is not a clinical recording.
+    const preSave = await desktop.request.get(encounterApi + "/scribe/decisions");
+    expect(await preSave.json()).toMatchObject({
+      receipts: [expect.objectContaining({ id: receipt.id, status: "draft_only" })],
+    });
+    const [scribeSnapshot] = await Promise.all([
+      desktop.waitForResponse(encounterApi + "/yjs/snapshot"),
+      desktop.getByRole("button", { name: "Salvar atendimento" }).click(),
+    ]);
+    expect(scribeSnapshot.status(), await scribeSnapshot.text()).toBe(201);
+    await expect(desktop.getByText("Salvo no prontuário", { exact: true })).toBeVisible();
+    const recorded = await desktop.request.get(encounterApi + "/scribe/decisions");
+    expect(await recorded.json()).toMatchObject({
+      receipts: [expect.objectContaining({ id: receipt.id, status: "recorded" })],
+    });
     const insert = scoreCard.getByTestId("score-insert-button");
     await expect(insert).toHaveText("+ Inserir na evolução");
     expect((await readPatientRecord()).acceptedScores).toEqual([]);
@@ -439,6 +546,16 @@ test("mobile and desktop share an encounter with live audio and clinician-contro
     await expect(editor.getByRole("heading", { name: "exame" })).toBeVisible();
     await expect(editor).toContainText("Apresenta tosse seca relatada durante a consulta.");
     await expect(editor).toContainText(scoreText);
+    const history = desktop.locator("details").filter({
+      has: desktop.getByText("Histórico de revisão do Scribe", { exact: true }),
+    });
+    await history.locator("summary").click();
+    await expect(
+      history.getByText("Texto confirmado na evolução gravada.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      history.getByText("Aceitas: 0 · Editadas: 1 · Rejeitadas: 1", { exact: true }),
+    ).toBeVisible();
     await expect(assessment).toHaveValue(manualAssessment);
     await expect(feed.getByRole("listitem").getByText(transcript, { exact: true })).toBeVisible();
   } finally {

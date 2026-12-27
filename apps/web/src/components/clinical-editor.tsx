@@ -14,7 +14,15 @@ import { Collaboration, isChangeOrigin } from "@tiptap/extension-collaboration";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
-import { EditorContent, Extension, Mark, Node, useEditor, useEditorState } from "@tiptap/react";
+import {
+  EditorContent,
+  Extension,
+  Mark,
+  Node,
+  inputRulesPlugin,
+  useEditor,
+  useEditorState,
+} from "@tiptap/react";
 import type { Editor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import {
@@ -146,6 +154,73 @@ const ClinicalTypography = Mark.create({
   },
 });
 
+type EditorPlugin = ReturnType<typeof inputRulesPlugin>;
+type AppendTransaction = NonNullable<EditorPlugin["spec"]["appendTransaction"]>;
+
+const stripEditedReceiptAttributes: AppendTransaction = (transactions, oldState, newState) => {
+  const localMaps = transactions.flatMap((transaction) =>
+    transaction.docChanged && !isChangeOrigin(transaction) ? transaction.mapping.maps : [],
+  );
+  if (!localMaps.length) return null;
+  const tr = newState.tr;
+  const stripped = new Set<number>();
+  oldState.doc.descendants((oldNode, oldPos) => {
+    if (
+      oldNode.type.name !== "paragraph" ||
+      (oldNode.attrs.scribeDecisionId === null && oldNode.attrs.scribeClaimId === null)
+    )
+      return;
+    let mappedPos = oldPos + 1;
+    for (const map of localMaps) mappedPos = map.map(mappedPos, -1);
+    const clamped = Math.max(0, Math.min(mappedPos, newState.doc.content.size));
+    const resolved = newState.doc.resolve(clamped);
+    if (resolved.depth < 1) return;
+    const candidatePos = resolved.before(resolved.depth);
+    const candidate = resolved.parent;
+    if (
+      stripped.has(candidatePos) ||
+      candidate.type.name !== "paragraph" ||
+      candidate.attrs.scribeDecisionId !== oldNode.attrs.scribeDecisionId ||
+      candidate.attrs.scribeClaimId !== oldNode.attrs.scribeClaimId ||
+      candidate.content.eq(oldNode.content)
+    )
+      return;
+    stripped.add(candidatePos);
+    tr.setNodeMarkup(candidatePos, undefined, {
+      ...candidate.attrs,
+      scribeDecisionId: null,
+      scribeClaimId: null,
+    });
+  });
+  return tr.docChanged ? tr : null;
+};
+
+const ReceiptParagraph = Extension.create({
+  name: "receiptParagraph",
+  addGlobalAttributes() {
+    const privateAttribute = {
+      default: null,
+      rendered: false,
+      keepOnSplit: false,
+      parseHTML: () => null,
+    };
+    return [
+      {
+        types: ["paragraph"],
+        attributes: { scribeDecisionId: privateAttribute, scribeClaimId: privateAttribute },
+      },
+    ];
+  },
+  addProseMirrorPlugins() {
+    const basePlugin = inputRulesPlugin({ editor: this.editor, rules: [] });
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- @tiptap/react exposes Plugin instances via inputRulesPlugin without re-exporting the Plugin constructor.
+    const plugin = Reflect.construct(basePlugin.constructor, [
+      { appendTransaction: stripEditedReceiptAttributes },
+    ]) as EditorPlugin;
+    return [plugin];
+  },
+});
+
 const ClinicalTemplatePolicy = Extension.create({
   name: "clinicalTemplatePolicy",
   addGlobalAttributes() {
@@ -243,6 +318,7 @@ export function createClinicalEditorExtensions(
       ...(yjsDoc && { undoRedo: false }),
     }),
     ClinicalAlignment,
+    ReceiptParagraph,
     ClinicalTypography,
     ClinicalTemplateFieldNode,
     ClinicalTemplatePolicy,

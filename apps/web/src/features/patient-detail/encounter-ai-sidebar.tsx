@@ -40,6 +40,8 @@ import { AiSetupLink } from "../settings/ai-setup-link";
 import type { EncounterProposalEvent } from "./encounter-live";
 import { ReviewLink, type EncounterAudioReview } from "./encounter-audio-review";
 import { ReviewedEncounterProposal } from "./reviewed-encounter-proposal";
+import type { ReviewDestination } from "@pluma/client-runtime/scribe-review";
+import { ScribeClaimCards } from "./scribe-claim-cards";
 import { ScribeReviewDocument } from "./scribe-review-document";
 import { scoreSummary } from "./encounter-proposals";
 import { EncounterCalculatorPicker } from "./encounter-calculators";
@@ -62,7 +64,8 @@ export function EncounterAiSidebar({
   canPrescribe,
   isEditorReady,
   prepareProposals,
-  onApplyScribe,
+  reviewingScribe,
+  scribeDestination,
   onInsertScore,
   onScoreApproved,
   onPrescriptionApproved,
@@ -77,7 +80,8 @@ export function EncounterAiSidebar({
   canPrescribe: boolean;
   isEditorReady: () => boolean;
   prepareProposals: () => Promise<void>;
-  onApplyScribe: (proposal: ScribeDraftProposal) => Promise<boolean | null>;
+  reviewingScribe: boolean;
+  scribeDestination: (proposal: ScribeDraftProposal) => ReviewDestination | null;
   onInsertScore: (summary: string) => boolean;
   onScoreApproved: () => Promise<void>;
   onPrescriptionApproved: () => Promise<void>;
@@ -287,10 +291,11 @@ export function EncounterAiSidebar({
                 if (current.kind === "scribe")
                   return (
                     <ScribeReview
+                      key={current.proposal.proposalId + ":" + (canInsert && reviewingScribe)}
                       draft={current.proposal}
-                      canInsert={canInsert}
+                      canInsert={canInsert && reviewingScribe}
                       review={audioReview}
-                      onApply={() => onApplyScribe(current.proposal)}
+                      destination={() => scribeDestination(current.proposal)}
                     />
                   );
                 if (current.kind === "score")
@@ -346,14 +351,13 @@ function ScribeReview({
   draft,
   review,
   canInsert,
-  onApply,
+  destination,
 }: {
   draft: ScribeDraftProposal;
   review: EncounterAudioReview;
   canInsert: boolean;
-  onApply: () => Promise<boolean | null>;
+  destination: () => ReviewDestination | null;
 }) {
-  const [result, setResult] = useState<"applied" | "empty" | null>(null);
   return (
     <section className="grid gap-3 rounded-lg border border-clinical-border p-3">
       <h3 className="font-medium">Rascunho clínico para revisão</h3>
@@ -407,30 +411,7 @@ function ScribeReview({
           </p>
         </div>
       ))}
-      {result ? (
-        <output className="block text-sm">
-          {result === "applied"
-            ? "Seções inseridas na evolução."
-            : "Nenhuma seção disponível para acrescentar."}
-        </output>
-      ) : (
-        <Button
-          variant="secondary"
-          className="justify-self-start"
-          disabled={
-            !canInsert ||
-            (draft.fieldReviews
-              ? !Object.values(draft.fieldReviews).some((field) => field.status === "filled")
-              : Boolean(draft.pendingReview?.length))
-          }
-          onClick={async () => {
-            const applied = await onApply();
-            if (applied !== null) setResult(applied ? "applied" : "empty");
-          }}
-        >
-          Inserir seções sem conflito
-        </Button>
-      )}
+      <ScribeClaimCards draft={draft} canInsert={canInsert} destination={destination} />
     </section>
   );
 }

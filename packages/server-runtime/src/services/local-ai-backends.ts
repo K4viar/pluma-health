@@ -375,7 +375,7 @@ export function makeOpenMedPiiBackend(
       unload,
     });
 
-    const detector: DeidentifierDetector = (texts, contextPii, signal) =>
+    const detector: DeidentifierDetector = (texts, contextPii, signal, beforeSend) =>
       !installation()
         ? Promise.reject(
             new ZdrPolicyViolationError({
@@ -389,6 +389,7 @@ export function makeOpenMedPiiBackend(
                 try: async (abortSignal): Promise<readonly DetectedPiiEntity[]> => {
                   const current = active;
                   if (!current) throw new Error("OpenMed PII indisponível.");
+                  await beforeSend?.(abortSignal);
                   const response = await fetch(`http://127.0.0.1:${current.port}/v1/deidentify`, {
                     method: "POST",
                     proxy: false,
@@ -590,7 +591,7 @@ export function makeD1DecisionBackend(
     });
 
     const decisionModel: DecisionModel = {
-      decide: (state, questions) =>
+      decide: (state, questions, beforeSend) =>
         scheduler
           .withLease(
             "d1_2b",
@@ -606,7 +607,7 @@ export function makeD1DecisionBackend(
                   message: "Modelo local de decisão d1-2B indisponível.",
                 });
               }
-              return yield* gate.withPermits(1)(active.client.decide(state, questions));
+              return yield* gate.withPermits(1)(active.client.decide(state, questions, beforeSend));
             }),
           )
           .pipe(

@@ -1,27 +1,61 @@
+import { RevisionDetails } from "./revision-history";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
-import type { PatientOverviewSummary } from "@pluma/contracts/ai/assistant";
+import { useRef, useState } from "react";
+import type { PatientOverviewSummary, OverviewOrigin } from "@pluma/contracts/ai/assistant";
 import { Link } from "@tanstack/react-router";
 import { Button } from "../../components/ui/primitives";
 import { useAccessScope } from "../../lib/access-scope";
-import { getAiSettings, queryKeys } from "../../lib/api";
-import { generatePatientOverviewSummary } from "../../lib/api/assistant";
+import { getAiSettings, queryKeys, listClinicalRevisions } from "../../lib/api";
+import { generatePatientOverviewSummary, patientOverviewVersion } from "../../lib/api/assistant";
 import { formatDateTime } from "./helpers";
 
-type RevisionSource = { id: string; type: "clinicalSummary" | "patientSafetyEntry" | "labResult" };
+function SourceVersion({ patientId, source }: { patientId: string; source: OverviewOrigin }) {
+  const [open, setOpen] = useState(false);
+  const kind = source.kind === "patientExtended" ? "patientCarePlan" : source.kind;
+  const revisions = useQuery({
+    queryKey: [...queryKeys.revisions(kind, source.sourceId), source.sourceHead],
+    queryFn: () => listClinicalRevisions(kind, source.sourceId),
+    enabled: open,
+  });
+  const match = revisions.data?.revisions.find(
+    (r) =>
+      r.patientId === patientId &&
+      r.entityType === kind &&
+      r.entityId === source.sourceId &&
+      r.sourceHead === source.sourceHead,
+  );
+  return (
+    <div>
+      <Button size="sm" variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Fechar versão citada" : "Ver versão citada"}
+      </Button>
+      {open &&
+        (revisions.error ? (
+          <div role="alert" className="grid justify-items-start gap-2">
+            Não foi possível carregar a versão citada.
+            <Button size="sm" variant="secondary" onClick={() => void revisions.refetch()}>
+              Tentar novamente
+            </Button>
+          </div>
+        ) : revisions.isFetching ? (
+          <output>Carregando versão…</output>
+        ) : match ? (
+          <RevisionDetails revision={match} />
+        ) : (
+          <p>Versão exata indisponível no histórico consultável.</p>
+        ))}
+    </div>
+  );
+}
 
 export function OverviewAiSummary({
   patientId,
   sourceVersion,
   ready,
-  completedIds,
-  revisionSources,
 }: {
   patientId: string;
   sourceVersion: string;
   ready: boolean;
-  completedIds: readonly string[];
-  revisionSources: readonly RevisionSource[];
 }) {
   const access = useAccessScope();
   if (access.blocked) return null;
@@ -31,8 +65,6 @@ export function OverviewAiSummary({
       patientId={patientId}
       sourceVersion={sourceVersion}
       ready={ready}
-      completedIds={completedIds}
-      revisionSources={revisionSources}
       epoch={access.epoch}
     />
   );
@@ -42,21 +74,24 @@ function SummaryRequest({
   patientId,
   sourceVersion,
   ready,
-  completedIds,
-  revisionSources,
   epoch,
 }: {
   patientId: string;
   sourceVersion: string;
   ready: boolean;
-  completedIds: readonly string[];
-  revisionSources: readonly RevisionSource[];
   epoch: number;
 }) {
   const client = useQueryClient();
   const providers = useQuery({ queryKey: queryKeys.aiSettings, queryFn: getAiSettings });
   const queryKey = ["private", epoch, "patientOverviewAi", patientId] as const;
   const currentVersion = JSON.stringify([sourceVersion, providers.data]);
+  const [requested, setRequested] = useState(false);
+  const version = useQuery({
+    queryKey: [...queryKeys.workspaceRoot, "overview-version", patientId],
+    queryFn: ({ signal }) => patientOverviewVersion(patientId, signal),
+    enabled: requested,
+    retry: false,
+  });
   const force = useRef(false);
   const result = useQuery({
     queryKey,
@@ -74,9 +109,14 @@ function SummaryRequest({
     retry: false,
     gcTime: 10 * 60_000,
   });
-  const changed = result.data?.sourceVersion !== currentVersion;
+  const changed =
+    result.data?.sourceVersion !== currentVersion ||
+    (version.isSuccess && result.data?.summary.snapshot !== version.data.snapshot);
   const data =
+    requested &&
     !changed &&
+    version.isSuccess &&
+    !version.isFetching &&
     ready &&
     providers.isSuccess &&
     !providers.isFetching &&
@@ -108,6 +148,8 @@ function SummaryRequest({
             disabled={!ready || missingProvider || !providers.isSuccess}
             onClick={() => {
               force.current = Boolean(result.data);
+              setRequested(true);
+              void version.refetch();
               void result.refetch();
             }}
           >
@@ -116,8 +158,8 @@ function SummaryRequest({
         )}
       </div>
       <p className="mt-1 text-xs leading-relaxed text-clinical-muted">
-        Prévia para conferência médica, baseada em registros selecionados. Não altera o prontuário;
-        confira as fontes antes de utilizar.
+        O modelo seleciona registros para conferência. A síntese não altera o prontuário nem cria
+        pendências.
       </p>
       {missingProvider ? (
         <p className="mt-1 text-xs">
@@ -148,6 +190,9 @@ function SummaryRequest({
       {result.isFetching ? (
         <output className="mt-2 block text-sm">Gerando síntese dos registros…</output>
       ) : null}
+      {version.isError && (
+        <p role="alert">Não foi possível conferir as fontes: {version.error.message}</p>
+      )}
       {result.isError ? (
         <p role="alert" className="mt-2 text-sm text-clinical-danger-ink">
           {result.error.message}
@@ -174,66 +219,52 @@ function SummaryRequest({
           <ul className="grid gap-2">
             {data.items.map((item) => (
               <li
-                key={item.text}
+                key={JSON.stringify([item.origin, item.text])}
                 className="rounded-md border border-clinical-border p-2.5 min-w-0"
               >
+                <p className="text-xs font-medium">
+                  {item.citations[0]?.title ?? "Registro selecionado"}
+                </p>
                 <p className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
-                  {item.text}
+                  {item.origin ? (item.citations[0]?.excerpt ?? item.text) : item.text}
                 </p>
                 <details className="mt-1.5">
                   <summary className="cursor-pointer py-1 text-xs font-medium text-clinical-primary">
                     Conferir fontes ({item.citations.length})
                   </summary>
+                  {item.origin && <SourceVersion patientId={patientId} source={item.origin} />}
                   <ul className="mt-1 grid gap-2 border-l border-clinical-border pl-2">
-                    {item.citations.map((source) => {
-                      const revision = revisionSources.find(
-                        (entry) => entry.id === source.sourceId,
-                      );
-                      return (
-                        <li key={source.sourceId + ":" + source.title} className="min-w-0">
-                          <p className="text-xs font-medium">{source.title}</p>
-                          <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-clinical-muted [overflow-wrap:anywhere]">
-                            {source.excerpt}
-                          </p>
-                          {completedIds.includes(source.sourceId) ? (
-                            <Link
-                              to="/patients/$patientId"
-                              params={{ patientId }}
-                              search={{ tab: "consulta", encounterId: source.sourceId }}
-                              className="mt-1 inline-block text-xs text-clinical-primary underline"
-                            >
-                              Abrir atendimento original
-                            </Link>
-                          ) : revision ? (
-                            <Link
-                              to="/patients/$patientId"
-                              params={{ patientId }}
-                              search={{
-                                tab: "revisoes",
-                                record: revision.type + ":" + revision.id,
-                              }}
-                              className="mt-1 inline-block text-xs text-clinical-primary underline"
-                            >
-                              Ver registro e revisões
-                            </Link>
-                          ) : (
-                            <Link
-                              to="/patients/$patientId"
-                              params={{ patientId }}
-                              search={{ tab: "linha" }}
-                              className="mt-1 inline-block text-xs text-clinical-primary underline"
-                            >
-                              Conferir na linha do tempo
-                            </Link>
-                          )}
-                        </li>
-                      );
-                    })}
+                    {item.citations.map((source) => (
+                      <li className="min-w-0" key={source.sourceId + ":" + source.title}>
+                        <p className="text-xs font-medium">{source.title}</p>
+                        <p className="text-xs whitespace-pre-wrap break-words">{source.excerpt}</p>
+                      </li>
+                    ))}
                   </ul>
                 </details>
               </li>
             ))}
           </ul>
+          {!!data.followUps?.length && (
+            <section aria-label="Acompanhamentos documentados">
+              <h4 className="text-sm font-medium">Acompanhamentos documentados para conferência</h4>
+              <ul>
+                {data.followUps.map((f) => (
+                  <li key={f.origin.rowId ?? f.origin.sourceId}>
+                    <details>
+                      <summary>
+                        {f.status}: {f.title}
+                        {f.order ? " · item " + (f.order.occurrence + 1) : ""}
+                      </summary>
+                      <p>{f.due ? "Prazo registrado: " + f.due : "Sem prazo registrado"}</p>
+
+                      <SourceVersion patientId={patientId} source={f.origin} />
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       ) : null}
     </section>

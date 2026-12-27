@@ -1,16 +1,10 @@
+import { ScribeReviewHistory } from "./scribe-review-history";
 import {
   clinicalReviewFields,
   clinicalReviewOptions,
   type RxSuggestionContext,
 } from "@pluma/client-runtime/rx-library";
-import {
-  clinicalTemplateFields,
-  clinicalTemplateFieldKey,
-  readClinicalTemplateField,
-  countClinicalTemplateFields,
-  hasClinicalTemplatePolicy,
-  richTextToPlainText,
-} from "@pluma/shared/rich-text";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { useToast } from "@pluma/ui";
 import type { RefObject } from "react";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
@@ -42,7 +36,7 @@ import {
   useImperativeHandle,
   type Ref,
 } from "react";
-import type { Editor, EditorEvents, JSONContent } from "@tiptap/react";
+import type { Editor, EditorEvents } from "@tiptap/react";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { ClinicalEditor, flushClinicalEditor } from "../../components/clinical-editor";
@@ -70,7 +64,15 @@ import {
   updateConsultation,
 } from "../../lib/api";
 import { consultationDraftLabel } from "./helpers";
-import { scribeSectionBlocks } from "@pluma/client-runtime/acoustic-review";
+import {
+  finishNoteReceipts,
+  insertScribeDecision,
+  noteReceiptIds,
+  scribeNoteVersion,
+  withheldScribeReceiptIds,
+  withheldScribeReceiptsNotice,
+  type ReviewDestination,
+} from "@pluma/client-runtime/scribe-review";
 import { getAccessEpoch } from "../../lib/access-scope";
 import { structureClinicalNote } from "../../lib/clinical-note-structuring";
 import {
@@ -171,7 +173,7 @@ async function persistEncounterDraft(input: EncounterDraftPersistence): Promise<
 }
 
 export interface EncounterNoteActions {
-  applyScribe: (proposal: ScribeDraftProposal) => boolean;
+  scribeDestination: (proposal: ScribeDraftProposal) => ReviewDestination | null;
   append: (lines: string[]) => boolean;
   insertScore: (summary: string) => boolean;
   canEdit: () => boolean;
@@ -319,6 +321,7 @@ function EncounterNoteEditor({
   const initializedEditor = useRef<Editor | null>(null);
   const [dirty, setDirty] = useState(Boolean(initialDraft));
   const [protectingBeforeLeave, setProtectingBeforeLeave] = useState(false);
+  const [scribeWithheldNotice, setScribeWithheldNotice] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>(initialDraft ? "recovered" : "saved");
   const [draftError, setDraftError] = useState<string | null>(null);
   const [editVersion, setEditVersion] = useState(initialDraft ? 1 : 0);
@@ -370,7 +373,8 @@ function EncounterNoteEditor({
   }, [review, summaryExpanded, view]);
 
   const saveMutation = useMutation({
-    mutationFn: async (complete: boolean) => {
+    onMutate: () => setScribeWithheldNotice(null),
+    mutationFn: async (complete: boolean): Promise<readonly string[]> => {
       if (savingRef.current) throw new Error("O salvamento já está em andamento.");
       if (!canWrite) throw new Error("Você não tem permissão para alterar a evolução.");
       if (!editor || !realtime || realtime.getConnectionState() !== "connected")
@@ -391,14 +395,34 @@ function EncounterNoteEditor({
       const draftKey = queryKeys.encounterDraft(encounter.id);
       const consultationsKey = queryKeys.consultations(encounter.patientId);
       let finalConsultation: Consultation | null = null;
+      let withheldReceiptIds: string[] = [];
       await withAsyncCleanup(
         async () => {
           await pendingDraftRef.current;
-          if (epoch !== getAccessEpoch() || realtime.getConnectionState() !== "connected")
+          if (
+            epoch === null ||
+            epoch !== getAccessEpoch() ||
+            realtime.getConnectionState() !== "connected"
+          )
             throw new Error("O editor perdeu a conexão antes do salvamento.");
+          const receiptIds = noteReceiptIds(realtime.doc, {
+            epoch,
+            choiceAt: encounter.aiPreferenceRecordedAt ?? null,
+          });
           const snapshot = await clinicalApi.commitYjsSnapshot(encounter.id, {
             expectedUpdatedAt: encounter.updatedAt,
+            ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),
           });
+          withheldReceiptIds = withheldScribeReceiptIds(
+            receiptIds,
+            snapshot.recordedScribeReceiptIds,
+          );
+          if (receiptIds.length) {
+            finishNoteReceipts(realtime.doc, receiptIds);
+            void queryClient.invalidateQueries({
+              queryKey: [...queryKeys.reviewedEncounterProposal(encounter.id, "scribe-receipts")],
+            });
+          }
           const persistedAfterSnapshot = await getConsultation(encounter.id).then(
             ({ consultation }) => consultation,
             (error: unknown) => {
@@ -514,8 +538,14 @@ function EncounterNoteEditor({
           await onSaved();
         },
       );
+      return withheldReceiptIds;
     },
-    onSuccess: (_, complete) => {
+    onSuccess: (withheld, complete) => {
+      if (withheld.length) {
+        const notice = withheldScribeReceiptsNotice(withheld.length);
+        setScribeWithheldNotice(notice);
+        if (complete) toast({ title: notice, tone: "warning" });
+      }
       if (complete) review?.onClose();
     },
   });
@@ -552,6 +582,15 @@ function EncounterNoteEditor({
     return () => window.clearTimeout(timeout);
   }, [editVersion, persistDraft, saveMutation.isPending]);
 
+  const markDirty = () => {
+    const version = editVersionRef.current + 1;
+    editVersionRef.current = version;
+    setEditVersion(version);
+    setDirty(true);
+    setDraftStatus("unsaved");
+    setDraftError(null);
+  };
+
   const canEdit = () =>
     Boolean(
       canWrite &&
@@ -574,6 +613,11 @@ function EncounterNoteEditor({
       ),
     );
   };
+  const manual = () => ({
+    motivo: latestDraftRef.current.reasonForEncounter,
+    avaliação: latestDraftRef.current.assessment,
+    conduta: latestDraftRef.current.plan,
+  });
   useImperativeHandle(actionsRef, () => ({
     canEdit,
     prepareProposals: async () => {
@@ -612,73 +656,33 @@ function EncounterNoteEditor({
           : [paragraph],
       );
     },
-    applyScribe: (proposal) => {
-      if (!editor || !canEdit() || (!proposal.fieldReviews && proposal.pendingReview?.length))
-        return false;
-      const original = readRichText(editor.getJSON());
-      const fields = clinicalTemplateFields(original);
-      if (countClinicalTemplateFields(original) || hasClinicalTemplatePolicy(original)) {
-        const replacements: { from: number; to: number; replacement: JSONContent[] }[] = [];
-        editor.state.doc.descendants((node, position) => {
-          const field = readClinicalTemplateField(node.toJSON());
-          if (!field || fields.filter(({ id }) => id === field.id).length !== 1) return;
-          const key = clinicalTemplateFieldKey(field);
-          const value = proposal.sections[key]?.trim();
-          if (
-            !value ||
-            (proposal.fieldReviews && proposal.fieldReviews[key]?.status !== "filled") ||
-            proposal.pendingReview?.some((item) => item.targetPath === key) ||
-            proposal.conflicts.some(({ field: conflict }) => conflict === key)
-          )
-            return;
-          const marks = node.marks.map((mark) => mark.toJSON());
-          const replacement = value
-            .split(/\r?\n/u)
-            .flatMap((text, index): JSONContent[] => [
-              ...(index ? [{ type: "hardBreak" }] : []),
-              ...(text ? [{ type: "text", text, marks }] : []),
-            ]);
-          replacements.push({ from: position, to: position + node.nodeSize, replacement });
-        });
-        if (!replacements.length) return false;
-        // Replace individual ranges, not the full Yjs document.
-        const transaction = editor.state.tr;
-        for (const { from, to, replacement } of replacements.toReversed()) {
-          transaction.replaceWith(
-            from,
-            to,
-            replacement.map((node) => editor.schema.nodeFromJSON(node)),
-          );
-        }
-        editor.view.dispatch(transaction);
-        return true;
-      }
-      // A semantic proposal that has no remaining matching fields is stale, not a free-text note.
-      if (Object.keys(proposal.sections).some((key) => / \[campo:[0-9a-f-]{36}\]$/iu.test(key)))
-        return false;
-      const blocks = scribeSectionBlocks(proposal, {
-        motivo: reasonForEncounter,
-        avaliação: assessment,
-        conduta: plan,
-        evolução: [editor.getText(), realtime?.doc.getText("note").toString()]
-          .filter(Boolean)
-          .join("\n"),
-      });
-      if (!blocks.length) return false;
-      return editor.commands.insertContentAt(
-        editor.state.doc.content.size,
-        blocks.flatMap(({ title: titleLocal, paragraphs }) => {
-          const nodes: JSONContent[] = [
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: titleLocal }] },
-          ];
-          return nodes.concat(
-            paragraphs.map((text) => ({
-              type: "paragraph",
-              content: [{ type: "text", text }],
-            })),
-          );
-        }),
-      );
+    scribeDestination: (draft) => {
+      if (
+        !realtime ||
+        !editor ||
+        !canEdit() ||
+        encounter.id !== draft.encounterId ||
+        encounter.patientId !== draft.patientId
+      )
+        return null;
+      const epoch = getAccessEpoch();
+      if (epoch === null) return null;
+      const scope = { epoch, choiceAt: encounter.aiPreferenceRecordedAt ?? null };
+      const version = scribeNoteVersion(realtime.doc, manual());
+      const current = () =>
+        canEdit() &&
+        scope.epoch === getAccessEpoch() &&
+        version === scribeNoteVersion(realtime.doc, manual());
+      return {
+        current,
+        insert: (result) => {
+          if (!current() || !insertScribeDecision(realtime.doc, draft, result, manual(), scope))
+            return false;
+          // The editor receives this local decision through Yjs, not a typing transaction.
+          markDirty();
+          return true;
+        },
+      };
     },
   }));
 
@@ -710,15 +714,6 @@ function EncounterNoteEditor({
     },
     enableBeforeUnload: hasUnprotectedChanges,
   });
-
-  const markDirty = () => {
-    const version = editVersionRef.current + 1;
-    editVersionRef.current = version;
-    setEditVersion(version);
-    setDirty(true);
-    setDraftStatus("unsaved");
-    setDraftError(null);
-  };
 
   const handleEditorReady = useCallback(
     (next: Editor | null) => {
@@ -1041,6 +1036,11 @@ function EncounterNoteEditor({
                 Evolução desconectada. Aguarde a reconexão para salvar no prontuário.
               </output>
             ) : null}
+            <ScribeReviewHistory
+              key={encounter.id}
+              encounterId={encounter.id}
+              patientId={encounter.patientId}
+            />
             {recoverRichDraft ? (
               <div className="mt-2 grid gap-2 rounded-md border border-clinical-warning p-3 text-sm">
                 <p>Há diferenças entre o rascunho protegido e a evolução compartilhada.</p>
@@ -1083,6 +1083,11 @@ function EncounterNoteEditor({
           <p className="text-sm text-clinical-danger-ink" role="alert">
             {(saveMutation.error ?? discardMutation.error)?.message}
           </p>
+        ) : null}
+        {scribeWithheldNotice ? (
+          <output className="block text-sm text-clinical-warning-ink">
+            {scribeWithheldNotice}
+          </output>
         ) : null}
         {draftError ? (
           <div

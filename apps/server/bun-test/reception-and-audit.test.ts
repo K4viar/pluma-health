@@ -442,6 +442,10 @@ test("reception role positive matrix and strict clinical isolation across HTTP a
     `/api/patients/${createdPatient.id}/return-review?consultationId=${consultationId}`,
     `/api/patients/${createdPatient.id}/clinical-summary`,
     `/api/patients/${createdPatient.id}/exam-tracking`,
+    `/api/patients/${createdPatient.id}/longitudinal`,
+    `/api/encounters/${consultationId}/transcripts`,
+    `/api/encounters/${consultationId}/scribe/decisions`,
+    `/api/assistant/patients/${createdPatient.id}/overview-version`,
     "/api/audit-events",
     "/api/audit-events/export.csv",
     "/api/users",
@@ -503,6 +507,14 @@ test("reception role positive matrix and strict clinical isolation across HTTP a
       )
     ).status,
   ).toBe(403);
+  for (const path of [
+    `/api/encounters/${consultationId}/scribe/propose`,
+    `/api/encounters/${consultationId}/capture-session`,
+    `/api/assistant/patients/${createdPatient.id}/overview-summary`,
+  ]) {
+    const res = await api.send(path, "POST", {}, reception.cookie);
+    expect({ path, status: res.status }).toEqual({ path, status: 403 });
+  }
 
   // Reception CAN delete/trash appointment
   expect(

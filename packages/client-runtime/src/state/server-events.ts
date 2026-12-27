@@ -37,7 +37,7 @@ export function applyServerEvent(
     case "server.ready":
       cache.invalidate(keys.environment);
       break;
-    case "record.changed":
+    case "record.changed": {
       if (event.draft) {
         const key =
           event.draft.kind === "encounterDraft"
@@ -62,12 +62,31 @@ export function applyServerEvent(
         ].includes(event.entityType)
       )
         cache.invalidate([...keys.workspaceRoot, "return-review", event.patientId]);
+      const patient = event.patientId ?? (event.entityType === "patient" ? event.entityId : null);
+      if (
+        patient &&
+        [
+          "patient",
+          "clinicalSummary",
+          "patientSafetyEntry",
+          "consultation",
+          "labResult",
+          "vitalSigns",
+          "examOrderItem",
+          "examRequest",
+          "patientDocument",
+          "patientExtended",
+        ].includes(event.entityType)
+      )
+        cache.invalidate([...keys.workspaceRoot, "overview-version", patient]);
       for (const key of keysForChangedRecord(event, keys)) cache.invalidate(key);
       break;
+    }
     case "encounter.focus.changed":
       cache.invalidate(keys.activeEncounter);
       break;
     case "ai.settings.changed":
+      cache.invalidate([...keys.workspaceRoot, "overview-version"]);
       cache.invalidate(keys.aiSettings);
       cache.invalidate(keys.aiServicesStatus);
       break;

@@ -158,3 +158,15 @@ test("decide caches static question /tokenize counts per instance while always t
   // Only the new clinical state is tokenized; all 3 static prompts hit the bounded cache.
   expect(secondTokenizeCalls.map((call) => call.body.content)).toEqual(["Estado clínico 2."]);
 });
+
+test("revocation after tokenizing the first input forbids every subsequent sidecar payload", async () => {
+  const calls: RecordedCall[] = [];
+  const model = createLlamaSystemOneDecisionModel("http://127.0.0.1:9", {
+    fetch: mockFetch(calls, () => Response.json({ tokens: [1] })),
+  });
+  const guard = async () => {
+    if (calls.length) throw new Error("Revogado");
+  };
+  await Effect.runPromise(Effect.flip(model.decide("Texto fictício.", questions(2), guard)));
+  expect(calls.map((call) => call.path)).toEqual(["/tokenize"]);
+});

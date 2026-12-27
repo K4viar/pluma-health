@@ -44,7 +44,10 @@ export const ApprovePrescriptionInput = Schema.Struct({
   warningOverride: Schema.optional(prescriptionWarningOverrideSchema),
 });
 export const ApprovedPrescription = prescriptionSchema;
-export const CommitYjsInput = Schema.Struct({ expectedUpdatedAt: DateTimeString });
+export const CommitYjsInput = Schema.Struct({
+  expectedUpdatedAt: DateTimeString,
+  scribeReceiptIds: Schema.optionalKey(Schema.Array(UuidString).check(Schema.isMaxLength(32))),
+});
 export const EncounterCaptureSession = Schema.Struct({
   token: Schema.String,
   expiresAt: DateTimeString,

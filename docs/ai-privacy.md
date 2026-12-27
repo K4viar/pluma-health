@@ -57,6 +57,28 @@ As rotas aceitam texto autorizado, sem anexos, ferramentas externas ou parâmetr
 arbitrários do chamador. Falhas não autorizam downgrade de proteção.
 Nenhum provedor novo é habilitado por esta política.
 
+### Quando um envio é interrompido
+
+Uma consulta ativa sem escolha registrada ou com recusa não autoriza o assistente
+a ler os mesmos dados em uma conversa vinculada apenas ao paciente. Ao retirar a
+permissão, encerrar a sessão ou mudar a rota de IA, inicie um novo pedido se precisar
+tentar outra vez. Restaurar a configuração anterior não reativa um pedido em fila.
+A revogação bloqueia novos envios; não recolhe bytes que o destinatário já recebeu.
+Uma resposta tardia não deve aparecer como uma nova mensagem nem ser gravada no prontuário.
+
+Se o Scribe local falhar, o Pluma não seleciona a nuvem por conta própria.
+O extrator de campos de escores pode reutilizar o Scribe **local** sem configuração
+própria, mas precisa de uma rota explícita para usar a nuvem. O refinamento opcional de
+rótulos de exames usa IA local ou uma rota pseudonimizada; mesmo que a opção geral de
+texto direto esteja habilitada, ela não se aplica ao refinamento de rótulos. O pedido
+contém os rótulos selecionados e o catálogo de classificação, não a imagem nem o laudo inteiro.
+
+O teste funcional `apps/server/bun-test/ai-policy-destination.test.ts` compara o que
+chega ao motor local e ao transporte remoto simulado usando o SDK real. Ele também
+verifica os casos permitidos: negar todo envio não satisfaz o teste. Os marcadores
+são fictícios e nenhum fornecedor é contatado. Isso não comprova cobertura de todos
+os identificadores nem a política de retenção de um serviço externo.
+
 ## Uso clínico responsável
 
 Em uso hospedado, um modelo no mesmo servidor que o hub não é inferência no dispositivo do médico; a transferência ao hub continua sendo tratamento de dados.

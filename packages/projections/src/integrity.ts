@@ -1,3 +1,4 @@
+import { provesScribeRecording, scribeOriginDigest } from "./scribe-proof";
 import { examOccurrenceId } from "./exam-tracking";
 import { StreamResolutionType } from "@pluma/vault-store";
 import type { DocumentReuseSource } from "@pluma/contracts/clinical/document-issue";
@@ -18,7 +19,7 @@ import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
 
 import { verifyAssistantAppendBlob } from "./assistant-history";
 
-export const nativeGraphPolicy = "pluma/native-graph/v7";
+export const nativeGraphPolicy = "pluma/native-graph/v8";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -100,6 +101,10 @@ function replayNativeGraph(vault: Vault, since: number | null): void {
         for (const record of listClinicalRecords(vault, kind, patientId)) check(record);
     }
   });
+}
+
+function invalidScribeRef(): never {
+  throw new AppError("Origem histórica do uso de IA inválida.", 400);
 }
 
 function invalidExamRef(): never {
@@ -201,6 +206,92 @@ function referenceValidator(vault: Vault) {
       const patientId = owner("consultation", encounterId);
       if (patientId === undefined || !("patientId" in entity) || patientId !== entity.patientId)
         throw new AppError("Vínculo clínico inválido no arquivo.", 400);
+    }
+    if ((kind === "scribeGeneration" || kind === "scribeDecision") && "noteSourceHead" in entity) {
+      const visit = getClinicalRecord(vault, "consultation", entity.consultationId);
+      if (!visit || visit.entity.patientId !== entity.patientId) invalidScribeRef();
+      const stream = vault.readStream(visit.streamId);
+      let prior = stream.find((f) => f.contentHash === entity.noteSourceHead);
+      if (!prior) invalidScribeRef();
+      const sourceHead = entity.noteSourceHead;
+      while (prior?.content.type === StreamResolutionType) {
+        const parent: string | null | undefined = prior.header.previousStreamHash;
+        prior = stream.find((f) => f.contentHash === parent);
+      }
+      if (!prior) invalidScribeRef();
+      const old = readClinicalRecordPayload(prior.content.payload);
+      if (old.kind !== "consultation" || old.entityId !== entity.consultationId || old.tombstone)
+        invalidScribeRef();
+      const originVisit = Schema.decodeUnknownSync(clinicalRecordDefinitions.consultation.schema)(
+        old.entity,
+      );
+      if (
+        originVisit.status !== "in_progress" ||
+        originVisit.aiPreference !== "informed" ||
+        !originVisit.aiPreferenceRecordedAt
+      )
+        invalidScribeRef();
+      if (kind === "scribeDecision" && "proposalId" in entity) {
+        if (entity.grantAt !== originVisit.aiPreferenceRecordedAt) invalidScribeRef();
+        const generated = getClinicalRecord(vault, "scribeGeneration", entity.proposalId)?.entity;
+        if (
+          !generated ||
+          generated.decisionId !== entity.id ||
+          generated.patientId !== entity.patientId ||
+          generated.consultationId !== entity.consultationId ||
+          generated.actorId !== entity.actorId ||
+          generated.evidenceDigest !== entity.evidenceDigest ||
+          generated.noteSourceHead !== entity.noteSourceHead ||
+          generated.generation !== entity.generation ||
+          generated.configuredModel !== entity.configuredModel
+        )
+          invalidScribeRef();
+        let lastIndex = -1;
+        for (const item of entity.items) {
+          const nextIndex = generated.claimOrigins.indexOf(scribeOriginDigest(item), lastIndex + 1);
+          if (nextIndex < 0) invalidScribeRef();
+          lastIndex = nextIndex;
+        }
+        if (entity.recordedRevision) {
+          const rev = entity.recordedRevision;
+          const target = stream.find(
+            (f) => f.contentHash === rev.sourceHead && f.header.factId === rev.revisionId,
+          );
+          if (
+            !target ||
+            target.header.previousStreamHash !== sourceHead ||
+            target.content.type !== "ConsultationUpdated.v1" ||
+            target.content.actorId !== entity.actorId ||
+            target.content.recordedAt !== rev.recordedAt
+          )
+            invalidScribeRef();
+          const fresh = readClinicalRecordPayload(target.content.payload);
+          if (fresh.kind !== "consultation" || fresh.tombstone || fresh.entityId !== old.entityId)
+            invalidScribeRef();
+          const updated = Schema.decodeUnknownSync(clinicalRecordDefinitions.consultation.schema)(
+            fresh.entity,
+          );
+          if (
+            updated.aiPreference !== "informed" ||
+            updated.aiPreferenceRecordedAt !== entity.grantAt ||
+            !updated.yjsSnapshotBlobId ||
+            updated.yjsSnapshotBlobId === originVisit.yjsSnapshotBlobId ||
+            !provesScribeRecording(
+              entity,
+              originVisit.richTextContentJson,
+              updated.richTextContentJson,
+            )
+          )
+            invalidScribeRef();
+          const blob = vault.blobInfo(updated.yjsSnapshotBlobId);
+          if (
+            blob.scopeId !== entity.patientId ||
+            blob.retentionPolicy !== "durable" ||
+            blob.digest !== entity.recordedSnapshotDigest
+          )
+            invalidScribeRef();
+        }
+      }
     }
     if (kind === "examOrderItem" && "issuedSourceHead" in entity) {
       if (

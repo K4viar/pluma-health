@@ -94,6 +94,17 @@ export function registerNativeAssistantRoutes(
     return c.json(result);
   });
 
+  app.get("/api/assistant/patients/:id/overview-version", async (c) => {
+    const actor = await auth(c);
+    const version = await run(
+      c,
+      c.req.raw.signal,
+      Effect.flatMap(ClinicalAssistantService, (s) => s.overviewVersion(actor, id(c))),
+    );
+    await auth(c);
+    c.header("Cache-Control", "no-store");
+    return c.json(version);
+  });
   app.post("/api/assistant/patients/:id/overview-summary", async (c) => {
     const actor = await auth(c);
     const patientId = id(c);

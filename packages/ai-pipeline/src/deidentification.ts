@@ -83,6 +83,7 @@ export type DeidentifierDetector = (
   texts: readonly string[],
   contextPii: ContextPii,
   signal?: AbortSignal,
+  beforeSend?: (signal: AbortSignal) => Promise<void>,
 ) => Promise<readonly DetectedPiiEntity[]>;
 
 function missingDeidentifier() {

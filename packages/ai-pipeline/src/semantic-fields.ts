@@ -93,6 +93,8 @@ const policy = [
 
 export interface SemanticResult {
   readonly field: SemanticField;
+  /** Unverified model text for explicit review only; never the value of an incomplete field. */
+  readonly reviewText?: string;
   readonly status: SemanticFieldStatus;
   readonly text: string;
   readonly reason: string;
@@ -291,6 +293,7 @@ export function generateSemanticFields(
         field,
         status,
         text: status === "filled" ? text : "",
+        ...(status !== "filled" && text && { reviewText: text }),
         ...(status === "filled" && value && { value }),
         reason: invalidConflict
           ? "Conflito entre fontes sem resolução verificável."

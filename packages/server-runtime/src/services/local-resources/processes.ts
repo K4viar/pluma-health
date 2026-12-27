@@ -326,17 +326,17 @@ export class PortableProcesses {
     external?: DecisionModel,
   ): DecisionModel {
     return {
-      decide: (state, questions) => {
+      decide: (state, questions, beforeSend) => {
         const files = installation();
         if (!files)
           return (
-            external?.decide(state, questions) ??
+            external?.decide(state, questions, beforeSend) ??
             Effect.fail(new AiPipelineError({ message: "Ative o d1-2B em Recursos locais." }))
           );
         return Effect.tryPromise({
           try: (signal) =>
             this.withDecisionModel(files, signal, (model) =>
-              Effect.runPromise(model.decide(state, questions), { signal }),
+              Effect.runPromise(model.decide(state, questions, beforeSend), { signal }),
             ),
           catch: () =>
             new AiPipelineError({ message: "O d1-2B não concluiu a seleção de escores." }),

@@ -1,3 +1,8 @@
+import { overviewFollowUps } from "../native-clinical/overview-follow-up";
+import { requireUnconflicted } from "../native-clinical/care-plan";
+import type { OverviewOrigin } from "@pluma/contracts/ai/assistant";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
+import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
 import { currentLabTimeline, labReceipt, verifyLabReceipt } from "../native-clinical/lab-readers";
 import { normalizeLabAnalyte, normalizeLabUnit } from "@pluma/contracts/clinical/lab-measurement";
 import { labAvailableAt } from "@pluma/projections/longitudinal";
@@ -55,6 +60,7 @@ export type ClinicalAssistantStreamSource = {
   readonly vaultAccess: string;
   readonly labSource: ReturnType<typeof labReceipt> | null;
   lastVerifiedFactRoot: string | null;
+  verifyRoute?: (repo: NativeClinicalRepository) => void;
 };
 interface SendOptions {
   onSource?: (source: ClinicalAssistantStreamSource) => void;
@@ -110,12 +116,34 @@ function assistantGrant(
   consultationId: string | null,
   expectedChoiceAt?: string | null,
 ) {
-  return consultationId
-    ? requireEncounterAi(
-        repo.context.require("consultation", consultationId).entity,
-        expectedChoiceAt,
-      )
-    : null;
+  if (!consultationId) return null;
+  const record = repo.context.require("consultation", consultationId);
+  requireUnconflicted(repo.context, record.streamId);
+  return requireEncounterAi(record.entity, expectedChoiceAt);
+}
+
+// A patient-level request has no consultation ID from the client. Its private
+// grant must still change if any active consultation is refused, closed or reopened.
+function patientGrant(repo: NativeClinicalRepository, patientId: string, expected?: string | null) {
+  requireUnconflicted(repo.context, patientId);
+  const active: string[] = [];
+  for (const record of repo.context.listIncludingDeleted("consultation", patientId)) {
+    requireUnconflicted(repo.context, record.streamId);
+    if (!record.deleted && record.entity.status === "in_progress")
+      active.push(JSON.stringify([record.entity.id, requireEncounterAi(record.entity)]));
+  }
+  const grant = active.length ? repo.context.intent(active.toSorted()) : null;
+  if (expected !== undefined) repo.context.expected(grant, expected);
+  return grant;
+}
+
+function threadGrant(
+  repo: NativeClinicalRepository,
+  thread: ClinicalEntity<"assistantThread">,
+  expected?: string | null,
+) {
+  if (thread.consultationId) return assistantGrant(repo, thread.consultationId, expected);
+  return thread.patientId ? patientGrant(repo, thread.patientId, expected) : null;
 }
 
 function chartContext(
@@ -305,20 +333,45 @@ function overviewLabSelection(
 // external knowledge, personal instructions, or unrelated patients enter this request.
 function patientOverviewContext(repo: NativeClinicalRepository, patientId: string) {
   const patient = repo.context.patient(patientId);
+  // An overview without a consultation ID is still about this patient. Bind every
+  // active grant to the snapshot so a denied or stale linked choice cannot be bypassed.
+  const visits = repo.context.list("consultation", patientId);
+  const active = visits.flatMap((record) => {
+    // The common ancestor can be closed even while a peer is revoking an active choice.
+    requireUnconflicted(repo.context, record.streamId);
+    return record.entity.status === "in_progress"
+      ? [[record.entity.id, requireEncounterAi(record.entity), record.revision.head]]
+      : [];
+  });
   const sources: AssistantCitation[] = [];
+  const origins: OverviewOrigin[] = [];
   let omittedSources = 0;
-  let truncatedSources = 0;
+  const truncatedSources = 0;
   let remaining = 14_000;
-  const add = (sourceId: string, title: string, excerpt: string) => {
+  const add = (
+    kind: "clinicalSummary" | "patientSafety" | "consultation" | "labResult" | "vitalSigns",
+    sourceId: string,
+    field: string,
+    title: string,
+    excerpt: string,
+  ) => {
     if (!excerpt.trim()) return;
-    if (remaining < 200) {
+    // A fragment could cut off a negation or qualification. Skip rather than turn
+    // an incomplete sentence into an apparently complete chart finding.
+    if (excerpt.length > Math.min(remaining, 4000)) {
       omittedSources++;
       return;
     }
-    const selected = excerpt.slice(0, Math.min(remaining, 4000));
-    if (selected.length < excerpt.length) truncatedSources++;
-    remaining -= selected.length;
-    sources.push({ sourceKind: "chart", sourceId, title, excerpt: selected });
+    const record = repo.context.require(kind, sourceId);
+    requireUnconflicted(repo.context, record.streamId);
+    remaining -= excerpt.length;
+    sources.push({ sourceKind: "chart", sourceId, title, excerpt });
+    origins.push({
+      kind: kind === "patientSafety" ? "patientSafetyEntry" : kind,
+      sourceId,
+      sourceHead: record.revision.head,
+      field,
+    });
   };
   const bounded = <T>(items: readonly T[], limit: number) => {
     omittedSources += Math.max(0, items.length - limit);
@@ -334,19 +387,22 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
   ] as const) {
     if (value.trim())
       add(
+        "clinicalSummary",
         patientId,
+        label,
         "Resumo registrado: " + label + " · atualizado em " + summary.updatedAt,
         value,
       );
   }
   remaining = 14_000;
-  const safety = repo.structured.safety(patientId).filter((item) => item.status === "active");
+  const safety = repo.structured.safety(patientId);
   const encounters = repo.encounters.list(patientId, "completed");
   const timeline = currentLabTimeline(repo.structured.labTimeline(patientId));
   const vitals = repo.structured.vitals(patientId);
   for (const item of bounded(
     safety.toSorted(
       (a, b) =>
+        Number(b.status === "active") - Number(a.status === "active") ||
         Number(b.category === "allergy" || b.category === "alert") -
           Number(a.category === "allergy" || a.category === "alert") ||
         b.updatedAt.localeCompare(a.updatedAt),
@@ -354,9 +410,18 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
     48,
   ))
     add(
+      "patientSafety",
       item.id,
+      "label/details",
       "Segurança clínica · atualizado em " + item.updatedAt,
-      "Registro ativo (" + item.category + "): " + item.label + "\n" + item.details,
+      "Registro " +
+        { active: "ativo", inactive: "inativo", resolved: "resolvido" }[item.status] +
+        " (" +
+        item.category +
+        "): " +
+        item.label +
+        "\n" +
+        item.details,
     );
   remaining = 16_000;
   // Repeated identical notes must not crowd distinct older clinical evidence out of the context.
@@ -386,7 +451,13 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
   let includedEncounters = 0;
   const addEncounter = (text: string, item: (typeof encounters)[number]) => {
     const before = sources.length;
-    add(item.id, "Atendimento concluído · " + item.consultationDate, text);
+    add(
+      "consultation",
+      item.id,
+      "nota concluída",
+      "Atendimento concluído · " + item.consultationDate,
+      text,
+    );
     includedEncounters += sources.length - before;
   };
   for (const [text, group] of selectedGroups) addEncounter(text, group.newest);
@@ -401,7 +472,9 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
   omittedSources += labs.omitted;
   for (const lab of labs.selected)
     add(
+      "labResult",
       lab.id,
+      "value",
       "Resultado laboratorial · coleta " +
         lab.measuredAt +
         (lab.revision > 1 ? " · versão retificada" : ""),
@@ -409,7 +482,25 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
     );
   remaining = 4_000;
   for (const vital of bounded(vitals, 16))
-    add(vital.id, "Sinais vitais · " + vital.takenAt, measuredVitals(vital));
+    add(
+      "vitalSigns",
+      vital.id,
+      "aferição",
+      "Sinais vitais · " + vital.takenAt,
+      measuredVitals(vital),
+    );
+  const followUp = overviewFollowUps(repo, patientId);
+  omittedSources += followUp.omitted;
+  for (const fact of followUp.facts) {
+    sources.push({
+      sourceKind: "chart",
+      sourceId: fact.origin.sourceId,
+      title: fact.status + (fact.order ? " · ocorrência " + (fact.order.occurrence + 1) : ""),
+      excerpt:
+        fact.title + "\n" + (fact.due ? "Prazo registrado: " + fact.due : "Sem prazo registrado"),
+    });
+    origins.push(fact.origin);
+  }
   const context: AssistantContext = {
     sources,
     contextPii: patientPii(repo, patient),
@@ -418,19 +509,23 @@ function patientOverviewContext(repo: NativeClinicalRepository, patientId: strin
   const digest = createHash("sha256")
     .update(
       JSON.stringify([
+        patientGrant(repo, patientId),
         summary,
         safety,
         encounters.map(({ id, updatedAt }) => [id, updatedAt]),
         timeline.map(({ lab }) => lab),
         vitals,
         context.contextPii,
+        active,
+        origins,
+        followUp.items,
         sources,
         omittedSources,
         truncatedSources,
       ]),
     )
     .digest("hex");
-  return { context, digest, omittedSources, truncatedSources };
+  return { context, digest, omittedSources, truncatedSources, origins, followUps: followUp.items };
 }
 
 function assistantContext(
@@ -647,16 +742,33 @@ const makeClinicalAssistant = Effect.gen(function* () {
     exportCase: (actor: NativeActor, patientId: string) =>
       withGeneration(newId(), undefined, (signal) =>
         Effect.gen(function* () {
-          const { summary, config, pii, vaultId, labSource } = yield* clinical.perform(
+          const { summary, config, pii, vaultId, labSource, grant } = yield* clinical.perform(
             actor,
             (repo) => ({
               ...repo.workspaceOps.prepareCaseSummary(patientId),
+              grant: patientGrant(repo, patientId),
               config: aiSettings(repo.context),
               pii: patientPii(repo, repo.context.patient(patientId)),
               vaultId: vaultAccessId(repo.context.vault),
             }),
           );
-          const detector = yield* settings.withSettings(config, registry.getDeidentifierDetector());
+          let verifyRoute: ((repo: NativeClinicalRepository) => void) | undefined;
+          const detector = yield* settings.withSettings(
+            config,
+            registry.getDeidentifierDetector(),
+            undefined,
+            {
+              actor,
+              vaultId,
+              onRoute: (check) => {
+                verifyRoute = check;
+              },
+              verify: (repo) => {
+                patientGrant(repo, patientId, grant);
+                verifyLabReceipt(repo.context, labSource);
+              },
+            },
+          );
           if (!detector)
             return yield* Effect.fail(
               new AppError("Configure a desidentificação local antes de exportar o resumo.", 409),
@@ -686,13 +798,30 @@ const makeClinicalAssistant = Effect.gen(function* () {
               new AppError("A desidentificação local falhou. O resumo não foi exportado.", 409),
           });
           yield* clinical.perform(actor, (repo) => {
-            if (signal.aborted || vaultAccessId(repo.context.vault) !== vaultId) throw cancelled();
+            if (signal.aborted || !verifyRoute) throw cancelled();
+            // Redaction uses the detector after registry lookup. Check its original
+            // policy again inside the transaction that records a successful export.
+            verifyRoute(repo);
             verifyLabReceipt(repo.context, labSource);
+            patientGrant(repo, patientId, grant);
             repo.workspaceOps.recordCaseExport(patientId);
           });
           return redacted;
         }),
       ),
+    overviewVersion: (actor: NativeActor, patientId: string) =>
+      clinical.perform(actor, (repo) => {
+        repo.context.writePermission("assistantThread");
+        return {
+          snapshot: snapshotToken(
+            vaultAccessId(repo.context.vault),
+            actor.id,
+            patientId,
+            patientOverviewContext(repo, patientId).digest,
+            aiSettings(repo.context),
+          ),
+        };
+      }),
     summarizePatient: (
       actor: NativeActor,
       patientId: string,
@@ -721,18 +850,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
             prepared.config,
           );
           if (knownSnapshot === snapshot) return { unchanged: true as const, snapshot };
-          const items = yield* settings.withSettings(
-            prepared.config,
-            pipeline.summarizePatient(prepared.context, signal),
-            {
-              vaultId: prepared.vaultId,
-              actorId: actor.id,
-              kind: "patient-overview",
-              subjectId: patientId,
-              patientId,
-            },
-          );
-          return yield* clinical.perform(actor, (repo) => {
+          const verify = (repo: NativeClinicalRepository) => {
             repo.context.writePermission("assistantThread");
             if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
               throw cancelled();
@@ -746,8 +864,50 @@ const makeClinicalAssistant = Effect.gen(function* () {
               ) !== snapshot
             )
               throw new AppError("O prontuário mudou durante a geração. Atualize a síntese.", 409);
+          };
+          const slots = yield* settings.withSettings(
+            prepared.config,
+            pipeline.summarizePatient(prepared.context, signal),
+            {
+              vaultId: prepared.vaultId,
+              actorId: actor.id,
+              kind: "patient-overview",
+              subjectId: patientId,
+              patientId,
+            },
+            { actor, vaultId: prepared.vaultId, verify },
+          );
+          return yield* clinical.perform(actor, (repo) => {
+            verify(repo);
+            const items = slots.map((slot) => {
+              const citation = prepared.context.sources[slot]!;
+              return {
+                text: citation.title + ":\n" + citation.excerpt,
+                citations: [citation],
+                origin: prepared.origins[slot]!,
+              };
+            });
+            if (prepared.context.sources.length)
+              repo.context.vault.appendSystem(
+                prepareSystemAudit(
+                  {
+                    type: "OverviewSourcesSelected.v1",
+                    actor: repo.context.actor,
+                    data: {
+                      patientId,
+                      snapshot,
+                      sources: items.length,
+                      followUps: prepared.followUps.length,
+                    },
+                  },
+                  newId(),
+                ),
+                nativeSystemAuditReducer,
+              );
             return {
               snapshot,
+              selection: "source-slots-v1" as const,
+              followUps: prepared.followUps,
               generatedAt: repo.context.now(),
               includedSources: prepared.context.sources.length,
               omittedSources: prepared.omittedSources,
@@ -785,8 +945,9 @@ const makeClinicalAssistant = Effect.gen(function* () {
     ) =>
       clinical.perform(actor, (repo) => {
         const record = ownedThread(repo, threadId).entity;
-        const choice = assistantGrant(repo, record.consultationId, expectedChoiceAt);
+        const choice = threadGrant(repo, record, expectedChoiceAt);
         if (source) {
+          source.verifyRoute?.(repo);
           if (
             vaultAccessId(repo.context.vault) !== source.vaultAccess ||
             (source.labSource?.patientId ?? null) !== record.patientId
@@ -895,7 +1056,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
       Effect.gen(function* () {
         const prepared = yield* clinical.perform(actor, (repo) => {
           const { entity: thread } = ownedThread(repo, threadId);
-          const choiceAt = assistantGrant(repo, thread.consultationId, options.expectedAiChoiceAt);
+          const choiceAt = threadGrant(repo, thread, options.expectedAiChoiceAt);
           if (
             input.attachments.length > 5 ||
             input.attachments.some(
@@ -928,7 +1089,7 @@ const makeClinicalAssistant = Effect.gen(function* () {
                   throw cancelled();
                 return {
                   patientId: thread.patientId,
-                  choiceAt: assistantGrant(repo, thread.consultationId, prepared.choiceAt),
+                  choiceAt: threadGrant(repo, thread, prepared.choiceAt),
                   expectedHead: revision.head,
                   history: assistantHistoryMessages(repo.context.vault, scopeId, thread, 12),
                   ...assistantContext(
@@ -941,11 +1102,12 @@ const makeClinicalAssistant = Effect.gen(function* () {
               },
               { operation: "/api/assistant/threads/:id/messages", subjectId: threadId },
             );
-            options.onSource?.({
+            const source: ClinicalAssistantStreamSource = {
               vaultAccess: prepared.vaultId,
               labSource: snapshot.labSource,
               lastVerifiedFactRoot: null,
-            });
+            };
+            options.onSource?.(source);
             const message = {
               ...snapshot.context,
               effort: input.effort,
@@ -966,14 +1128,28 @@ const makeClinicalAssistant = Effect.gen(function* () {
                 subjectId: threadId,
                 patientId: snapshot.patientId,
               },
+              {
+                actor,
+                vaultId: prepared.vaultId,
+                onRoute: (check) => {
+                  source.verifyRoute = check;
+                },
+                verify: (repo) => {
+                  const current = ownedThread(repo, threadId);
+                  repo.context.expected(current.revision.head, snapshot.expectedHead);
+                  threadGrant(repo, current.entity, snapshot.choiceAt);
+                  verifyLabReceipt(repo.context, snapshot.labSource);
+                },
+              },
             );
             return yield* clinical.perform(actor, (repo) => {
               if (signal.aborted || vaultAccessId(repo.context.vault) !== prepared.vaultId)
                 throw cancelled();
+              source.verifyRoute?.(repo);
               const record = ownedThread(repo, threadId);
               repo.context.expected(record.revision.head, snapshot.expectedHead);
               const thread = record.entity;
-              assistantGrant(repo, thread.consultationId, snapshot.choiceAt);
+              threadGrant(repo, thread, snapshot.choiceAt);
               verifyLabReceipt(repo.context, snapshot.labSource);
               const base = { effort: input.effort, quickAction: input.quickAction };
               const createdAt = repo.context.now(thread.updatedAt);
@@ -1036,6 +1212,14 @@ const makeClinicalAssistant = Effect.gen(function* () {
                     subjectId: input.consultationId,
                   }
                 : undefined,
+              {
+                actor,
+                vaultId: prepared.vaultId,
+                verify: (repo) => {
+                  assistantGrant(repo, input.consultationId, prepared.choiceAt);
+                  verifyLabReceipt(repo.context, prepared.labSource);
+                },
+              },
             );
             return yield* clinical.perform(actor, (repo) => {
               repo.context.writePermission("assistantThread");

@@ -1,6 +1,6 @@
 import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { ValidationError } from "@pluma/contracts/primitives/errors";
-import type { EncounterId } from "@pluma/contracts/primitives/ids";
+import type { ClinicianId, EncounterId } from "@pluma/contracts/primitives/ids";
 import type {
   EncounterMicCommandAction,
   EncounterMicCommandPayload,
@@ -41,8 +41,11 @@ export interface YjsRoomConnection {
   readonly disconnect: () => Effect.Effect<void>;
 }
 
-export interface YjsRoomSnapshot {
+export interface YjsDraftVersion {
+  readonly instanceId: string;
   readonly revision: number;
+}
+export interface YjsRoomSnapshot extends YjsDraftVersion {
   readonly update: Uint8Array;
   readonly stateVector: Uint8Array;
   readonly note: {
@@ -54,6 +57,11 @@ export interface YjsRoomSnapshot {
   readonly exportedAt: string;
 }
 
+export interface YjsRoomUpdateOrigin {
+  readonly clinicianId: ClinicianId;
+  readonly clientId: number;
+}
+
 export interface YjsRoomService {
   readonly joinRoom: (
     metadata: YjsRoomMetadata,
@@ -63,8 +71,15 @@ export interface YjsRoomService {
       | { readonly update: Uint8Array }
       | { readonly content: readonly JsonValue[]; readonly seed?: number },
   ) => Effect.Effect<YjsRoomConnection, ValidationError>;
+  readonly readDraftVersion: (encounterId: EncounterId) => YjsDraftVersion | null;
+  readonly readDraftNote: (encounterId: EncounterId) => ReturnType<typeof readYjsNote> | undefined;
   readonly readDraftText: (encounterId: EncounterId) => string | undefined;
   readonly readRoomPeers: (encounterId: EncounterId) => readonly RoomPresence[];
+  readonly isReceiptIntact: (
+    encounterId: EncounterId,
+    receiptId: string,
+    actorId: string,
+  ) => boolean;
   readonly exportSnapshot: (
     encounterId: EncounterId,
   ) => Effect.Effect<YjsRoomSnapshot, ValidationError>;
@@ -91,20 +106,140 @@ interface ConnectedPeer {
   seenAt: number;
 }
 
+interface TrackedReceipt {
+  readonly authorId: ClinicianId | null;
+  tainted: boolean;
+  readonly paragraphs: ReadonlySet<Y.XmlElement>;
+  readonly nodes: ReadonlySet<Y.XmlElement | Y.XmlText>;
+}
+
 interface Room {
   readonly doc: Y.Doc;
   readonly peers: Map<number, ConnectedPeer>;
+  readonly receipts: Map<string, TrackedReceipt>;
+  readonly seenElements: WeakSet<Y.XmlElement>;
+  destroyed: boolean;
   metadata?: YjsRoomMetadata;
   revision: number;
   committedRevision: number;
   emptySince: number | null;
 }
 
+function isRoomUpdateOrigin(value: unknown): value is YjsRoomUpdateOrigin {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "clinicianId" in value &&
+    typeof value.clinicianId === "string" &&
+    "clientId" in value &&
+    typeof value.clientId === "number"
+  );
+}
+
+function collectSubtree(root: Y.XmlElement, out: Set<Y.XmlElement | Y.XmlText>) {
+  out.add(root);
+  for (const child of root.toArray()) {
+    if (child instanceof Y.XmlText) out.add(child);
+    else if (child instanceof Y.XmlElement) collectSubtree(child, out);
+  }
+}
+
+function collectFragmentState(fragment: Y.XmlFragment) {
+  const elements: Y.XmlElement[] = [];
+  const tagged = new Map<string, Set<Y.XmlElement>>();
+  const visit = (parent: Y.XmlFragment) => {
+    for (const child of parent.toArray()) {
+      if (!(child instanceof Y.XmlElement)) continue;
+      elements.push(child);
+      if (child.nodeName === "paragraph") {
+        const decisionId = child.getAttribute("scribeDecisionId");
+        if (typeof decisionId === "string" && decisionId.length > 0) {
+          let group = tagged.get(decisionId);
+          if (!group) {
+            group = new Set();
+            tagged.set(decisionId, group);
+          }
+          group.add(child);
+        }
+      }
+      visit(child);
+    }
+  };
+  visit(fragment);
+  return { elements, tagged };
+}
+
+function observeReceipts(room: Room, fragment: Y.XmlFragment) {
+  room.doc.on("afterTransaction", (tx: Y.Transaction) => {
+    if (room.destroyed || (tx.changed.size === 0 && tx.deleteSet.clients.size === 0)) return;
+    const origin = isRoomUpdateOrigin(tx.origin) ? tx.origin : null;
+    const changedTypes = new Set<unknown>(tx.changed.keys());
+    const { elements, tagged } = collectFragmentState(fragment);
+    for (const [receiptId, tracked] of room.receipts) {
+      if (tracked.tainted) continue;
+      for (const node of tracked.nodes) {
+        if (changedTypes.has(node)) {
+          tracked.tainted = true;
+          break;
+        }
+      }
+      if (!tracked.tainted) {
+        const current = tagged.get(receiptId);
+        if (!current || current.size !== tracked.paragraphs.size) {
+          tracked.tainted = true;
+        } else {
+          for (const paragraph of tracked.paragraphs) {
+            if (!current.has(paragraph)) {
+              tracked.tainted = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    for (const [receiptId, paragraphs] of tagged) {
+      if (room.receipts.has(receiptId)) continue;
+      const nodes = new Set<Y.XmlElement | Y.XmlText>();
+      let preExisting = false;
+      for (const paragraph of paragraphs) {
+        if (room.seenElements.has(paragraph)) preExisting = true;
+        collectSubtree(paragraph, nodes);
+      }
+      const attributed = origin !== null && !preExisting;
+      room.receipts.set(receiptId, {
+        authorId: attributed ? origin.clinicianId : null,
+        tainted: !attributed,
+        paragraphs,
+        nodes,
+      });
+    }
+    for (const element of elements) room.seenElements.add(element);
+  });
+}
+
+function destroyRoom(room: Room) {
+  room.destroyed = true;
+  room.peers.clear();
+  room.receipts.clear();
+  room.doc.destroy();
+}
+
 function makeRoom(): Room {
   const doc = new Y.Doc();
   doc.getText(plainNoteField);
-  doc.getXmlFragment(richNoteField);
-  return { doc, peers: new Map(), revision: 0, committedRevision: 0, emptySince: null };
+  const fragment = doc.getXmlFragment(richNoteField);
+  const room: Room = {
+    doc,
+    peers: new Map(),
+    receipts: new Map(),
+    seenElements: new WeakSet(),
+    destroyed: false,
+    revision: 0,
+    committedRevision: 0,
+    emptySince: null,
+  };
+  observeReceipts(room, fragment);
+  return room;
 }
 
 function disconnected(peer: ConnectedPeer, now: number): RoomPresence {
@@ -154,8 +289,11 @@ function broadcast(room: Room, event: YjsRoomEvent, now: number, origin?: Connec
 }
 
 function applyUpdate(room: Room, update: Uint8Array, now: number, origin?: ConnectedPeer) {
+  const txOrigin: YjsRoomUpdateOrigin | undefined = origin
+    ? { clinicianId: origin.presence.clinicianId, clientId: origin.presence.clientId }
+    : undefined;
   Y.decodeUpdate(update);
-  Y.applyUpdate(room.doc, update);
+  Y.applyUpdate(room.doc, update, txOrigin);
   if (origin) room.revision += 1;
   if (room.metadata) {
     // Forward the received update even when Yjs is waiting for its dependencies.
@@ -169,10 +307,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
 
   let closing = false;
   const clear = Effect.sync(() => {
-    for (const room of rooms.values()) {
-      room.peers.clear();
-      room.doc.destroy();
-    }
+    for (const room of rooms.values()) destroyRoom(room);
     rooms.clear();
   });
   yield* Effect.addFinalizer(() =>
@@ -199,7 +334,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
         // accumulate unboundedly across a clinic workday while preserving
         // uncommitted drafts.
         if (room.committedRevision === room.revision && now - room.emptySince >= 60_000) {
-          room.doc.destroy();
+          destroyRoom(room);
           rooms.delete(encounterId);
         }
       } else {
@@ -379,7 +514,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
                   }),
               } satisfies YjsRoomConnection;
             } catch (error) {
-              if (!existing) room.doc.destroy();
+              if (!existing) destroyRoom(room);
               throw error;
             }
           },
@@ -389,6 +524,14 @@ const makeYjsRoomManager = Effect.gen(function* () {
               : new ValidationError({ message: "Vetor de estado Yjs inválido." }),
         }),
       ),
+    readDraftVersion: (encounterId) => {
+      const room = rooms.get(encounterId);
+      return room ? { instanceId: room.doc.guid, revision: room.revision } : null;
+    },
+    readDraftNote: (encounterId) => {
+      const room = rooms.get(encounterId);
+      return room ? readYjsNote(room.doc) : undefined;
+    },
     readDraftText: (encounterId) => {
       const room = rooms.get(encounterId);
       return room ? richTextToPlainText(readYjsNote(room.doc)) : undefined;
@@ -396,6 +539,11 @@ const makeYjsRoomManager = Effect.gen(function* () {
     readRoomPeers: (encounterId) => {
       const room = rooms.get(encounterId);
       return room ? Array.from(room.peers.values(), (peer) => peer.presence) : [];
+    },
+    isReceiptIntact: (encounterId, receiptId, actorId) => {
+      const room = rooms.get(encounterId);
+      const entry = room?.receipts.get(receiptId);
+      return Boolean(entry && !entry.tainted && entry.authorId === actorId);
     },
     exportSnapshot: (encounterId) =>
       Effect.gen(function* () {
@@ -405,6 +553,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
         const fragment = room.doc.getXmlFragment(richNoteField);
         const contentJson = readYjsNote(room.doc);
         return {
+          instanceId: room.doc.guid,
           revision: room.revision,
           update: Y.encodeStateAsUpdate(room.doc),
           stateVector: Y.encodeStateVector(room.doc),
@@ -426,7 +575,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
           Math.min(revision, room.revision),
         );
         if (room.peers.size === 0 && room.committedRevision === room.revision) {
-          room.doc.destroy();
+          destroyRoom(room);
           rooms.delete(encounterId);
         }
       }),
@@ -443,7 +592,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
             rooms.set(encounterId, room);
           },
           catch: () => {
-            if (!existing) room.doc.destroy();
+            if (!existing) destroyRoom(room);
             return new ValidationError({ message: "Estado salvo Yjs inválido." });
           },
         });
@@ -455,7 +604,7 @@ const makeYjsRoomManager = Effect.gen(function* () {
         if (room.peers.size > 0) {
           yield* new ValidationError({ message: "A sala tem clientes conectados." });
         }
-        room.doc.destroy();
+        destroyRoom(room);
         rooms.delete(encounterId);
       }),
   } satisfies YjsRoomService;

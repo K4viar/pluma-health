@@ -1,11 +1,12 @@
-import {
-  amendScribeReview,
-  openAudioReviewPoints,
-  scribeSectionBlocks,
-} from "@pluma/client-runtime/acoustic-review";
+import { amendScribeReview, openAudioReviewPoints } from "@pluma/client-runtime/acoustic-review";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
+import {
+  scribeClaimsMatchTranscripts,
+  scribeSourceChangedMessage,
+  transcriptSpeakerStamp,
+} from "@pluma/client-runtime/scribe-review";
 import { clinicalSectionLabel } from "@pluma/shared/rich-text";
-import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { ScribeClaimCards } from "./scribe-claim-cards";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { PendingReviewItem } from "@pluma/contracts/realtime/audio-stream";
@@ -38,6 +39,7 @@ export function EncounterProposals({
   editable,
   recording,
   generatingAutomatically,
+  prepareProposals,
 }: {
   props: PatientPanelProps;
   client: EncounterRealtimeClient;
@@ -47,12 +49,16 @@ export function EncounterProposals({
   editable: boolean;
   recording: boolean;
   generatingAutomatically: boolean;
+  prepareProposals: () => Promise<void>;
 }) {
   const { hub, patient, open, user } = props;
   const discovery = useCalculatorDiscovery(hub, user.id, editable);
   const alert = useClinicalAlert();
   const queries = useQueryClient();
   const [receivedDraft, setDraft] = useState<ScribeDraftProposal>();
+  const [speakerBaseline, setSpeakerBaseline] = useState<{ id: string; stamp: string } | null>(
+    null,
+  );
   const sourceDraft = receivedDraft?.aiChoiceAt === choiceAt ? receivedDraft : undefined;
   const [calculatorId, setCalculatorId] = useState("");
   const [cards, setCards] = useState<readonly ScoreProposalCard[]>([]);
@@ -84,10 +90,15 @@ export function EncounterProposals({
     return controller.signal;
   }
   const scribe = useMutation({
-    mutationFn: (signal: AbortSignal) => hub.clinical.proposeScribe(encounterId, {}, signal),
+    mutationFn: async (signal: AbortSignal) => {
+      await prepareProposals();
+      signal.throwIfAborted();
+      return hub.clinical.proposeScribe(encounterId, {}, signal);
+    },
     onSuccess: (result, signal) => {
       if (signal.aborted) return;
       setRefreshError("");
+      setSpeakerBaseline(null);
       setDraft(result);
     },
   });
@@ -152,9 +163,28 @@ export function EncounterProposals({
   const turns = (read.data ?? []).filter(
     (t) => t.patientId === patient.id && t.encounterId === encounterId,
   );
+  const currentSpeakerStamp = read.isSuccess ? transcriptSpeakerStamp(turns) : null;
+  if (
+    sourceDraft?.grounding &&
+    currentSpeakerStamp !== null &&
+    speakerBaseline?.id !== sourceDraft.proposalId
+  )
+    setSpeakerBaseline({ id: sourceDraft.proposalId, stamp: currentSpeakerStamp });
+  const speakerChanged =
+    Boolean(sourceDraft?.grounding) &&
+    read.isSuccess &&
+    (!scribeClaimsMatchTranscripts(sourceDraft!, turns) ||
+      (speakerBaseline?.id === sourceDraft!.proposalId &&
+        speakerBaseline.stamp !== currentSpeakerStamp));
   const allPoints = turns.flatMap((t) => t.uncertainties ?? []);
   const closed = allPoints.filter((point) => point.status && point.status !== "open");
-  let draft = sourceDraft;
+  const changedSources =
+    sourceDraft?.grounding &&
+    closed.some(
+      (point) =>
+        point.resolvedAt && Date.parse(point.resolvedAt) > Date.parse(sourceDraft.createdAt),
+    );
+  let draft = changedSources ? undefined : sourceDraft;
   for (const turn of turns) {
     if (!draft?.pendingReview?.length) break;
     for (const point of turn.uncertainties ?? []) {
@@ -350,78 +380,58 @@ export function EncounterProposals({
             onPress={() => scribe.mutate(startProposal())}
           />
           {scribe.error && !cancelled && <Message error>{scribe.error.message}</Message>}
-          {draft?.encounterId === encounterId && draft.patientId === patient.id && (
-            <>
-              {keyedContent(draft.conflicts).map(({ key, value: conflict }) => (
-                <Message
-                  key={key}
-                  error
-                >{`Conflito em ${clinicalSectionLabel(conflict.field)}. Valor manual preservado.`}</Message>
-              ))}
-              {draft.generation === "sources" && (
-                <Message>
-                  Organizado a partir das fontes registradas, sem geração por um modelo.
-                </Message>
-              )}
-              {Object.entries(draft.fieldReviews ?? {})
-                .filter(([, field]) => field.status !== "filled")
-                .map(([key, field]) => (
-                  <Fragment key={key}>
-                    <Message>{clinicalSectionLabel(key) + " — campo pendente"}</Message>
-                    <Message>{field.reason}</Message>
-                    {mark(draft.pendingReview, key)}
+          {speakerChanged && <Message error>{scribeSourceChangedMessage}</Message>}
+          {!speakerChanged &&
+            draft?.encounterId === encounterId &&
+            draft.patientId === patient.id && (
+              <>
+                {keyedContent(draft.conflicts).map(({ key, value: conflict }) => (
+                  <Message
+                    key={key}
+                    error
+                  >{`Conflito em ${clinicalSectionLabel(conflict.field)}. Valor manual preservado.`}</Message>
+                ))}
+                {draft.generation === "sources" && (
+                  <Message>
+                    Organizado a partir das fontes registradas, sem geração por um modelo.
+                  </Message>
+                )}
+                {Object.entries(draft.fieldReviews ?? {})
+                  .filter(([, field]) => field.status !== "filled")
+                  .map(([key, field]) => (
+                    <Fragment key={key}>
+                      <Message>{clinicalSectionLabel(key) + " — campo pendente"}</Message>
+                      <Message>{field.reason}</Message>
+                      {mark(draft.pendingReview, key)}
+                    </Fragment>
+                  ))}
+                {!draft.grounding &&
+                  Object.entries(draft.sections).map(([heading, text]) => (
+                    <Fragment key={heading}>
+                      <Message>{clinicalSectionLabel(heading)}</Message>
+                      <Message>{text}</Message>
+                    </Fragment>
+                  ))}
+                {draft.pendingReview?.map((p) => (
+                  <Fragment key={p.uncertaintyId + ":" + p.targetPath}>
+                    {mark([p], p.targetPath)}
                   </Fragment>
                 ))}
-              {Object.entries(draft.sections).map(([heading, text]) => (
-                <Fragment key={heading}>
-                  <Message>{clinicalSectionLabel(heading)}</Message>
-                  <Message>{text}</Message>
-                  {mark(draft.pendingReview, heading)}
-                  {!draft.fieldReviews && !!text.trim() && draft.conflicts.length === 0 && (
-                    <Action
-                      label="Inserir seção após revisão"
-                      secondary
-                      disabled={
-                        !editable ||
-                        !!draft.pendingReview?.some((item) => item.targetPath === heading)
-                      }
-                      onPress={async () => {
-                        const current = await hub.consultations
-                          .getConsultation(encounterId)
-                          .catch(() => undefined);
-                        if (
-                          !current ||
-                          current.consultation.patientId !== patient.id ||
-                          !matchesConsultationAiGrant(current.consultation, draft.aiChoiceAt) ||
-                          client.getConnectionState() !== "connected"
-                        ) {
-                          setRefreshError(
-                            "Não foi possível confirmar a proposta para este atendimento. Gere uma nova proposta.",
-                          );
-                          return;
-                        }
-                        const [addition] = scribeSectionBlocks(
-                          { conflicts: draft.conflicts, sections: { [heading]: text } },
-                          {
-                            ...manualSections,
-                            evolução: [
-                              noteText(client.doc.getXmlFragment("default")),
-                              client.doc.getText("note").toString(),
-                            ].join("\n"),
-                          },
-                        );
-                        if (addition)
-                          appendSharedNote(
-                            client,
-                            addition.title + "\n" + addition.paragraphs.join("\n"),
-                          );
-                      }}
-                    />
-                  )}
-                </Fragment>
-              ))}
-            </>
-          )}
+                <ScribeClaimCards
+                  key={[
+                    draft.proposalId,
+                    editable,
+                    client.doc.clientID,
+                    hub.http.accessEpoch(),
+                  ].join(":")}
+                  client={client}
+                  hub={hub}
+                  draft={draft}
+                  editable={editable}
+                  manualSections={manualSections}
+                />
+              </>
+            )}
         </>
       )}
       {task === "scores" && (

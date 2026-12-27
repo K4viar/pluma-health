@@ -4,7 +4,7 @@ import {
   audioStartTimeoutMs,
   type AudioStreamConfig,
 } from "@pluma/contracts/realtime/audio-stream";
-import type { DeviceTranscriptTurn } from "@pluma/contracts/ai/device-execution";
+import { DeviceTranscriptOutbox } from "@pluma/contracts/ai/device-execution";
 import { executeNative, getNativeExecution } from "./native-execution";
 
 const defaults: AudioStreamConfig = {
@@ -29,7 +29,7 @@ export function withNativeAudio(
         tail: Promise<void>;
         queued: number;
         frameLimit: number;
-        turns: (typeof DeviceTranscriptTurn.Type)[];
+        turns: DeviceTranscriptOutbox;
         failed: boolean;
         starting: boolean;
       }
@@ -63,7 +63,7 @@ export function withNativeAudio(
           tail: Promise.resolve(),
           queued: 0,
           frameLimit: Math.ceil(audioStartTimeoutMs / config.frameDurationMs),
-          turns: [] as (typeof DeviceTranscriptTurn.Type)[],
+          turns: new DeviceTranscriptOutbox(),
           failed: false,
           starting: true,
         };
@@ -101,16 +101,21 @@ export function withNativeAudio(
           current.failed = true;
           void cancelRecognition(current);
         }
-        const write = client.audio.pushPcmChunk(pcm, current.turns.splice(0));
+        const write = client.audio.pushPcmChunk(pcm, current.turns);
         if (current.failed) return write;
         const bytes = new Uint8Array(pcm.byteLength);
         if (pcm instanceof Int16Array) {
           const view = new DataView(bytes.buffer);
           for (let i = 0; i < pcm.length; i++) view.setInt16(i * 2, pcm[i]!, true);
         } else bytes.set(pcm);
+        const admitted = write.then(
+          () => true,
+          () => false,
+        );
         current.queued++;
         current.tail = current.tail
           .then(async () => {
+            if (!(await admitted)) throw new Error("Quadro não admitido para transcrição.");
             if (current.failed) return undefined;
             const result = await executeNative(
               {
@@ -122,11 +127,11 @@ export function withNativeAudio(
               current.abort.signal,
             );
             if (result.kind !== "transcription_frame") throw new Error("Resposta local inválida.");
-            current.turns.push(...result.turns);
-            if (current.turns.length > 128) {
-              current.turns.length = 0;
-              throw new Error("Limite de trechos da transcrição local atingido.");
-            }
+            if (active !== current || current.abort.signal.aborted) return undefined;
+            for (const turn of result.turns)
+              if (!current.turns.offer(turn))
+                throw new Error("Limite de trechos da transcrição local atingido.");
+            if (result.incomplete) current.failed = true;
             current.sequence++;
             return undefined;
           })
@@ -159,16 +164,16 @@ export function withNativeAudio(
               );
               if (result.kind !== "transcription_finish")
                 throw new Error("Resposta local inválida.");
-              current.turns.push(...result.turns);
+              for (const turn of result.turns)
+                if (!current.turns.offer(turn))
+                  throw new Error("Limite de trechos da transcrição local atingido.");
+              if (result.incomplete) current.failed = true;
             } catch {
               current.failed = true;
               await cancelRecognition(current);
             }
           }
-          await client.audio.stop(
-            current.failed ? [] : current.turns,
-            current.failed ? true : undefined,
-          );
+          await client.audio.stop(current.turns.drain(), current.failed ? true : undefined);
         } finally {
           if (active === current) active = undefined;
         }

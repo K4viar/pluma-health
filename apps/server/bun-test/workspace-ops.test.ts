@@ -633,3 +633,54 @@ test("integration credentials stay private and anonymized exports omit patient i
     await api.close();
   }
 });
+
+test("case export cannot deliver or audit an old detector result after its route was revoked", async () => {
+  const entered = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  let pause = false,
+    calls = 0;
+  const api = await createNativeHttpFixture({
+    models: {
+      openMedPiiDetector: async () => {
+        calls++;
+        if (pause) {
+          entered.resolve();
+          await release.promise;
+        }
+        return [];
+      },
+    },
+  });
+  try {
+    const patient = await api.patient();
+    const select = () =>
+      api.send("/api/settings/ai", "PUT", { deidentifier: { kind: "openmed_pii" } });
+    const send = () =>
+      api.send("/api/exports/patients/" + patient.id + "/anonymized-case", "POST", {
+        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+      });
+    const exports = async () =>
+      (await api.clinicalFacts()).filter((fact) => fact.content.type === "PatientChartExported.v1")
+        .length;
+    expect((await select()).ok).toBe(true);
+    expect((await send()).ok).toBe(true);
+    expect(await exports()).toBe(1);
+    pause = true;
+    const result = send();
+    await entered.promise;
+    try {
+      expect((await api.send("/api/settings/ai", "PUT", {})).ok).toBe(true);
+      expect((await select()).ok).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    const response = await result;
+    expect(await exports()).toBe(1);
+    expect(response.status).toBe(409);
+    expect(await response.text()).not.toContain('"activeProblems"');
+    expect(calls).toBe(2);
+  } finally {
+    release.resolve();
+    await api.close();
+  }
+}, 15000);

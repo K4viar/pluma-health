@@ -79,6 +79,8 @@ const entityTypeLabels = {
   vitalSigns: "Sinais vitais",
   labResult: "Resultado laboratorial",
   acceptedScore: "Escore clínico aceito",
+  scribeGeneration: "Proposta do Scribe",
+  scribeDecision: "Revisão de uso do Scribe",
   transcriptFinal: "Transcrição",
   patientSafetyEntry: "Segurança clínica",
   pendingItem: "Pendência",

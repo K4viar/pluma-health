@@ -21,6 +21,11 @@ import {
   ClinicianAiSettings,
   PublicClinicianAiSettings,
 } from "@pluma/contracts/ai/provider-config";
+import {
+  ScribeDecisionInput,
+  ScribeDecisionResult,
+  ScribeDecisionList,
+} from "@pluma/contracts/ai/scribe-decision";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { NativeActor } from "@pluma/contracts/native-patient";
@@ -334,6 +339,23 @@ export function registerNativeEncounterRoutes(
       ),
     );
   });
+  app.post("/api/encounters/:encounterId/scribe/decisions", async (c) => {
+    const actor = await input.actor(c, "clinical:write"),
+      command = await body(c, ScribeDecisionInput);
+    return run(
+      c,
+      ScribeDecisionResult,
+      Effect.flatMap(EncounterAiService, (s) => s.decideScribe(actor, id(c), command)),
+    );
+  });
+  app.get("/api/encounters/:encounterId/scribe/decisions", async (c) => {
+    const actor = await input.actor(c, "records:read");
+    return run(
+      c,
+      ScribeDecisionList,
+      Effect.flatMap(EncounterAiService, (s) => s.scribeReceipts(actor, id(c))),
+    );
+  });
   app.post("/api/encounters/:encounterId/scores/propose", async (c) => {
     const { actor, encounterId, options } = await proposalInput(c, ScoreProposalInput);
     return run(
@@ -473,12 +495,12 @@ export function registerNativeEncounterRoutes(
   });
   app.post("/api/encounters/:encounterId/yjs/snapshot", async (c) => {
     const actor = await input.actor(c, "clinical:write");
-    const { expectedUpdatedAt } = await body(c, CommitYjsInput);
+    const { expectedUpdatedAt, scribeReceiptIds } = await body(c, CommitYjsInput);
     return run(
       c,
       YjsSnapshotCommit,
       Effect.flatMap(EncounterCollaboration, (service) =>
-        service.commitYjsSnapshot(actor, id(c), expectedUpdatedAt),
+        service.commitYjsSnapshot(actor, id(c), expectedUpdatedAt, scribeReceiptIds),
       ),
       201,
     );

@@ -26,7 +26,13 @@ const AudioPointMark = Mark.create({
 
 function draftDocument(draft: ScribeDraftProposal, review: EncounterAudioReview): JSONContent {
   const blocks: JSONContent[] = [];
-  for (const [section, text] of Object.entries(draft.sections)) {
+  // An uncertain passage is reviewable evidence, never an insertable section.
+  const preview = new Map(Object.entries(draft.sections));
+  for (const claim of draft.grounding?.claims ?? []) {
+    if (claim.status !== "held" || claim.reason !== "acoustic_uncertainty") continue;
+    if (!preview.has(claim.section)) preview.set(claim.section, claim.text);
+  }
+  for (const [section, text] of preview) {
     if (!text.trim()) continue;
     const fragments: JSONContent[] = [];
     const fieldButtons: JSONContent[] = [];

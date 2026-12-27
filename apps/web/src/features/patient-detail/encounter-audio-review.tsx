@@ -55,7 +55,7 @@ export function useEncounterAudioReview(
     }) =>
       clinicalApi.resolveAcousticUncertainty(encounterId, id, {
         ...decision,
-        reviewTimeMs: Math.max(0, Date.now() - since),
+        reviewTimeMs: Math.max(0, Math.round(performance.now() - since)),
       }),
     onSuccess: (point) => {
       if (getAccessEpoch() !== key[1]) return;
@@ -79,7 +79,7 @@ export function useEncounterAudioReview(
   const open = (id: string) => {
     if (!canWrite || resolve.isPending || recording) return;
     resolve.reset();
-    setSelection({ id, since: Date.now() });
+    setSelection({ id, since: performance.now() });
   };
   const close = () => {
     if (!resolve.isPending) setSelection(undefined);
@@ -196,6 +196,9 @@ function AudioPoint({
     <>
       <div>
         <h3 className="text-sm text-clinical-muted">Trecho transcrito</h3>
+        <p className="text-sm text-clinical-muted">
+          Transcrição automática com dúvida acústica. Confira o trecho antes de confirmar.
+        </p>
         <p className="break-words text-lg font-medium">{point.surfaceText || "Possível omissão"}</p>
         {review.known.get(point.id)?.text !== point.surfaceText && (
           <p className="mt-1 text-sm text-clinical-muted">{review.known.get(point.id)?.text}</p>

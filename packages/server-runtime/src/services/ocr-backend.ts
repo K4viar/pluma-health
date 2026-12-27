@@ -24,6 +24,7 @@ export class NativeOcr extends Context.Service<
       bytes: Uint8Array<ArrayBuffer>,
       mediaType: typeof OcrMediaType.Type,
       installation?: OcrInstallation,
+      beforeSend?: () => Promise<void>,
     ) => Effect.Effect<typeof OcrExtractionResult.Type, AppError>;
     readonly stop: () => Effect.Effect<void, AppError>;
   }
@@ -156,7 +157,7 @@ export function makeOcrLayer(options: LocalAiRuntimeOptions) {
             if (stopped._tag === "None")
               yield* Effect.fail(new AppError("Aguarde a leitura do laudo terminar.", 409));
           }),
-        extract: (bytes, mediaType, override) =>
+        extract: (bytes, mediaType, override, beforeSend) =>
           Effect.gen(function* () {
             const selected =
               override ??
@@ -171,6 +172,8 @@ export function makeOcrLayer(options: LocalAiRuntimeOptions) {
                     return yield* Effect.tryPromise({
                       try: async (signal) => {
                         if (!active || active.child.exitCode !== null) throw unavailable();
+                        await beforeSend?.();
+                        signal.throwIfAborted();
                         const response = await fetch(`http://127.0.0.1:${active.port}/v1/ocr`, {
                           method: "POST",
                           proxy: false,

@@ -98,7 +98,7 @@ export function SelectedDocumentRevisionHistory({
     </div>
   );
 }
-function RevisionDetails({ revision }: { revision: ClinicalRevision }) {
+export function RevisionDetails({ revision }: { revision: ClinicalRevision }) {
   const [expanded, setExpanded] = useState(false);
   const { previousSnapshot, nextSnapshot } = revision;
   const identity = expanded ? documentRevisionIdentity(revision) : null;

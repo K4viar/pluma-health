@@ -18,6 +18,11 @@ import {
   ClinicianAiSettings,
   PublicClinicianAiSettings,
 } from "@pluma/contracts/ai/provider-config";
+import {
+  ScribeDecisionResult,
+  ScribeDecisionList,
+  type ScribeDecisionInput,
+} from "@pluma/contracts/ai/scribe-decision";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import {
   LocalResourceCommand,
@@ -246,6 +251,16 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
       json: typeof ScribeProposalInput.Encoded = {},
       signal?: AbortSignal,
     ) => propose(encounterId, "scribe", ScribeDraftProposal, json, signal),
+    decideScribe: (encounterId: string, json: ScribeDecisionInput, signal?: AbortSignal) =>
+      request(encounter("scribe/decisions"), ScribeDecisionResult, "$post", {
+        param: { encounterId },
+        json,
+        ...(signal && { signal }),
+      }),
+    scribeReceipts: (encounterId: string) =>
+      request(encounter("scribe/decisions"), ScribeDecisionList, "$get", {
+        param: { encounterId },
+      }),
     proposeScores: (
       encounterId: string,
       json: typeof ScoreProposalInput.Encoded = {},
