@@ -476,7 +476,7 @@ test("anaphoric medication follow-ups cannot split a turn and unrelated manual n
 
 test("third-party speakers and cross-turn framing hold claims in prose and template modes", async () => {
   const turnTwo = TranscriptTurnId.make("synthetic-turn-2");
-  for (const speaker of ["companion", "other", "unknown"] as const) {
+  for (const speaker of ["companion", "other"] as const) {
     const prose = await draft(
       {
         transcriptTurns: [
@@ -498,7 +498,59 @@ test("third-party speakers and cross-turn framing hold claims in prose and templ
       reason: "insufficient_support",
     });
     expect(prose.sections["História"]).toBeUndefined();
+  }
 
+  // Undiarized audio ("unknown") holds subjectless or first-person statements and typed
+  // measurements, while still supporting explicitly patient-scoped dictation (e.g. Whisper).
+  for (const unscoped of ["Nega alergia.", "Tem diabetes.", "Eu tenho diabetes."]) {
+    const prose = await draft(
+      {
+        transcriptTurns: [{ turnId: turn, speaker: "unknown", startedAtMs: 0, text: unscoped }],
+      },
+      {
+        sections: [
+          {
+            section: "História",
+            content: unscoped,
+            citations: [{ turnIndex: 0, excerpt: unscoped }],
+          },
+        ],
+      },
+    );
+    expect(prose.grounding?.claims[0]).toMatchObject({
+      status: "held",
+      reason: "insufficient_support",
+    });
+    expect(prose.sections["História"]).toBeUndefined();
+  }
+  const explicitDictation = await draft(
+    {
+      transcriptTurns: [
+        {
+          turnId: turn,
+          speaker: "unknown",
+          startedAtMs: 0,
+          text: "Paciente relata dispneia em repouso. Paciente refere tosse seca.",
+        },
+      ],
+    },
+    {
+      sections: [
+        {
+          section: "Exame",
+          content: "Paciente refere tosse seca.",
+          citations: [{ turnIndex: 0, excerpt: "Paciente refere tosse seca." }],
+        },
+      ],
+    },
+  );
+  expect(explicitDictation.grounding?.claims[0]).toMatchObject({
+    status: "supported",
+    basis: "literal",
+  });
+  expect(explicitDictation.sections["Exame"]).toBe("Paciente refere tosse seca.");
+
+  for (const speaker of ["companion", "other", "unknown"] as const) {
     const typedField = { id: 1, status: "filled", text: "120/80 mmHg", sources: [1] };
     const template = await draft(
       {

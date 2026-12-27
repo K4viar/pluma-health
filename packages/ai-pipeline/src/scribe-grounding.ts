@@ -71,6 +71,7 @@ const conditionalStatement =
 const incomplete = /(?:\?|\.\.\.|…|<\/?amb\b)/iu;
 const implicit =
   /^(?:eu\b|(?:não\s+)?(?:tenho|sinto|tomo|uso|estou|estava|tive|sentia|fico|fiquei|fiz|acho|senti)\b|meu\b|minha\b)/iu;
+const explicitPatientSubject = /^(?:(?:o|a)\s+)?paciente\b/iu;
 
 function isGuidanceSection(section: string) {
   const normalized = section
@@ -277,8 +278,11 @@ function basis(
     fromAudio &&
     (speaker === "companion" ||
       speaker === "other" ||
-      speaker === "unknown" ||
-      (fieldLabel !== undefined && speaker !== "patient" && speaker !== "clinician"))
+      (fieldLabel !== undefined && speaker !== "patient" && speaker !== "clinician") ||
+      (speaker === "unknown" &&
+        !(
+          explicitPatientSubject.test(candidate.trim()) && explicitPatientSubject.test(text.trim())
+        )))
   )
     return null;
   if ((implicit.test(candidate) || implicit.test(text)) && fromAudio && speaker !== "patient")
