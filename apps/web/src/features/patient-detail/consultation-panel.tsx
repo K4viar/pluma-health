@@ -69,6 +69,8 @@ import {
   insertScribeDecision,
   noteReceiptIds,
   scribeNoteVersion,
+  withheldScribeReceiptIds,
+  withheldScribeReceiptsNotice,
   type ReviewDestination,
 } from "@pluma/client-runtime/scribe-review";
 import { getAccessEpoch } from "../../lib/access-scope";
@@ -319,6 +321,7 @@ function EncounterNoteEditor({
   const initializedEditor = useRef<Editor | null>(null);
   const [dirty, setDirty] = useState(Boolean(initialDraft));
   const [protectingBeforeLeave, setProtectingBeforeLeave] = useState(false);
+  const [scribeWithheldNotice, setScribeWithheldNotice] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>(initialDraft ? "recovered" : "saved");
   const [draftError, setDraftError] = useState<string | null>(null);
   const [editVersion, setEditVersion] = useState(initialDraft ? 1 : 0);
@@ -370,7 +373,8 @@ function EncounterNoteEditor({
   }, [review, summaryExpanded, view]);
 
   const saveMutation = useMutation({
-    mutationFn: async (complete: boolean) => {
+    onMutate: () => setScribeWithheldNotice(null),
+    mutationFn: async (complete: boolean): Promise<readonly string[]> => {
       if (savingRef.current) throw new Error("O salvamento já está em andamento.");
       if (!canWrite) throw new Error("Você não tem permissão para alterar a evolução.");
       if (!editor || !realtime || realtime.getConnectionState() !== "connected")
@@ -391,6 +395,7 @@ function EncounterNoteEditor({
       const draftKey = queryKeys.encounterDraft(encounter.id);
       const consultationsKey = queryKeys.consultations(encounter.patientId);
       let finalConsultation: Consultation | null = null;
+      let withheldReceiptIds: string[] = [];
       await withAsyncCleanup(
         async () => {
           await pendingDraftRef.current;
@@ -408,6 +413,10 @@ function EncounterNoteEditor({
             expectedUpdatedAt: encounter.updatedAt,
             ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),
           });
+          withheldReceiptIds = withheldScribeReceiptIds(
+            receiptIds,
+            snapshot.recordedScribeReceiptIds,
+          );
           if (receiptIds.length) {
             finishNoteReceipts(realtime.doc, receiptIds);
             void queryClient.invalidateQueries({
@@ -529,8 +538,14 @@ function EncounterNoteEditor({
           await onSaved();
         },
       );
+      return withheldReceiptIds;
     },
-    onSuccess: (_, complete) => {
+    onSuccess: (withheld, complete) => {
+      if (withheld.length) {
+        const notice = withheldScribeReceiptsNotice(withheld.length);
+        setScribeWithheldNotice(notice);
+        if (complete) toast({ title: notice, tone: "warning" });
+      }
       if (complete) review?.onClose();
     },
   });
@@ -1068,6 +1083,11 @@ function EncounterNoteEditor({
           <p className="text-sm text-clinical-danger-ink" role="alert">
             {(saveMutation.error ?? discardMutation.error)?.message}
           </p>
+        ) : null}
+        {scribeWithheldNotice ? (
+          <output className="block text-sm text-clinical-warning-ink">
+            {scribeWithheldNotice}
+          </output>
         ) : null}
         {draftError ? (
           <div

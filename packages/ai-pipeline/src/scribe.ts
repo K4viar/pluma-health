@@ -139,6 +139,17 @@ function canonicalExcerpt(turnText: string, excerpt: string): string | undefined
   return turnText.slice(index, index + trimmed.length);
 }
 
+function conflictKey(conflict: SourceConflict) {
+  return `${conflict.field}\0${conflict.competingSource}\0${JSON.stringify(conflict.competingValue)}`;
+}
+
+function pushUniqueConflict(target: SourceConflict[], seen: Set<string>, conflict: SourceConflict) {
+  const key = conflictKey(conflict);
+  if (seen.has(key)) return;
+  seen.add(key);
+  target.push(conflict);
+}
+
 export class ScribeService extends Context.Service<
   ScribeService,
   {
@@ -170,19 +181,79 @@ export const ScribeServiceLive = Layer.effect(
               documentedOnly: true,
               ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
             }));
-          const recorded =
-            input.structuredSources ??
-            Object.values(structuredChartSections)
-              .filter((text) => text.trim())
-              .map((text) => ({
-                text,
-                ref: {
-                  sourceKind: "structured_chart" as const,
-                  sourceId: patientId,
-                  excerpt: text,
-                },
-              }));
-          const grounding = createScribeGrounding([...manualCorroboration, ...recorded]);
+          const structuredSectionEntries = Object.entries(structuredChartSections).filter(
+            ([, text]) => text.trim(),
+          );
+          const structuredSectionSources: SemanticSource[] = structuredSectionEntries.map(
+            ([title, text]): SemanticSource => ({
+              title,
+              text,
+              ref: {
+                sourceKind: "structured_chart" as const,
+                sourceId: patientId,
+                excerpt: text,
+              },
+            }),
+          );
+          const recorded: readonly SemanticSource[] = input.structuredSources
+            ? [
+                ...input.structuredSources,
+                ...structuredSectionSources.filter(
+                  (entry) =>
+                    !input.structuredSources!.some((src) => src.text.trim() === entry.text.trim()),
+                ),
+              ]
+            : structuredSectionSources;
+          const turnRecords: ClaimSource[] = rawTurns.map((turn) => {
+            const text = reviewedTurnText(turn);
+            return {
+              text,
+              ref: {
+                sourceKind: "audio_transcript" as const,
+                sourceId: turn.turnId,
+                ...(text.trim() && { excerpt: text }),
+                timestampMs: turn.startedAtMs,
+                ...(turn.speaker && { speaker: turn.speaker }),
+                ...(turn.recordedAt && { observedAt: turn.recordedAt }),
+              },
+              ...(turn.uncertainties?.some((span) => !span.status || span.status === "open") && {
+                uncertain: true,
+              }),
+            };
+          });
+          const grounding = createScribeGrounding([
+            ...manualCorroboration,
+            ...recorded,
+            ...turnRecords,
+          ]);
+          const recordManualPrecedenceConflict = (
+            target: SourceConflict[],
+            seen: Set<string>,
+            field: string,
+            claim: ReturnType<typeof grounding.add>,
+          ) => {
+            if (!claim || claim.status !== "held" || claim.reason !== "manual_precedence") return;
+            const [higher, competing] = claim.evidence;
+            if (!higher || !competing || higher.sourceKind !== "manual_note") return;
+            const competingSource =
+              competing.sourceKind === "audio_transcript"
+                ? ("audio_transcript" as const)
+                : competing.sourceKind === "structured_chart" ||
+                    competing.sourceKind === "lab_result" ||
+                    competing.sourceKind === "vital_sign"
+                  ? ("structured_chart" as const)
+                  : undefined;
+            if (!competingSource) return;
+            const { sourceSnapshot: _ignoredSnapshot, ...evidenceRef } = competing;
+            pushUniqueConflict(target, seen, {
+              field,
+              manualValue: higher.excerpt,
+              competingValue: competing.excerpt,
+              competingSource,
+              resolution: "kept_manual",
+              evidence: evidenceRef,
+            });
+          };
           if (input.templateFieldInstructions) {
             const model = yield* registry.get("scribe", input.contextPii);
             const fields = Object.entries(input.templateFieldInstructions).map(
@@ -199,12 +270,7 @@ export const ScribeServiceLive = Layer.effect(
                 text,
                 ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
               })),
-              ...(input.structuredSources ??
-                Object.entries(structuredChartSections).map(([title, text]): SemanticSource => ({
-                  title,
-                  text,
-                  ref: { sourceKind: "structured_chart", sourceId: patientId, excerpt: text },
-                }))),
+              ...recorded,
               ...rawTurns.map(semanticTranscriptSource),
             ];
             const verified = yield* generateSemanticFields(model, {
@@ -213,32 +279,30 @@ export const ScribeServiceLive = Layer.effect(
               experimentalSinglePass: registry.experimentalSemanticSinglePass === true,
               experimentalDraftRetrieval: registry.experimentalDraftRetrieval === true,
             });
-            const conflicts: SourceConflict[] = verified
-              .filter((result) => result.status === "filled")
-              .flatMap((result) =>
-                result.conflicts.flatMap(({ preferred, competing }): SourceConflict[] => {
-                  if (preferred.ref.sourceKind !== "manual_note") return [];
-                  const competingSource =
-                    competing.ref.sourceKind === "audio_transcript"
-                      ? ("audio_transcript" as const)
-                      : competing.ref.sourceKind === "structured_chart" ||
-                          competing.ref.sourceKind === "lab_result" ||
-                          competing.ref.sourceKind === "vital_sign"
-                        ? ("structured_chart" as const)
-                        : undefined;
-                  if (!competingSource) return [];
-                  return [
-                    {
-                      field: result.field.key,
-                      manualValue: preferred.ref.excerpt ?? preferred.text,
-                      competingValue: competing.ref.excerpt ?? competing.text,
-                      competingSource,
-                      resolution: "kept_manual",
-                      evidence: competing.ref,
-                    },
-                  ];
-                }),
-              );
+            const conflicts: SourceConflict[] = [];
+            const seenConflicts = new Set<string>();
+            for (const result of verified.filter((item) => item.status === "filled")) {
+              for (const { preferred, competing } of result.conflicts) {
+                if (preferred.ref.sourceKind !== "manual_note") continue;
+                const competingSource =
+                  competing.ref.sourceKind === "audio_transcript"
+                    ? ("audio_transcript" as const)
+                    : competing.ref.sourceKind === "structured_chart" ||
+                        competing.ref.sourceKind === "lab_result" ||
+                        competing.ref.sourceKind === "vital_sign"
+                      ? ("structured_chart" as const)
+                      : undefined;
+                if (!competingSource) continue;
+                pushUniqueConflict(conflicts, seenConflicts, {
+                  field: result.field.key,
+                  manualValue: preferred.ref.excerpt ?? preferred.text,
+                  competingValue: competing.ref.excerpt ?? competing.text,
+                  competingSource,
+                  resolution: "kept_manual",
+                  evidence: competing.ref,
+                });
+              }
+            }
             const evidence = [
               ...new Map(
                 verified
@@ -271,15 +335,17 @@ export const ScribeServiceLive = Layer.effect(
                   );
                   const typed = r.field.kind === "measurement" || r.field.kind === "result";
                   const candidate = r.text || r.reviewText || "";
-                  const claims = (typed ? [candidate] : claimSentences(candidate)).map((text) =>
-                    grounding.add(
+                  const claims = (typed ? [candidate] : claimSentences(candidate)).map((text) => {
+                    const claim = grounding.add(
                       r.field.key,
                       text,
                       fieldSources,
                       r.status === "filled" ? undefined : "unverified_field",
                       typed ? r.field.label : undefined,
-                    ),
-                  );
+                    );
+                    recordManualPrecedenceConflict(conflicts, seenConflicts, r.field.key, claim);
+                    return claim;
+                  });
                   const complete =
                     r.status === "filled" &&
                     claims.length > 0 &&
@@ -642,6 +708,7 @@ export const ScribeServiceLive = Layer.effect(
           const { sections, conflicts, evidence } = merge;
           for (const [field, value] of Object.entries(structuredChartSections))
             merge.addStructured(field, value);
+          const seenConflicts = new Set(conflicts.map(conflictKey));
 
           for (const [section, text] of sections) {
             const ref: EvidenceRef = {
@@ -719,6 +786,7 @@ export const ScribeServiceLive = Layer.effect(
                 [...sourceNotes, ...sources, ...manualCorroboration],
                 item.fallback ? "transcript_fallback" : undefined,
               );
+              recordManualPrecedenceConflict(conflicts, seenConflicts, item.section, claim);
               if (
                 claim?.status === "supported" ||
                 claim?.status === "documented" ||

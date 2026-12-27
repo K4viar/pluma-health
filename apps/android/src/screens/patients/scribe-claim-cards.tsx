@@ -1,13 +1,17 @@
 import type { ScribeClaimEvidence, ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { TransportError } from "@pluma/contracts/errors";
 import {
   claimCanInsert,
   claimEvidenceLabel,
   claimSupportLabel,
   createScribeClaimReview,
   insertScribeDecision,
+  scribeClaimsMatchTranscripts,
   scribeNoteVersion,
   scribeReceiptLabel,
+  scribeSourceChangedMessage,
+  transcriptSpeakerStamp,
 } from "@pluma/client-runtime/scribe-review";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import { clinicalSectionLabel } from "@pluma/shared/rich-text";
@@ -45,6 +49,8 @@ export function ScribeClaimCards({
   manualSections: Readonly<Record<string, string>>;
 }) {
   const [review] = useState(() => createScribeClaimReview(draft));
+  const [speakerBaseline, setSpeakerBaseline] = useState<string | null>(null);
+  const authBaselineRef = useRef<string | null>(null);
   const state = useSyncExternalStore(review.subscribe, review.getSnapshot);
   const manual = useRef(manualSections);
   useLayoutEffect(() => {
@@ -53,6 +59,13 @@ export function ScribeClaimCards({
   useLayoutEffect(() => () => review.cancel(), [review]);
   const epoch = hub.http.accessEpoch();
   const queries = useQueryClient();
+  const transcriptsQuery = useQuery({
+    queryKey: ["chart", draft.patientId, "transcripts", draft.encounterId],
+    queryFn: () => hub.clinical.listEncounterTranscripts(draft.encounterId),
+    enabled: editable && Boolean(draft.grounding) && epoch !== null,
+  });
+  if (transcriptsQuery.isSuccess && speakerBaseline === null)
+    setSpeakerBaseline(transcriptSpeakerStamp(transcriptsQuery.data));
   const historyKey = ["chart", draft.patientId, "scribe-receipts", draft.encounterId, epoch];
   const history = useQuery({
     queryKey: historyKey,
@@ -97,12 +110,25 @@ export function ScribeClaimCards({
           current() && insertScribeDecision(client.doc, draft, r, manual.current, scope),
       },
       authorize: async () => {
-        const { consultation } = await hub.consultations.getConsultation(draft.encounterId);
-        return (
-          consultation.id === draft.encounterId &&
-          consultation.patientId === draft.patientId &&
-          matchesConsultationAiGrant(consultation, draft.aiChoiceAt)
-        );
+        const [{ consultation }, turns] = await Promise.all([
+          hub.consultations.getConsultation(draft.encounterId),
+          hub.clinical.listEncounterTranscripts(draft.encounterId),
+        ]);
+        if (
+          consultation.id !== draft.encounterId ||
+          consultation.patientId !== draft.patientId ||
+          !matchesConsultationAiGrant(consultation, draft.aiChoiceAt)
+        )
+          return false;
+        const stamp = transcriptSpeakerStamp(turns);
+        const baseline = speakerBaseline ?? authBaselineRef.current;
+        if (baseline === null) authBaselineRef.current = stamp;
+        if (
+          !scribeClaimsMatchTranscripts(draft, turns) ||
+          (baseline !== null && baseline !== stamp)
+        )
+          throw new TransportError({ status: 409, message: scribeSourceChangedMessage });
+        return true;
       },
       decide: (command) =>
         hub.clinical.decideScribe(draft.encounterId, command).finally(() => {

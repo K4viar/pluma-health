@@ -3,14 +3,18 @@ import {
   claimEvidenceLabel,
   claimSupportLabel,
   createScribeClaimReview,
+  scribeClaimsMatchTranscripts,
   scribeReceiptLabel,
+  scribeSourceChangedMessage,
+  transcriptSpeakerStamp,
   type ReviewDestination,
 } from "@pluma/client-runtime/scribe-review";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { TransportError } from "@pluma/contracts/errors";
 import { clinicalSectionLabel } from "@pluma/shared/rich-text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Field, Select, Textarea } from "../../components/ui/primitives";
 import { clinicalApi, getConsultation, queryKeys } from "../../lib/api";
 
@@ -24,11 +28,20 @@ export function ScribeClaimCards({
   destination: () => ReviewDestination | null;
 }) {
   const [targetError, setTargetError] = useState("");
+  const [speakerBaseline, setSpeakerBaseline] = useState<string | null>(null);
+  const authBaselineRef = useRef<string | null>(null);
   const [review] = useState(() => createScribeClaimReview(draft));
   const state = useSyncExternalStore(review.subscribe, review.getSnapshot);
   useLayoutEffect(() => () => review.cancel(), [review]);
   const queries = useQueryClient();
   const historyKey = queryKeys.reviewedEncounterProposal(draft.encounterId, "scribe-receipts");
+  const transcriptsQuery = useQuery({
+    queryKey: queryKeys.encounterTranscripts(draft.encounterId),
+    queryFn: () => clinicalApi.listEncounterTranscripts(draft.encounterId),
+    enabled: canInsert && Boolean(draft.grounding),
+  });
+  if (transcriptsQuery.isSuccess && speakerBaseline === null)
+    setSpeakerBaseline(transcriptSpeakerStamp(transcriptsQuery.data));
   const history = useQuery({
     queryKey: historyKey,
     queryFn: () => clinicalApi.scribeReceipts(draft.encounterId),
@@ -66,12 +79,25 @@ export function ScribeClaimCards({
       newId: () => crypto.randomUUID(),
       destination: target,
       authorize: async () => {
-        const { consultation } = await getConsultation(draft.encounterId);
-        return (
-          consultation.id === draft.encounterId &&
-          consultation.patientId === draft.patientId &&
-          matchesConsultationAiGrant(consultation, draft.aiChoiceAt)
-        );
+        const [{ consultation }, turns] = await Promise.all([
+          getConsultation(draft.encounterId),
+          clinicalApi.listEncounterTranscripts(draft.encounterId),
+        ]);
+        if (
+          consultation.id !== draft.encounterId ||
+          consultation.patientId !== draft.patientId ||
+          !matchesConsultationAiGrant(consultation, draft.aiChoiceAt)
+        )
+          return false;
+        const stamp = transcriptSpeakerStamp(turns);
+        const baseline = speakerBaseline ?? authBaselineRef.current;
+        if (baseline === null) authBaselineRef.current = stamp;
+        if (
+          !scribeClaimsMatchTranscripts(draft, turns) ||
+          (baseline !== null && baseline !== stamp)
+        )
+          throw new TransportError({ status: 409, message: scribeSourceChangedMessage });
+        return true;
       },
       decide: (command) =>
         clinicalApi.decideScribe(draft.encounterId, command).finally(() => {

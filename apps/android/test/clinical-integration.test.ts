@@ -22,7 +22,7 @@ import { labApproval, reviewRows } from "@pluma/client-runtime/lab-review";
 import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
-import { Doc, XmlElement, XmlText } from "yjs";
+import { Doc, XmlElement, XmlText, applyUpdate, encodeStateAsUpdate, encodeStateVector } from "yjs";
 import {
   encounterForm,
   reconcileEncounter,
@@ -893,6 +893,267 @@ test("Android reviews sourced claims at the hub, inserts the clinician's edit on
     ]);
   } finally {
     client?.dispose();
+    await fixture.close();
+  }
+}, 30_000);
+
+test("Android recovers untainted draft_only receipts after navigation, reports withheld receipts, and blocks cross-clinician retyped attribution", async () => {
+  const { EncounterCollaboration } =
+    await import("../../../packages/server-runtime/src/services/encounter-collaboration");
+  const { NativeClinicalService } =
+    await import("../../../packages/server-runtime/src/services/native-clinical");
+  const phrase = "Paciente refere tosse seca.";
+  const sections = [
+    {
+      section: "História",
+      content: phrase,
+      citations: [{ turnIndex: 0, excerpt: phrase }],
+    },
+  ];
+  const fixture = await createAndroidFixture({
+    models: {
+      models: {
+        scribe: new MockLanguageModelV4({
+          doGenerate: async () => ({
+            content: [{ type: "text", text: JSON.stringify({ sections }) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: {
+              inputTokens: { total: 12, noCache: 12, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 6, text: 6, reasoning: undefined },
+            },
+            warnings: [],
+          }),
+        }),
+      },
+    },
+  });
+  const { hub, api } = fixture;
+  const cleanup: (() => void)[] = [];
+  const connectClient = (encounterId: string) => {
+    const client = createEncounterRealtimeClient({
+      baseUrl: hub.origin,
+      encounterId,
+      deviceKind: "mobile",
+      http: hub.http,
+      createWebSocket: fixture.openSocket,
+    });
+    cleanup.push(client.dispose);
+    client.connect();
+    return client;
+  };
+  const startEncounter = async (patientId: string) => {
+    const { consultation } = await hub.consultations.startConsultation({
+      patientId,
+      aiPreference: "informed",
+      appointmentId: null,
+    });
+    await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (l) =>
+        l.withVault((v) =>
+          Effect.sync(() => {
+            const actor = readVaultSession(v, new Headers({ Cookie: fixture.cookie() }))!.user;
+            v.append(
+              prepareTranscriptFinal(
+                { id: actor.id, name: actor.name, role: actor.role },
+                {
+                  factType: "transcript_final",
+                  turnId: crypto.randomUUID(),
+                  streamId: crypto.randomUUID(),
+                  patientId,
+                  encounterId: consultation.id,
+                  sequence: 0,
+                  text: phrase,
+                  speaker: "patient",
+                  startedAtMs: 0,
+                  endedAtMs: 1500,
+                  diarizationReconciled: false,
+                  recordedAt: new Date().toISOString(),
+                },
+                crypto.randomUUID(),
+              ),
+              nativeVaultReducer,
+            );
+          }),
+        ),
+      ),
+    );
+    return consultation;
+  };
+  const insertAccepted = async (
+    patientId: string,
+    client: ReturnType<typeof connectClient>,
+    consultation: Awaited<ReturnType<typeof startEncounter>>,
+  ) => {
+    await eventually(() => expect(client.getConnectionState()).toBe("connected"));
+    const draft = await hub.clinical.proposeScribe(consultation.id);
+    const claim = draft.grounding?.claims.find((c) => c.status === "supported");
+    if (!claim) throw new Error(`Expected supported claim for ${patientId}`);
+    const decision = await hub.clinical.decideScribe(consultation.id, {
+      requestId: hub.newRequestId(),
+      proposalId: draft.proposalId,
+      decisions: [{ claimId: claim.id, action: "accept" }],
+    });
+    expect(decision.insertions).toHaveLength(1);
+    const scope = {
+      epoch: hub.http.accessEpoch()!,
+      choiceAt: consultation.aiPreferenceRecordedAt ?? null,
+    };
+    expect(insertScribeDecision(client.doc, draft, decision, {}, scope)).toBe(true);
+    await Bun.sleep(100);
+    return { claim, decision };
+  };
+  try {
+    await fixture.login();
+    const patient1 = await api.patient();
+    const patient2 = (
+      await hub.patients.createPatient({
+        ...scenario.patient,
+        fullName: "Paciente Dois Sintético",
+        documentId: "11144477735",
+      })
+    ).patient;
+    const patient3 = (
+      await hub.patients.createPatient({
+        ...scenario.patient,
+        fullName: "Paciente Três Sintético",
+        documentId: "39053344705",
+      })
+    ).patient;
+
+    // (a) Navigate away and return before saving -> recovered draft_only receipt records cleanly.
+    const consultation1 = await startEncounter(patient1.id);
+    const firstDoc = connectClient(consultation1.id);
+    const { decision: d1 } = await insertAccepted(patient1.id, firstDoc, consultation1);
+    firstDoc.dispose();
+
+    const reopened = connectClient(consultation1.id);
+    await eventually(() => {
+      expect(reopened.getConnectionState()).toBe("connected");
+      expect(noteText(reopened.doc.getXmlFragment("default"))).toContain(phrase);
+    });
+    const recoveredResult = await saveReviewedEncounter(
+      hub,
+      reopened,
+      consultation1,
+      encounterForm(consultation1),
+      false,
+      () => {},
+      null,
+    );
+    expect(recoveredResult.withheldReceiptIds).toEqual([]);
+    expect((await hub.clinical.scribeReceipts(consultation1.id)).receipts).toMatchObject([
+      { id: d1.receipt.id, status: "recorded" },
+    ]);
+
+    // (b) When clinical source changes after insertion, Android save preserves the note and reports withheld receipt.
+    const consultation2 = await startEncounter(patient2.id);
+    const client2 = connectClient(consultation2.id);
+    const { decision: d2 } = await insertAccepted(patient2.id, client2, consultation2);
+    await hub.clinical.createLabResult(patient2.id, {
+      requestId: hub.newRequestId(),
+      consultationId: consultation2.id,
+      analyte: "creatinine",
+      value: 1.4,
+      unit: "mg/dL",
+      measuredAt: "2026-01-02",
+    });
+    const withheldResult = await saveReviewedEncounter(
+      hub,
+      client2,
+      consultation2,
+      encounterForm(consultation2),
+      false,
+      () => {},
+      null,
+    );
+    expect(withheldResult.withheldReceiptIds).toEqual([d2.receipt.id]);
+    expect((await hub.clinical.scribeReceipts(consultation2.id)).receipts).toMatchObject([
+      { id: d2.receipt.id, status: "draft_only" },
+    ]);
+
+    // (c) Blocker B: clinician 2 deletes & retypes accepted phrase before clinician 1 saves -> no ScribeDecisionRecorded.v1 or export attribution.
+    const consultation3 = await startEncounter(patient3.id);
+    const client3 = connectClient(consultation3.id);
+    const { claim: claim3, decision: d3 } = await insertAccepted(
+      patient3.id,
+      client3,
+      consultation3,
+    );
+    const { createLocalUser } =
+      await import("../../../packages/server-runtime/src/auth/local-auth");
+    const actor2 = await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (l) =>
+        l.withVault((v) =>
+          Effect.gen(function* () {
+            const admin = readVaultSession(v, new Headers({ Cookie: fixture.cookie() }))!.user;
+            const created = yield* Effect.promise(() =>
+              createLocalUser(
+                v,
+                { id: admin.id, name: admin.name, role: admin.role },
+                {
+                  name: "Dr. Dois",
+                  email: "dois@example.invalid",
+                  password: "synthetic-password-2",
+                  role: "clinician",
+                },
+              ),
+            );
+            return { id: created.id, name: created.name, role: created.role };
+          }),
+        ),
+      ),
+    );
+    const clinician2Doc = new Doc();
+    try {
+      await api.runtime.runPromise(
+        Effect.gen(function* () {
+          const collab = yield* EncounterCollaboration;
+          const scope3 = yield* collab.check(actor2, consultation3.id, true);
+          const room2 = yield* collab.joinRoom(actor2, scope3, {
+            clientId: clinician2Doc.clientID,
+            deviceKind: "desktop",
+            send: () => {},
+          });
+          try {
+            const frag = clinician2Doc.getXmlFragment("default");
+            applyUpdate(clinician2Doc, room2.diff.payload);
+            const rewriteVector = encodeStateVector(clinician2Doc);
+            frag.delete(1, 1);
+            const replacement = new XmlElement("paragraph");
+            replacement.setAttribute("scribeDecisionId", d3.receipt.id);
+            replacement.setAttribute("scribeClaimId", claim3.id);
+            const replacementText = new XmlText();
+            replacementText.insert(0, phrase);
+            replacement.insert(0, [replacementText]);
+            frag.insert(1, [replacement]);
+            yield* room2.applyUpdate(encodeStateAsUpdate(clinician2Doc, rewriteVector));
+          } finally {
+            yield* room2.disconnect();
+          }
+        }),
+      );
+    } finally {
+      clinician2Doc.destroy();
+    }
+    await Bun.sleep(100);
+    const retypedCommit = await hub.clinical.commitYjsSnapshot(consultation3.id, {
+      expectedUpdatedAt: consultation3.updatedAt,
+      scribeReceiptIds: [d3.receipt.id],
+    });
+    expect(retypedCommit.recordedScribeReceiptIds).toEqual([]);
+    expect((await hub.clinical.scribeReceipts(consultation3.id)).receipts).toMatchObject([
+      { id: d3.receipt.id, status: "draft_only" },
+    ]);
+    const exported = await api.runtime.runPromise(
+      Effect.flatMap(NativeClinicalService, (clinical) =>
+        clinical.perform(actor2, (repo) =>
+          repo.chart(patient3.id, "Verificação sintética de autoria."),
+        ),
+      ),
+    );
+    expect(exported.recordedScribeUses).toEqual([]);
+  } finally {
+    for (const dispose of cleanup) dispose();
     await fixture.close();
   }
 }, 30_000);

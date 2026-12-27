@@ -254,16 +254,21 @@ const makeCollaboration = Effect.gen(function* () {
             },
           );
           const saved = context.require("consultation", id);
-          if (scribeReceiptIds.length)
-            recordScribeApplications(
-              context,
-              record,
-              saved,
-              scribeReceiptIds,
-              snapshot.instanceId,
-              snapshotBlob.digest,
-              session,
-            );
+          const intactReceiptIds = new Set(
+            scribeReceiptIds.filter((receiptId) => rooms.isReceiptIntact(key, receiptId, actor.id)),
+          );
+          const recordedScribeReceiptIds = scribeReceiptIds.length
+            ? recordScribeApplications(
+                context,
+                record,
+                saved,
+                scribeReceiptIds,
+                snapshot.instanceId,
+                snapshotBlob.digest,
+                session,
+                intactReceiptIds,
+              )
+            : [];
           return {
             room: roomMetadata(scope),
             revisionId: RevisionId.make(saved.revision.factId),
@@ -271,6 +276,7 @@ const makeCollaboration = Effect.gen(function* () {
             snapshotBlobId: BlobId.make(blobId),
             committedAt: saved.recordedAt,
             committedByClinicianId: ClinicianId.make(actor.id),
+            recordedScribeReceiptIds,
           };
         });
         yield* rooms.markCommitted(key, snapshot.revision);

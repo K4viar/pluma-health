@@ -16,6 +16,16 @@ import type { DecisionResult } from "./scribe-review";
 type Scope = { epoch: number; choiceAt: string | null };
 type Binding = Scope & { active: () => boolean; close: () => void };
 const applied = new WeakMap<Doc, Map<string, Binding>>();
+const tainted = new WeakMap<Doc, Set<string>>();
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+function markTainted(doc: Doc, id: string) {
+  let set = tainted.get(doc);
+  if (!set) {
+    set = new Set();
+    tainted.set(doc, set);
+  }
+  set.add(id);
+}
 export function noteReceiptIds(doc: Doc, scope: Scope) {
   const live: string[] = [];
   for (const [id, b] of applied.get(doc) ?? []) {
@@ -25,11 +35,35 @@ export function noteReceiptIds(doc: Doc, scope: Scope) {
   }
   return live;
 }
+/** Recover tagged receipt IDs still present in a freshly synced Yjs doc while excluding locally invalidated IDs. */
+export function syncedReceiptIds(doc: Doc, scope: Scope): string[] {
+  if (scope.choiceAt === null) return [];
+  const invalidated = tainted.get(doc);
+  const tracked = applied.get(doc);
+  const found: string[] = [];
+  const seen = new Set<string>();
+  descendants(doc.getXmlFragment("default"), (node) => {
+    if (!(node instanceof XmlElement) || node.nodeName !== "paragraph") return;
+    const id = node.getAttribute("scribeDecisionId");
+    if (
+      typeof id !== "string" ||
+      !uuidPattern.test(id) ||
+      invalidated?.has(id) ||
+      tracked?.has(id) ||
+      seen.has(id)
+    )
+      return;
+    seen.add(id);
+    if (found.length < 32) found.push(id);
+  });
+  return found;
+}
 export function finishNoteReceipts(doc: Doc, ids: readonly string[]) {
   const entries = applied.get(doc);
   for (const id of ids) {
     entries?.get(id)?.close();
     entries?.delete(id);
+    markTainted(doc, id);
   }
 }
 
@@ -169,6 +203,7 @@ export function insertScribeDecision(
   const invalidate = () => {
     close();
     entries.delete(receipt.id);
+    markTainted(doc, receipt.id);
   };
   for (const text of added) text.observe(invalidate);
   const active = () => {

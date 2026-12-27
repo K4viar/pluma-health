@@ -31,6 +31,8 @@ import {
 } from "@pluma/contracts/clinical/document-purpose";
 import type { DocumentTarget, EditorScope } from "@pluma/contracts/clinical/document-review";
 import { initialReviewOptions, reviewOptionsError } from "@pluma/client-runtime/document-review-ui";
+import { withheldScribeReceiptsNotice } from "@pluma/client-runtime/scribe-review";
+import { readYjsNote } from "@pluma/client-runtime/realtime";
 import { stableJsonStringify } from "@pluma/shared/json";
 import { RichPurposeFields } from "./purpose-fields";
 import { DocumentReviewOptions } from "./document-review-ui";
@@ -76,6 +78,7 @@ function EncounterEditor({
   const queries = useQueryClient();
   const success = useSuccessNotice();
   const [revision, setRevision] = useState(draft?.revision ?? null);
+  const [withheldNotice, setWithheldNotice] = useState<string | null>(null);
   const alert = useClinicalAlert();
   const [baseline, setBaseline] = useState<Consultation | null>(draft ? null : encounter);
   const [form, setForm] = useState(() => encounterForm(draft ?? encounter));
@@ -91,7 +94,9 @@ function EncounterEditor({
     mutationFn: () =>
       hub.consultations.saveEncounterDraft(encounter.id, {
         ...form,
-        richTextContentJson: draft?.richTextContentJson ?? encounter.richTextContentJson,
+        richTextContentJson: link.client
+          ? readYjsNote(link.client.doc)
+          : (draft?.richTextContentJson ?? encounter.richTextContentJson),
         expectedRevision: revision,
       }),
     onSuccess: ({ draft: saved }) => {
@@ -100,6 +105,24 @@ function EncounterEditor({
       queries.setQueryData(["chart", patient.id, "draft", encounter.id], { draft: saved });
     },
   });
+  const prepareProposals = async () => {
+    const savedSource = draft ?? encounter;
+    const currentNote = link.client
+      ? readYjsNote(link.client.doc)
+      : savedSource.richTextContentJson;
+    if (
+      stableJsonStringify(form) === stableJsonStringify(encounterForm(savedSource)) &&
+      stableJsonStringify(currentNote) === stableJsonStringify(savedSource.richTextContentJson)
+    )
+      return;
+    const { draft: saved } = await hub.consultations.saveEncounterDraft(encounter.id, {
+      ...form,
+      richTextContentJson: currentNote,
+      expectedRevision: revision,
+    });
+    setRevision(saved?.revision ?? null);
+    queries.setQueryData(["chart", patient.id, "draft", encounter.id], { draft: saved });
+  };
   function acceptSaved(saved: Consultation) {
     setBaseline(saved);
     setRevision(null);
@@ -113,6 +136,7 @@ function EncounterEditor({
     },
   });
   const save = useMutation({
+    onMutate: () => setWithheldNotice(null),
     mutationFn: (complete: boolean) => {
       if (!baseline || needsReview)
         throw new Error("Revise os campos da versão atual antes de salvar.");
@@ -120,7 +144,12 @@ function EncounterEditor({
       if (!client) throw new Error("Aguarde a sincronização da evolução.");
       return saveReviewedEncounter(hub, client, baseline, form, complete, acceptSaved, revision);
     },
-    onSuccess: (_result, complete) => {
+    onSuccess: (result, complete) => {
+      setWithheldNotice(
+        result.withheldReceiptIds.length
+          ? withheldScribeReceiptsNotice(result.withheldReceiptIds.length)
+          : null,
+      );
       success.show(complete ? "Atendimento concluído" : "Atendimento salvo");
     },
     onSettled: async () => {
@@ -187,6 +216,7 @@ function EncounterEditor({
             recording={link.recording}
             generatingAutomatically={link.proposalGeneration === "generating"}
             editable={editable}
+            prepareProposals={prepareProposals}
           />
         ))}
       {section === "editor" && encounter.status === "in_progress" && (
@@ -485,6 +515,7 @@ function EncounterEditor({
                 ![form.reasonForEncounter, form.assessment, form.plan].every((v) => v.trim()) && (
                   <Message muted>Para concluir, preencha motivo, avaliação e conduta.</Message>
                 )}
+              {withheldNotice && <Message error>{withheldNotice}</Message>}
               <FeedbackSlot success={success.notice} />
             </>
           )}

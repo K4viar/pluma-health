@@ -3,7 +3,12 @@ import {
   type Consultation,
   type EncounterDraft,
 } from "@pluma/contracts/consultation";
-import { noteReceiptIds, finishNoteReceipts } from "@pluma/client-runtime/scribe-review";
+import {
+  noteReceiptIds,
+  finishNoteReceipts,
+  syncedReceiptIds,
+  withheldScribeReceiptIds,
+} from "@pluma/client-runtime/scribe-review";
 import { readYjsNote, type EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import { clinicalReviewFields } from "@pluma/client-runtime/rx-library";
 import { stableJsonStringify } from "@pluma/shared/json";
@@ -77,14 +82,35 @@ export async function saveReviewedEncounter(
     throw new Error("Preencha motivo, avaliação e conduta antes de concluir.");
   const readLocalNote = () => stableJsonStringify(readYjsNote(client.doc));
   const reviewed = readLocalNote();
-  const receiptIds =
-    epoch === null
-      ? []
-      : noteReceiptIds(client.doc, { epoch, choiceAt: baseline.aiPreferenceRecordedAt ?? null });
+  const scope =
+    epoch === null ? null : { epoch, choiceAt: baseline.aiPreferenceRecordedAt ?? null };
+  let receiptIds = scope ? noteReceiptIds(client.doc, scope) : [];
+  const synced = scope ? syncedReceiptIds(client.doc, scope) : [];
+  if (synced.length) {
+    const { receipts } = await hub.clinical.scribeReceipts(baseline.id);
+    const draftOnly = new Set(
+      receipts
+        .filter(
+          (r) =>
+            r.status === "draft_only" &&
+            r.consultationId === baseline.id &&
+            r.patientId === baseline.patientId,
+        )
+        .map((r) => r.id),
+    );
+    receiptIds = [...new Set([...receiptIds, ...synced.filter((id) => draftOnly.has(id))])].slice(
+      0,
+      32,
+    );
+  }
   const snapshot = await hub.clinical.commitYjsSnapshot(baseline.id, {
     expectedUpdatedAt: baseline.updatedAt,
     ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),
   });
+  const withheldReceiptIds = withheldScribeReceiptIds(
+    receiptIds,
+    snapshot.recordedScribeReceiptIds,
+  );
   finishNoteReceipts(client.doc, receiptIds);
   if (!connected()) throw new Error("O acesso ao atendimento mudou.");
   const { consultation: current } = await hub.request(
@@ -120,4 +146,5 @@ export async function saveReviewedEncounter(
       expectedUpdatedAt: consultation.updatedAt,
     });
   }
+  return { withheldReceiptIds };
 }

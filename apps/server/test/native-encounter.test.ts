@@ -1310,6 +1310,79 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
   expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
 }, 30000);
 
+test("an expired capture grant drops a late interim preview without losing the final turn", async () => {
+  const interimText = "Prévia efêmera após o fim da captura.";
+  const finalText = "Final persistido após prévia expirada.";
+  const observed = Promise.withResolvers<void>();
+  const api = await setup({
+    audio: {
+      transcription: () => ({
+        recognize: ({ frames }) =>
+          Stream.concat(
+            Stream.drain(Stream.tap(frames, () => Effect.sync(() => observed.resolve()))),
+            Stream.fromIterable([
+              {
+                kind: "interim" as const,
+                text: interimText,
+                speaker: "unknown" as const,
+                segment: { id: "seg-expired", speakerId: "spk-0", revision: 0 },
+                startedAtMs: 0,
+                updatedAtMs: 200,
+              },
+              {
+                kind: "final" as const,
+                text: finalText,
+                speaker: "unknown" as const,
+                segment: { id: "seg-expired", speakerId: "spk-0", revision: 1 },
+                startedAtMs: 0,
+                endedAtMs: 250,
+              },
+            ]),
+          ),
+      }),
+    },
+  });
+  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  const reader = await api.open();
+  reader.send("join", { clientId: 9878, deviceKind: "desktop" });
+  await reaches(() => reader.binary.length, 2);
+  const actualNow = Date.now;
+  const expires = actualNow() + 60_000;
+  const { capture, streamId, pcm } = await sendQrFixtureFrame(api, expires);
+  await observed.promise;
+  const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
+  expect(await transcripts()).toEqual([]);
+  using clock = spyOn(Date, "now");
+  clock.mockImplementation(() => actualNow() + 60_001);
+  await reaches(async () => (await transcripts())[0]?.text, finalText);
+  await reaches(
+    () =>
+      reader.events.some(
+        ({ type, payload }) =>
+          type === "transcript" && payload?.["kind"] === "final" && payload?.["text"] === finalText,
+      ),
+    true,
+  );
+  expect(await transcripts()).toMatchObject([
+    { text: finalText, encounterId: api.consultation.id, audioBlobId: streamId },
+  ]);
+  expect(
+    await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId).equals(pcm))),
+  ).toBe(true);
+  expect(
+    reader.events.some(
+      ({ type, payload }) => type === "transcript" && payload?.["kind"] === "interim",
+    ),
+  ).toBe(false);
+  expect(
+    reader.events.some(
+      ({ type, payload }) =>
+        type === "proposal.generation" && payload?.["status"] === "transcription_failed",
+    ),
+  ).toBe(false);
+  expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
+}, 30000);
+
 test("an expired capture grant seals buffered audio without sending it to Whisper and reports incomplete transcription", async () => {
   const received: string[] = [];
   const receiver = Bun.serve({

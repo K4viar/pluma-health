@@ -625,8 +625,8 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
               Effect.gen(function* () {
                 if (event.kind === "interim") {
                   yield* audio.validateInterim(event);
-                  yield* verifyDispatch;
-                  if (!transcripts.interim(event)) return;
+                  yield* withSpeechAuthority("settle", () => undefined);
+                  if (expired() || !transcripts.interim(event)) return;
                 }
                 const payload =
                   event.kind === "interim"

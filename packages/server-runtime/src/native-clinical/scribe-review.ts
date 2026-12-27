@@ -36,6 +36,21 @@ const changed = () =>
   new AppError("A proposta, a sessão ou as fontes mudaram. Gere uma nova proposta.", 409);
 const binding = (ctx: ClinicalContext, session: string | undefined) =>
   ctx.intent([vaultAccessId(ctx.vault), ctx.actor.id, session ?? null]);
+function normalizeForContainment(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+function noteContainsText(note: string | null | undefined, candidate: string) {
+  if (!note) return false;
+  if (note.includes(candidate)) return true;
+  const target = normalizeForContainment(candidate);
+  if (!target) return false;
+  return ` ${normalizeForContainment(note)} `.includes(` ${target} `);
+}
 export function scribeSourceStamp(
   ctx: ClinicalContext,
   patientId: string,
@@ -215,6 +230,9 @@ export class ScribeDecisions {
         insertion: value === null ? null : { digest: scribeTextDigest(value), lines },
       });
     }
+    const alreadyInNote = insertions.some((item) =>
+      current.notes.some((note) => noteContainsText(note, item.text)),
+    );
     const receipt = Schema.decodeUnknownSync(ScribeDecisionReceipt)({
       id: receiptId,
       proposalId: input.proposalId,
@@ -247,17 +265,13 @@ export class ScribeDecisions {
         draftBasis: scribeDraftBasis(ctx, encounter, current.roomNote),
         // An existing unsaved manual paragraph cannot be turned into a Scribe use by retagging it.
         recordingRoom:
-          current.roomId &&
-          insertions.length &&
-          !insertions.some((item) => current.notes.some((note) => note?.includes(item.text)))
-            ? ctx.intent(current.roomId)
-            : null,
+          current.roomId && insertions.length && !alreadyInNote ? ctx.intent(current.roomId) : null,
         ...(l.templateId && { templateId: l.templateId }),
       },
       intent,
       { requestId: input.requestId, reason: "Decisão clínica sobre a proposta do Scribe." },
     );
-    return { receipt, insertions, replayed: false };
+    return { receipt, insertions: alreadyInNote ? [] : insertions, replayed: false };
   }
 }
 const publicReceipt = (entity: ScribeDecisionReceipt): ScribeDecisionReceipt =>
@@ -283,8 +297,11 @@ export function recordScribeApplications(
   roomId: string,
   snapshotDigest: string,
   session: string | undefined,
-) {
+  allowedReceiptIds?: ReadonlySet<string>,
+): readonly string[] {
+  const recorded: string[] = [];
   for (const id of new Set(ids)) {
+    if (allowedReceiptIds && !allowedReceiptIds.has(id)) continue;
     const r = ctx.find("scribeDecision", id);
     if (!r || r.deleted || ctx.vault.readStreamConflict(r.streamId)) continue;
     const v = r.entity;
@@ -336,5 +353,7 @@ export function recordScribeApplications(
         reason: "Afirmações marcadas confirmadas na revisão gravada.",
       },
     );
+    recorded.push(id);
   }
+  return recorded;
 }

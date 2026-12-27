@@ -1,5 +1,6 @@
 import { TransportError } from "@pluma/contracts/errors";
 import { scribeInsertionAllowed } from "@pluma/contracts/ai/scribe-decision";
+import type { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
 import type {
   ScribeClaim,
   ScribeClaimEvidence,
@@ -125,6 +126,53 @@ export function decisionCounts(
   return `Aceitas: ${row.accepted} · Editadas: ${row.edited} · Rejeitadas: ${row.rejected}`;
 }
 
+export const scribeSourceChangedMessage =
+  "Os falantes ou a transcrição foram alterados após a geração desta proposta. Nenhum texto inserido; gere uma nova proposta.";
+
+export function transcriptSpeakerStamp(
+  turns: readonly {
+    readonly turnId: string;
+    readonly speaker: EncounterTranscript["speaker"];
+    readonly diarizationReconciled: boolean;
+    readonly text: string;
+  }[],
+): string {
+  return turns
+    .map((t) => `${t.turnId}:${t.speaker}:${t.diarizationReconciled ? 1 : 0}:${t.text}`)
+    .toSorted()
+    .join("\n");
+}
+
+export function scribeClaimsMatchTranscripts(
+  draft: ScribeDraftProposal,
+  turns: readonly { readonly turnId: string; readonly speaker: EncounterTranscript["speaker"] }[],
+): boolean {
+  const byId = new Map(turns.map((turn) => [turn.turnId, turn]));
+  for (const claim of draft.grounding?.claims ?? []) {
+    for (const ref of claim.evidence) {
+      if (ref.sourceKind !== "audio_transcript" || ref.speaker === undefined) continue;
+      const turn = byId.get(ref.sourceId);
+      if (!turn || turn.speaker !== ref.speaker) return false;
+    }
+  }
+  return true;
+}
+
+export function withheldScribeReceiptIds(
+  submitted: readonly string[],
+  recorded: readonly string[] | undefined,
+): string[] {
+  if (!submitted.length || recorded === undefined) return [];
+  const kept = new Set(recorded);
+  return [...new Set(submitted)].filter((id) => !kept.has(id));
+}
+
+export function withheldScribeReceiptsNotice(count: number): string {
+  return count === 1
+    ? "Atendimento salvo, mas 1 revisão do Scribe permaneceu sem confirmação de gravação (somente rascunho) porque o texto ou as fontes foram alterados."
+    : `Atendimento salvo, mas ${count} revisões do Scribe permaneceram sem confirmação de gravação (somente rascunho) porque o texto ou as fontes foram alterados.`;
+}
+
 type ReviewState =
   | { kind: "choose"; choices: readonly ScribeDecision[] }
   | { kind: "stale"; message: string }
@@ -208,7 +256,9 @@ export function createScribeClaimReview(draft: ScribeDraftProposal) {
           set({
             kind: "stale",
             message:
-              "A proposta mudou ou já foi revisada. Consulte o histórico. Para revisar as fontes atuais, gere um novo rascunho clínico.",
+              error.message === scribeSourceChangedMessage
+                ? error.message
+                : "A proposta mudou ou já foi revisada. Consulte o histórico. Para revisar as fontes atuais, gere um novo rascunho clínico.",
           });
         } else
           set({
@@ -249,13 +299,21 @@ export function createScribeClaimReview(draft: ScribeDraftProposal) {
         });
       let message = result.replayed
         ? "Decisão anterior recuperada. O texto não foi reaplicado."
-        : "Nenhum texto inserido.";
+        : expected.length && result.insertions.length === 0
+          ? "O texto já consta na evolução atual ou não foi autorizado para inserção. Nenhuma duplicação foi realizada."
+          : "Nenhum texto inserido.";
       if (!result.replayed && expected.length && matches) {
-        const allowed = await options.authorize().catch(() => false);
+        let denialReason: string | undefined;
+        const allowed = await options.authorize().catch((error: unknown) => {
+          if (error instanceof Error && error.message) denialReason = error.message;
+          return false;
+        });
         if (active !== lease) return;
         if (allowed && live() && options.destination.insert(result))
           message = "Texto inserido no rascunho desta consulta.";
-        else message = "A nota ou o acesso mudou. Nenhum texto inserido; revise a evolução.";
+        else
+          message =
+            denialReason ?? "A nota ou o acesso mudou. Nenhum texto inserido; revise a evolução.";
       }
       set({ kind: "receipt", receipt, message });
     },
@@ -267,4 +325,5 @@ export {
   insertScribeDecision,
   noteReceiptIds,
   scribeNoteVersion,
+  syncedReceiptIds,
 } from "./scribe-note";

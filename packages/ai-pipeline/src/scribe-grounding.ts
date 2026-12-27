@@ -46,11 +46,100 @@ function comparable(text: string) {
     );
 }
 
-const contextCue =
-  /(?:[:?;“”"'«»]|\b(?:mãe|pai|irmã[os]?|filh[oa]|familiar|companheir[oa]|terceiro|anterior|históric[oa]|passad[oa]|ontem|antes|suspeit\p{L}*|hipótese|talvez|possível|caso|condicional|planejad[oa]|aguarda)\b)/iu;
+const thirdPartyWords =
+  "mãe|pai|irmã[os]?|irmão[s]?|filh[oa]s?|familiar(?:es)?|companheir[oa]|acompanhante|espos[ao]|marido|cônjuge|vizinh\\p{L}*|av[óô]s?|ti[oa]s?|prim[oa]s?|cuidador\\p{L}*|terceir[oa]s?";
+const hypotheticalWords =
+  "suspeit\\p{L}*|hipótese|talvez|possível|exemplo|hipotétic[oa]|hipoteticamente|supondo";
+const conditionalWords = "caso|condicional|planejad[oa]|aguarda|se|quando";
+const contextCue = new RegExp(
+  `(?:[:?;“”"'«»]|(?<![\\p{L}\\p{N}_])(?:${thirdPartyWords}|anterior|históric[oa]|passad[oa]|ontem|antes|${hypotheticalWords}|${conditionalWords})(?![\\p{L}\\p{N}_]))`,
+  "iu",
+);
+const thirdPartyCue = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:${thirdPartyWords}|outra pessoa)(?![\\p{L}\\p{N}_])`,
+  "iu",
+);
+const hypotheticalLeadCue =
+  /(?<![\p{L}\p{N}_])(?:exemplo|hipotétic[oa]|hipoteticamente|supondo|hipótese|imagin\p{L}*|simul\p{L}*|citação|citando)(?![\p{L}\p{N}_])/iu;
+const conditionalLeadCue = /^\s*(?:se|caso|quando)\s+/iu;
+const leadInFraming =
+  /(?<![\p{L}\p{N}_])(?:vou (?:falar|ler|repetir|contar|citar)|falando (?:da|do|de|sobre)|lendo (?:o|a|um|uma)|repetindo|citando|relato (?:da|do|de)|palavras (?:da|do|de)|sobre (?:a|o) (?:minha|meu)|no caso (?:da|do|de)|quanto (?:à|a|ao)|o seguinte|a seguir)(?![\p{L}\p{N}_])/iu;
+const hypotheticalStatement =
+  /(?<![\p{L}\p{N}_])(?:exemplo|hipotétic[oa]|hipoteticamente|supondo)(?![\p{L}\p{N}_])/iu;
+const conditionalStatement =
+  /^\s*(?:se|caso|quando)\s+|(?<![\p{L}\p{N}_])caso\s+(?:tiver|apresentar|apresente|sentir|sinta|desenvolver|desenvolva|houver|surgir|surgirem|piorar|piore|persistir|persista)\b|(?<![\p{L}\p{N}_])se\s+(?:tiver|apresentar|apresente|sentir|sinta|desenvolver|desenvolva|houver|surgir|surgirem|piorar|piore|persistir|persista|ocorrer|ocorra|voltar|volte|notar|perceber)\b[^.]*(?:,|;|\b(?:procur\p{L}*|retorn\p{L}*|busqu\p{L}*|volt\p{L}*|ligu\p{L}*|avis\p{L}*|avali\p{L}*|intern\p{L}*|realiz\p{L}*|consider\p{L}*|encaminh\p{L}*|v[áa]\b))/iu;
 const incomplete = /(?:\?|\.\.\.|…|<\/?amb\b)/iu;
 const implicit =
   /^(?:eu\b|(?:não\s+)?(?:tenho|sinto|tomo|uso|estou|estava|tive|sentia|fico|fiquei|fiz|acho|senti)\b|meu\b|minha\b)/iu;
+
+function isGuidanceSection(section: string) {
+  const normalized = section
+    .trim()
+    .toLocaleLowerCase("pt-BR")
+    .normalize("NFD")
+    .replaceAll(/\p{Diacritic}/gu, "")
+    .replaceAll(/[_-]+/gu, " ");
+  return /(?:^|[^a-z0-9])(?:conduta|plano|orientac(?:ao|oes)|recomendac(?:ao|oes)|instruc(?:ao|oes)|retorno|sinais? de alarme|prescricao|encaminhamento)(?:$|[^a-z0-9])/u.test(
+    normalized,
+  );
+}
+
+function isScopeLeadIn(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.endsWith("?")) return false;
+  const introducesNext = /[:…]$|\.\.\.$/u.test(trimmed);
+  if (
+    introducesNext &&
+    (thirdPartyCue.test(trimmed) ||
+      hypotheticalLeadCue.test(trimmed) ||
+      conditionalLeadCue.test(trimmed) ||
+      leadInFraming.test(trimmed))
+  )
+    return true;
+  if (hypotheticalLeadCue.test(trimmed) && (trimmed.length <= 120 || leadInFraming.test(trimmed)))
+    return true;
+  return thirdPartyCue.test(trimmed) && leadInFraming.test(trimmed);
+}
+
+function isUnassertedCompeting(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.endsWith("?")) return true;
+  return (
+    hypotheticalStatement.test(trimmed) ||
+    conditionalStatement.test(trimmed) ||
+    isScopeLeadIn(trimmed)
+  );
+}
+
+function recordStatements(text: string): string[] {
+  if (text.length > 32_768) return [];
+  const parts = text
+    .split(/\r?\n+|(?<=[.!?;])\s+/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const result: string[] = [];
+  let skipNext = false;
+  for (const part of parts) {
+    const headerOnly = /[:…]$|\.\.\.$/u.test(part);
+    if (
+      headerOnly &&
+      (isScopeLeadIn(part) ||
+        thirdPartyCue.test(part) ||
+        /(?<![\p{L}\p{N}_])(?:passad[oa]|anterior(?:es)?|famili\p{L}*|antecedentes? familiares?)(?![\p{L}\p{N}_])/iu.test(
+          part,
+        ))
+    ) {
+      skipNext = true;
+      continue;
+    }
+    if (skipNext) {
+      skipNext = false;
+      continue;
+    }
+    result.push(part);
+  }
+  return result;
+}
 
 const countWords: Readonly<Record<string, string>> = {
   dois: "2",
@@ -166,13 +255,33 @@ function boundFieldValue(label: string, statement: string) {
   return null;
 }
 
-function basis(text: string, candidate: string, source: ClaimSource, fieldLabel?: string) {
+function basis(
+  section: string,
+  text: string,
+  candidate: string,
+  source: ClaimSource,
+  fieldLabel?: string,
+) {
   if (incomplete.test(candidate) || incomplete.test(text)) return null;
+  if (hypotheticalStatement.test(text) || hypotheticalStatement.test(candidate)) return null;
   if (
-    (implicit.test(candidate) || implicit.test(text)) &&
-    (source.originalTranscript || source.ref.sourceKind === "audio_transcript") &&
-    (source.originalTranscript?.ref.speaker ?? source.ref.speaker) !== "patient"
+    (fieldLabel !== undefined || !isGuidanceSection(section)) &&
+    (conditionalStatement.test(text) || conditionalStatement.test(candidate))
   )
+    return null;
+  const fromAudio = Boolean(
+    source.originalTranscript || source.ref.sourceKind === "audio_transcript",
+  );
+  const speaker = source.originalTranscript?.ref.speaker ?? source.ref.speaker;
+  if (
+    fromAudio &&
+    (speaker === "companion" ||
+      speaker === "other" ||
+      speaker === "unknown" ||
+      (fieldLabel !== undefined && speaker !== "patient" && speaker !== "clinician"))
+  )
+    return null;
+  if ((implicit.test(candidate) || implicit.test(text)) && fromAudio && speaker !== "patient")
     return null;
   if (fieldLabel !== undefined) {
     const value = boundFieldValue(fieldLabel, candidate);
@@ -180,10 +289,7 @@ function basis(text: string, candidate: string, source: ClaimSource, fieldLabel?
     if (comparable(text) === comparable(value)) return "bounded_paraphrase" as const;
   }
   if (comparable(text) === comparable(candidate)) return "literal" as const;
-  if (
-    bounded(text, source.originalTranscript?.ref.speaker ?? source.ref.speaker, "claim") ===
-    bounded(candidate, source.originalTranscript?.ref.speaker ?? source.ref.speaker, "source")
-  )
+  if (bounded(text, speaker, "claim") === bounded(candidate, speaker, "source"))
     return "bounded_paraphrase" as const;
   return null;
 }
@@ -216,34 +322,68 @@ function evidence(
   return { ...source.ref, sourceId: id, excerpt, sourceSnapshot };
 }
 
+const fieldPrefix =
+  /^(?:nota|observac(?:ao|oes)|observaç(?:ão|ões)|alergias|medicac(?:ao|oes)|medicaç(?:ão|ões)|medicamentos?|sinais? vitais?|exame(?: fisico| físico)?|avaliac(?:ao|oes)|avaliaç(?:ão|ões)|conduta|plano|motivo|queixa(?: principal)?|hist[oó]ria(?: da doen[cç]a atual)?|antecedentes?|resultados?(?: laboratoriais?)?|laborat[oó]rio|corre[cç][aã]o|retifica[cç][aã]o|atualiza[cç][aã]o|revis[aã]o|revisao|evolu[cç][aã]o)(?: registrad[oa] pel[oa] medic[oa])?\s*:\s*/iu;
+
+function stripFieldPrefix(text: string) {
+  let s = text.trim();
+  while (fieldPrefix.test(s)) s = s.replace(fieldPrefix, "").trim();
+  return s;
+}
+
+const trailingQualifier =
+  /(?:\s+(?:ao dia|por dia|diariamente|v\.?o\.?|ev|iv|im|sc|sl|t[óo]pic[oa]|inalat[óo]ri[oa]|oral|via oral|a cada \d+\s*h(?:oras?)?|de \d+\/\d+\s*h|\d+\/\d+\s*h|[1-6]x\s*(?:ao dia|\/dia)|(?:uma|duas|três|tres|quatro) vezes ao dia|à noite|a noite|pela manhã|pela manha|manhã|manha|noite))+$/iu;
+
 function assertionKey(text: string) {
-  return comparable(text)
+  let s = stripFieldPrefix(comparable(text))
     .toLocaleLowerCase("pt-BR")
+    .replace(/[.;,]+$/u, "")
     .replace(/^(?:(?:[oa] )?paciente |eu )/u, "")
     .replace(
-      /^(?:(?:não )?(?:tem|tenho|refere|relata|apresenta|sente|sinto|usa|usava|utiliza|toma|tomava|teve) |(?:em |faz )?uso de |nega (?:ter |usar |uso de )?|sem |ausência de |suspeita de |hipótese de )/u,
+      /^(?:(?:não|nao) )?(?:tem|tenho|está com|esta com|estava com|fica com|tem apresentado|apresenta|apresentou|possui|mantém|mantem|tem mantido|refere|referiu|relata|relatou|informa|informou|sente|sinto|sentiu|usa|usava|utiliza|toma|tomava|teve|faz|em)\s+(?:uso de\s+)?|^(?:nega|negou)(?: ter| usar| uso de)?\s+|^(?:sem|ausência de|ausencia de|suspeita de|hipótese de|hipotese de)\s+/u,
       "",
     )
+    .replace(/\bfalta de ar\b/gu, "dispneia")
+    .replace(/\bdor de cabe[çc]a\b/gu, "cefaleia")
+    .replace(/\bpress[ãa]o arterial\b/gu, "pa")
+    .replace(/\bfrequ[êe]ncia card[íi]aca\b/gu, "fc")
+    .replace(/\bfrequ[êe]ncia respirat[óo]ria\b/gu, "fr")
+    .replace(/(?:\s*[:=]\s*|\s+)(?:presente|ausente|positiv[oa]|negativ[oa])$/u, "")
     .replace(
-      /(?:[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*(?:mg|mcg|g|kg|mL|mmol|mEq|ng|L|h|UI|mmHg|bpm|irpm|%)(?:\/(?:dL|mL|L|min|h|dia))?)?)/giu,
-      "",
+      /(?:\s*[:=]\s*|\s+)?[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mg|mcg|g|kg|mL|mmol|mEq|ng|L|h|UI|mmHg|bpm|irpm|%)(?:\/(?:dL|mL|L|min|h|dia))?)?/giu,
+      " ",
     )
     .replaceAll(/\s+/gu, " ")
+    .replace(/^[:=\s]+|[:=\s]+$/gu, "")
     .trim();
+  while (trailingQualifier.test(s)) s = s.replace(trailingQualifier, "").trim();
+  return s === "alergias" ? "alergia" : s;
 }
-const flags = (s: string) => [
-  /\b(?:não|nega|sem|ausência)\b/iu.test(s),
-  /\b(?:usava|tomava|teve|passado|anterior)\b/iu.test(s),
-  /\b(?:suspeita|hipótese|talvez)\b/iu.test(s),
-  s
-    .match(/[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*(?:[\p{L}µμ%]+(?:\/[\p{L}µμ]+)?))?/gu)
-    ?.map((x) => x.trim())
-    .join("|") ?? "",
-];
+const flags = (raw: string) => {
+  const s = stripFieldPrefix(comparable(raw));
+  return [
+    /(?<![\p{L}\p{N}_])(?:não|nao|nega|negou|sem|ausência|ausencia|ausente|negativ[oa])(?![\p{L}\p{N}_])/iu.test(
+      s,
+    ),
+    /(?<![\p{L}\p{N}_])(?:usava|tomava|teve|passado|anterior)(?![\p{L}\p{N}_])/iu.test(s),
+    /(?<![\p{L}\p{N}_])(?:suspeit\p{L}*|hipótese|hipotese|talvez)(?![\p{L}\p{N}_])/iu.test(s),
+    s
+      .match(/[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*(?:[\p{L}µμ%]+(?:\/[\p{L}µμ]+)?))?/gu)
+      ?.map((x) => x.trim())
+      .join("|") ?? "",
+  ] as const;
+};
 function discordant(text: string, doc: string) {
-  const key = assertionKey(text);
-  if (!key || assertionKey(doc) !== key) return false;
-  return JSON.stringify(flags(text)) !== JSON.stringify(flags(doc));
+  const ka = assertionKey(text);
+  const kb = assertionKey(doc);
+  if (!ka || !kb) return false;
+  const fa = flags(text);
+  const fb = flags(doc);
+  if (ka === kb) return JSON.stringify(fa) !== JSON.stringify(fb);
+  return (
+    (ka === "alergia" && kb.startsWith("alergia a ") && fa[0] && !fb[0]) ||
+    (kb === "alergia" && ka.startsWith("alergia a ") && fb[0] && !fa[0])
+  );
 }
 const rank = (ref: EvidenceRef) =>
   ref.sourceKind === "audio_transcript"
@@ -252,8 +392,87 @@ const rank = (ref: EvidenceRef) =>
       ? 0
       : 1;
 
+function findRecordIndex(
+  source: ClaimSource,
+  originRef: EvidenceRef,
+  records: readonly ClaimSource[],
+) {
+  const direct = records.indexOf(source);
+  if (direct >= 0) return direct;
+  const originText = comparable(source.originalTranscript?.text ?? source.text);
+  const exact = records.findIndex(
+    (other) =>
+      other.ref.sourceKind === originRef.sourceKind &&
+      other.ref.sourceId === originRef.sourceId &&
+      (other.ref.observedAt ?? null) === (originRef.observedAt ?? null) &&
+      (other.ref.timestampMs ?? null) === (originRef.timestampMs ?? null) &&
+      comparable(other.text) === originText,
+  );
+  if (exact >= 0) return exact;
+  if (
+    originRef.sourceKind === "audio_transcript" ||
+    originRef.sourceKind === "lab_result" ||
+    originRef.sourceKind === "vital_sign"
+  ) {
+    return records.findIndex(
+      (other) =>
+        other.ref.sourceKind === originRef.sourceKind && other.ref.sourceId === originRef.sourceId,
+    );
+  }
+  return -1;
+}
+
+function isLaterRecord(
+  other: ClaimSource,
+  otherIndex: number,
+  originRef: EvidenceRef,
+  originIndex: number,
+) {
+  const tOther = other.ref.observedAt ? Date.parse(other.ref.observedAt) : Number.NaN;
+  const tOrigin = originRef.observedAt ? Date.parse(originRef.observedAt) : Number.NaN;
+  if (Number.isFinite(tOther) && Number.isFinite(tOrigin) && tOther !== tOrigin)
+    return tOther > tOrigin;
+  if (
+    other.ref.timestampMs !== undefined &&
+    originRef.timestampMs !== undefined &&
+    other.ref.timestampMs !== originRef.timestampMs
+  )
+    return other.ref.timestampMs > originRef.timestampMs;
+  if (originIndex >= 0 && otherIndex !== originIndex) return otherIndex > originIndex;
+  return false;
+}
+
+function buildPriorScopeMap(records: readonly ClaimSource[]) {
+  const orderedTurns = records
+    .map((source, index) => ({ source, index }))
+    .filter(({ source }) => source.ref.sourceKind === "audio_transcript" && source.ref.sourceId);
+  const allHaveObservedAt = orderedTurns.every(({ source }) =>
+    Boolean(source.ref.observedAt && Number.isFinite(Date.parse(source.ref.observedAt))),
+  );
+  const allHaveTimestamp = orderedTurns.every(({ source }) => source.ref.timestampMs !== undefined);
+  orderedTurns.sort((a, b) => {
+    if (allHaveObservedAt) {
+      const diff = Date.parse(a.source.ref.observedAt!) - Date.parse(b.source.ref.observedAt!);
+      if (diff !== 0) return diff;
+    }
+    if (allHaveTimestamp) {
+      const diff = a.source.ref.timestampMs! - b.source.ref.timestampMs!;
+      if (diff !== 0) return diff;
+    }
+    return a.index - b.index;
+  });
+  const map = new Map<string, ClaimSource>();
+  for (let i = 1; i < orderedTurns.length; i++) {
+    const prev = orderedTurns[i - 1]!.source;
+    const curr = orderedTurns[i]!.source;
+    if (curr.ref.sourceId && isScopeLeadIn(prev.text)) map.set(curr.ref.sourceId, prev);
+  }
+  return map;
+}
+
 export function createScribeGrounding(records: readonly ClaimSource[] = []) {
   const snapshots = new WeakMap<ClaimSource, string>();
+  const priorScopeByTurnId = buildPriorScopeMap(records);
   const claims: ScribeClaim[] = [];
   let omitted = 0;
   let bytes = 0;
@@ -288,7 +507,11 @@ export function createScribeGrounding(records: readonly ClaimSource[] = []) {
         const ref = evidence(source, passage, snapshots);
         if (!ref) continue;
         if (source.documentedOnly) {
-          if (!force && !source.uncertain && basis(text, passage, source, typedFieldLabel)) {
+          if (
+            !force &&
+            !source.uncertain &&
+            basis(section, text, passage, source, typedFieldLabel)
+          ) {
             const claim: ScribeClaim = {
               ...identity,
               status: "documented",
@@ -314,27 +537,78 @@ export function createScribeGrounding(records: readonly ClaimSource[] = []) {
           return keep(claim);
         }
         if (force || source.uncertain) continue;
-        const supported = basis(text, passage, source, typedFieldLabel);
+        const originRef = source.originalTranscript?.ref ?? ref;
+        const leadIn =
+          originRef.sourceKind === "audio_transcript" && originRef.sourceId
+            ? priorScopeByTurnId.get(originRef.sourceId)
+            : undefined;
+        if (leadIn) {
+          const leadRef = evidence(leadIn, leadIn.text, snapshots);
+          if (leadRef && !refs.some((r) => r.sourceSnapshot === leadRef.sourceSnapshot))
+            refs.push(leadRef);
+          continue;
+        }
+        const supported = basis(section, text, passage, source, typedFieldLabel);
         if (supported) {
+          const hasMismatch = (part: string) =>
+            !isUnassertedCompeting(part) &&
+            (discordant(text, part) ||
+              discordant(passage, part) ||
+              (typedFieldLabel !== undefined && discordant(`${typedFieldLabel}: ${text}`, part)));
           // Do not let a model select a lower authority while omitting a contradictory
           // dose/polarity/status recorded for the same proposition.
-          const competing = records.find(
-            (other) =>
-              rank(other.ref) < rank(source.originalTranscript?.ref ?? ref) &&
-              candidatePassages(other).some(
-                (part) => discordant(text, part) || discordant(passage, part),
-              ),
-          );
-          if (competing) {
-            const original = candidatePassages(competing).find(
-              (part) => discordant(text, part) || discordant(passage, part),
-            )!;
-            const higher = evidence(competing, original, snapshots);
+          let higherMatch: { source: ClaimSource; excerpt: string } | undefined;
+          let supersededMatch: { source: ClaimSource; excerpt: string } | undefined;
+          const originIndex = findRecordIndex(source, originRef, records);
+          for (let otherIndex = 0; otherIndex < records.length; otherIndex++) {
+            const other = records[otherIndex]!;
+            const otherRank = rank(other.ref);
+            const originRank = rank(originRef);
+            if (otherRank > originRank) continue;
+            if (
+              otherRank === originRank &&
+              !isLaterRecord(other, otherIndex, originRef, originIndex)
+            )
+              continue;
+            const mismatch = recordStatements(other.text).find(hasMismatch);
+            if (!mismatch) continue;
+            if (otherRank < originRank) {
+              higherMatch = { source: other, excerpt: mismatch };
+              break;
+            }
+            if (!supersededMatch) supersededMatch = { source: other, excerpt: mismatch };
+          }
+          if (!higherMatch && !supersededMatch) {
+            const ownParts = recordStatements(source.text);
+            if (ownParts.length > 1) {
+              const ownPartIndex = ownParts.findIndex(
+                (part) =>
+                  comparable(part) === comparable(passage) ||
+                  Boolean(basis(section, text, part, source, typedFieldLabel)),
+              );
+              if (ownPartIndex >= 0) {
+                const laterPart = ownParts.slice(ownPartIndex + 1).find(hasMismatch);
+                if (laterPart) supersededMatch = { source, excerpt: laterPart };
+              }
+            }
+          }
+          if (higherMatch) {
+            const higher = evidence(higherMatch.source, higherMatch.excerpt, snapshots);
             const claim: ScribeClaim = {
               ...identity,
               status: "held",
               reason: "manual_precedence",
               evidence: higher ? [higher, ref] : [ref],
+            };
+            return keep(claim);
+          }
+          if (supersededMatch) {
+            const newer = evidence(supersededMatch.source, supersededMatch.excerpt, snapshots);
+            const claim: ScribeClaim = {
+              ...identity,
+              status: "held",
+              reason: "insufficient_support",
+              evidence: newer ? [newer, ref] : [ref],
             };
             return keep(claim);
           }
