@@ -1,6 +1,10 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NativeBackupPolicy, NativeJobSummary } from "@pluma/contracts/vault-jobs";
+import type {
+  BackupVerificationSummary,
+  NativeBackupPolicy,
+  NativeJobSummary,
+} from "@pluma/contracts/vault-jobs";
 import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { ArcRings } from "@pluma/ui";
@@ -56,7 +60,11 @@ export function NativeBackupPanel() {
     setDraft({ kind: "select", source: sourceLocal });
     if (sourceLocal.kind !== "file" && fileInput.current) fileInput.current.value = "";
   };
-  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.jobs });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.jobs }),
+      client.invalidateQueries({ queryKey: queryKeys.backupPolicy }),
+    ]);
   const create = useMutation({
     mutationFn: () => nativeBackups.create(newId(), "recovery"),
     onSuccess: refresh,
@@ -224,6 +232,9 @@ export function NativeBackupPanel() {
           A cópia completa restaura contas, configurações e todos os dados, inclusive transcrições e
           rascunhos. Guarde a senha de recuperação fora deste computador.
         </p>
+        {policy.data?.verificationSummary ? (
+          <RecoveryVerificationSummaryCard summary={policy.data.verificationSummary} />
+        ) : null}
         {managed && (
           <p className="mt-2 text-sm text-clinical-muted">
             Rotina automática administrada pelo serviço. Para restaurar ou migrar uma cópia,
@@ -471,6 +482,132 @@ export function NativeBackupPanel() {
     </div>
   );
 }
+function RecoveryVerificationSummaryCard({ summary }: { summary: BackupVerificationSummary }) {
+  const { lastVerifiedBackup, lastProvenRestore, lastVerifiedPreflight, storageLocality } = summary;
+  const sameFsWarning =
+    storageLocality.sameFilesystemAsVault === true ||
+    storageLocality.mirrorsOnSameFilesystemAsVault > 0;
+  return (
+    <section
+      aria-label="Estado de recuperação verificada"
+      className="mt-4 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-4 text-sm"
+    >
+      <h3 className="font-semibold text-clinical-text">Estado de recuperação verificada</h3>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-1 rounded-md border border-clinical-border bg-clinical-surface p-3">
+          <span className="text-xs font-medium text-clinical-muted">Última cópia verificada</span>
+          {lastVerifiedBackup ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium tabular-nums">
+                  {new Date(lastVerifiedBackup.completedAt).toLocaleString("pt-BR")}
+                </span>
+                <span
+                  className={
+                    lastVerifiedBackup.verifiedOnDisk
+                      ? "rounded border border-clinical-success/25 bg-clinical-success-surface px-1.5 py-0.5 text-xs font-medium text-clinical-success-ink"
+                      : "rounded border border-clinical-danger/35 bg-clinical-danger-surface px-1.5 py-0.5 text-xs font-medium text-clinical-danger-ink"
+                  }
+                >
+                  {lastVerifiedBackup.verifiedOnDisk
+                    ? "Arquivo verificado em disco"
+                    : "Arquivo indisponível ou divergente"}
+                </span>
+              </div>
+              <p className="text-xs text-clinical-muted tabular-nums">
+                Checkpoint seq {lastVerifiedBackup.throughGlobalSeq} · SHA-256{" "}
+                <span className="font-mono">{lastVerifiedBackup.sha256.slice(0, 12)}</span>
+              </p>
+              <p className="text-xs text-clinical-muted">
+                {lastVerifiedBackup.pendingReplicas > 0
+                  ? `${lastVerifiedBackup.pendingReplicas} réplica(s) pendente(s)`
+                  : lastVerifiedBackup.mirrorDirectoriesCount > 0
+                    ? `Espelhos atualizados (${lastVerifiedBackup.mirrorDirectoriesCount})`
+                    : "Nenhum espelho configurado"}
+              </p>
+            </>
+          ) : (
+            <p className="text-clinical-muted">Nenhuma cópia verificada registrada</p>
+          )}
+        </div>
+
+        <div className="grid gap-1 rounded-md border border-clinical-border bg-clinical-surface p-3">
+          <span className="text-xs font-medium text-clinical-muted">Último restore comprovado</span>
+          {lastProvenRestore ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium tabular-nums">
+                  {new Date(lastProvenRestore.completedAt).toLocaleString("pt-BR")}
+                </span>
+                <span className="rounded border border-clinical-success/25 bg-clinical-success-surface px-1.5 py-0.5 text-xs font-medium text-clinical-success-ink">
+                  Restauração aplicada e comprovada
+                </span>
+              </div>
+              <p className="break-all text-xs text-clinical-muted">
+                Cópia de segurança:{" "}
+                <span className="font-mono">{lastProvenRestore.safetyFileName}</span>
+              </p>
+            </>
+          ) : (
+            <p className="text-clinical-muted">
+              Nenhuma restauração aplicada registrada neste cofre
+            </p>
+          )}
+          {lastVerifiedPreflight ? (
+            <div className="mt-2 border-t border-clinical-border pt-2 text-xs text-clinical-muted">
+              <p className="font-medium text-clinical-text">
+                Última prévia verificada (isolada, sem substituir o cofre)
+              </p>
+              <p className="tabular-nums">
+                {new Date(lastVerifiedPreflight.completedAt).toLocaleString("pt-BR")} ·{" "}
+                {lastVerifiedPreflight.facts} fatos · {lastVerifiedPreflight.projections} projeções
+                · {lastVerifiedPreflight.sameVault ? "Mesmo cofre" : "Outro cofre"}
+              </p>
+              <p className="font-mono">
+                SHA-256: {lastVerifiedPreflight.sourceSha256.slice(0, 12)}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div
+        role={sameFsWarning ? "alert" : "note"}
+        className={
+          sameFsWarning
+            ? "grid gap-1 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-3 text-xs text-clinical-warning-ink"
+            : "grid gap-1 rounded-md border border-clinical-border bg-clinical-surface p-3 text-xs text-clinical-muted"
+        }
+      >
+        <p className="font-medium">Aviso de mídia física</p>
+        <p>Pastas distintas neste computador não garantem discos físicos separados.</p>
+        {storageLocality.sameFilesystemAsVault === true &&
+        storageLocality.mirrorsOnSameFilesystemAsVault > 0 ? (
+          <p>
+            O destino principal e {storageLocality.mirrorsOnSameFilesystemAsVault} espelho(s)
+            compartilham o mesmo sistema de arquivos/volume do cofre ativo.
+          </p>
+        ) : storageLocality.sameFilesystemAsVault === true ? (
+          <p>
+            O destino principal de backup compartilha o mesmo sistema de arquivos/volume do cofre
+            ativo.
+          </p>
+        ) : storageLocality.mirrorsOnSameFilesystemAsVault > 0 ? (
+          <p>
+            {storageLocality.mirrorsOnSameFilesystemAsVault} espelho(s) configurado(s) compartilham
+            o mesmo sistema de arquivos/volume do cofre ativo.
+          </p>
+        ) : storageLocality.sameFilesystemAsVault === null ? (
+          <p>
+            Não foi possível confirmar o volume do destino principal agora (pasta ausente ou
+            desmontada).
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 function JobRow({
   job,
   restoreBusy,

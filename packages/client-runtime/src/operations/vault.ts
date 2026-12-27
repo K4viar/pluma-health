@@ -1,7 +1,11 @@
 import { TransportError } from "@pluma/contracts/errors";
 import { NativeOkSchema } from "@pluma/contracts/native-auth";
 import { UuidString } from "@pluma/contracts/schema";
-import { NativeBackupPolicySchema, NativeJobSummarySchema } from "@pluma/contracts/vault-jobs";
+import {
+  BackupVerificationSummarySchema,
+  NativeBackupPolicySchema,
+  NativeJobSummarySchema,
+} from "@pluma/contracts/vault-jobs";
 import type {
   NativeBackupPolicyInputSchema,
   NativeRestoreApplyInputSchema,
@@ -19,6 +23,7 @@ const policyOutput = Schema.Struct({
   canUseLocalPaths: Schema.Boolean,
   managed: Schema.optional(Schema.Boolean),
   pendingReplicas: Schema.optional(Schema.Number),
+  verificationSummary: Schema.optional(BackupVerificationSummarySchema),
 });
 const jobsOutput = Schema.Struct({ jobs: Schema.Array(NativeJobSummarySchema) });
 const jobOutput = Schema.Struct({ job: NativeJobSummarySchema });

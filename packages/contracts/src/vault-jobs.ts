@@ -240,3 +240,46 @@ export const NativeBackupPolicyInputSchema = Schema.Struct({
   ),
   directory: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
 });
+
+export const BackupVerificationSummarySchema = Schema.Struct({
+  lastVerifiedBackup: Schema.NullOr(
+    Schema.Struct({
+      artifactId: UuidString,
+      fileName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
+      sha256: Sha256,
+      completedAt: DateTimeString,
+      throughGlobalSeq: Count,
+      verifiedOnDisk: Schema.Boolean,
+      pendingReplicas: Count,
+      mirrorDirectoriesCount: Count,
+    }),
+  ),
+  lastProvenRestore: Schema.NullOr(
+    Schema.Struct({
+      kind: Schema.Literals(["live_restore"]),
+      jobId: UuidString,
+      completedAt: DateTimeString,
+      sourceSha256: Sha256,
+      vaultId: UuidString,
+      previousVaultId: UuidString,
+      safetyFileName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
+    }),
+  ),
+  lastVerifiedPreflight: Schema.NullOr(
+    Schema.Struct({
+      jobId: UuidString,
+      completedAt: DateTimeString,
+      sourceSha256: Sha256,
+      facts: Count,
+      projections: Count,
+      sameVault: Schema.Boolean,
+    }),
+  ),
+  storageLocality: Schema.Struct({
+    sameFilesystemAsVault: Schema.NullOr(Schema.Boolean),
+    mirrorsOnSameFilesystemAsVault: Count,
+    checkedDestinations: Count,
+    physicalDiskSeparationGuaranteed: Schema.Literal(false),
+  }),
+});
+export type BackupVerificationSummary = Schema.Schema.Type<typeof BackupVerificationSummarySchema>;

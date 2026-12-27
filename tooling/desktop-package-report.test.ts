@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { desktopPackageReport, listAsarFiles } from "./desktop-package-report";
+import {
+  desktopPackageReport,
+  listAsarFiles,
+  parseDesktopPackageBaseline,
+} from "./desktop-package-report";
 
 function syntheticAsar(files: Record<string, number>): Buffer {
   interface Node {
@@ -138,5 +142,93 @@ describe("desktop package report", () => {
     prefix.writeUInt32LE(padded.length + 4, 8);
     prefix.writeUInt32LE(arrayHeader.length, 12);
     expect(() => listAsarFiles(Buffer.concat([prefix, padded]))).toThrow(/not a file tree/u);
+  });
+
+  test("compares against a baseline and accepts growth within maxGrowthPercent", () => {
+    const root = syntheticPackage({ "dist/main.js": 100, "package.json": 20 }, [
+      "pt-BR.pak",
+      "en-US.pak",
+    ]);
+    try {
+      const current = desktopPackageReport(root);
+      const baseline = {
+        installers: [{ path: "prev.exe", bytes: 1100 }],
+        unpacked: { bytes: Math.round(current.unpacked!.bytes * 0.9) },
+        asar: { bytes: current.asar!.bytes },
+      };
+      const report = desktopPackageReport(root, { baseline });
+      expect(report.violations).toEqual([]);
+      expect(report.comparison).toMatchObject({
+        installerBytes: 1234,
+        baselineInstallerBytes: 1100,
+        installerDeltaBytes: 134,
+        asarDeltaBytes: 0,
+        asarGrowthPercent: 0,
+      });
+      expect(report.comparison?.installerGrowthPercent).toBeGreaterThan(12);
+      expect(report.comparison?.installerGrowthPercent).toBeLessThan(15);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("flags baseline growth violations and absolute byte limit violations", () => {
+    const root = syntheticPackage({ "dist/main.js": 100, "package.json": 20 }, [
+      "pt-BR.pak",
+      "en-US.pak",
+    ]);
+    try {
+      const current = desktopPackageReport(root);
+      const report = desktopPackageReport(root, {
+        baseline: {
+          installers: [{ path: "prev.exe", bytes: 1000 }],
+          unpacked: { bytes: Math.floor(current.unpacked!.bytes / 2) },
+          asar: { bytes: Math.floor(current.asar!.bytes / 2) },
+        },
+        maxGrowthPercent: 15,
+        maxInstallerBytes: 1200,
+        maxAsarBytes: current.asar!.bytes - 1,
+      });
+      expect(report.violations.some((item) => item.includes("installer grew by"))).toBe(true);
+      expect(report.violations.some((item) => item.includes("win-unpacked grew by"))).toBe(true);
+      expect(report.violations.some((item) => item.includes("app.asar grew by"))).toBe(true);
+      expect(
+        report.violations.some((item) => item.includes("maxInstallerBytes (1200 bytes)")),
+      ).toBe(true);
+      expect(report.violations.some((item) => item.includes("maxAsarBytes"))).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rejects malformed baseline JSON via parser and CLI", () => {
+    expect(() => parseDesktopPackageBaseline("{not-json")).toThrow(/could not be parsed/u);
+    expect(() => parseDesktopPackageBaseline(JSON.stringify({ installers: [] }))).toThrow(
+      /must contain installers/u,
+    );
+
+    const root = syntheticPackage({ "dist/main.js": 100, "package.json": 20 }, [
+      "pt-BR.pak",
+      "en-US.pak",
+    ]);
+    const badBaseline = join(root, "bad-baseline.json");
+    writeFileSync(badBaseline, '{"installers": "nope"}', "utf8");
+    try {
+      const proc = Bun.spawnSync([
+        process.execPath,
+        join(import.meta.dir, "desktop-package-report.ts"),
+        root,
+        "--json",
+        "--baseline",
+        badBaseline,
+      ]);
+      expect(proc.exitCode).toBe(1);
+      const parsed: unknown = JSON.parse(proc.stdout.toString());
+      expect(parsed).toMatchObject({
+        violations: expect.arrayContaining([expect.stringContaining("failed to load baseline")]),
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

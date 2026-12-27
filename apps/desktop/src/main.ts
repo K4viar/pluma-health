@@ -30,6 +30,11 @@ import {
   resolveDesktopConfig,
 } from "./config";
 import { DesktopServerManager } from "./server-manager";
+import {
+  fetchDesktopShutdownImpact,
+  formatHostCloseWarning,
+  shouldWarnOnHostClose,
+} from "./shutdown-impact";
 import { downloadVerifiedInstaller, vidaasConnectInstaller } from "./vidaas-connect";
 import {
   attachWindowThemeSync,
@@ -501,7 +506,48 @@ function createMainWindow(
   window.on("moved", scheduleSave);
   window.on("maximize", scheduleSave);
   window.on("unmaximize", scheduleSave);
-  window.on("close", saveBounds);
+  let closeConfirmed = false;
+  let closingCheckInFlight = false;
+  window.on("close", (event) => {
+    if (remote || !serverOrigin || isQuitting || closeConfirmed) {
+      saveBounds();
+      return;
+    }
+    event.preventDefault();
+    if (closingCheckInFlight) return;
+    closingCheckInFlight = true;
+    void (async () => {
+      try {
+        const impact = await fetchDesktopShutdownImpact(serverOrigin);
+        if (window.isDestroyed() || isQuitting) return;
+        if (impact && shouldWarnOnHostClose(impact)) {
+          const warning = formatHostCloseWarning(impact);
+          const { response } = await dialog.showMessageBox(window, {
+            type: "warning",
+            title: warning.title,
+            message: warning.message,
+            detail: warning.detail,
+            buttons: [warning.cancelLabel, warning.confirmLabel],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          if (response !== 1 || window.isDestroyed() || isQuitting) return;
+        }
+        closeConfirmed = true;
+        saveBounds();
+        window.close();
+      } catch (error) {
+        process.stderr.write(`Pluma Health: ${String(error)}\n`);
+        if (!window.isDestroyed() && !isQuitting) {
+          closeConfirmed = true;
+          saveBounds();
+          window.close();
+        }
+      } finally {
+        closingCheckInFlight = false;
+      }
+    })();
+  });
 
   window.once("ready-to-show", () => {
     syncMinimumSize(false);

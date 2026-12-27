@@ -23,6 +23,25 @@ export class LeanNativeRpcError extends Error {
   }
 }
 
+export class LeanNativeQueueFullError extends LeanNativeRpcError {
+  constructor(reason = "Fila do motor de calculadoras lotada. Tente novamente em instantes.") {
+    super("ENGINE_OVERLOADED", reason);
+    this.name = "LeanNativeQueueFullError";
+  }
+}
+
+export interface LeanNativeWorkerOptions {
+  readonly maxPendingRequests?: number;
+}
+
+const DEFAULT_MAX_PENDING_REQUESTS = 64;
+
+function clampMaxPendingRequests(limit: number): number {
+  return Number.isFinite(limit)
+    ? Math.min(512, Math.max(1, Math.trunc(limit)))
+    : DEFAULT_MAX_PENDING_REQUESTS;
+}
+
 function resolveDefaultBinaryPath(): string {
   const envPath = process.env["MEDCALC_LEAN_BIN"];
   if (envPath) return path.resolve(envPath);
@@ -123,18 +142,29 @@ async function stopLeanProcess({ child, reader }: LeanProcess, graceful: boolean
 
 export class PersistentLeanNativeWorker {
   private readonly binaryPath: string;
+  private readonly maxPendingRequests: number;
   private running: LeanProcess | null = null;
   private queue: Promise<void> = Promise.resolve();
   private nextId = 1;
   private pendingRequests = 0;
   private closing: Promise<void> | null = null;
 
-  constructor(binaryPath = resolveDefaultBinaryPath()) {
+  constructor(
+    binaryPath = resolveDefaultBinaryPath(),
+    {
+      maxPendingRequests = Number(process.env["MEDCALC_LEAN_MAX_QUEUE"] || NaN),
+    }: LeanNativeWorkerOptions = {},
+  ) {
     this.binaryPath = binaryPath;
+    this.maxPendingRequests = clampMaxPendingRequests(maxPendingRequests);
   }
 
   get load(): number {
     return this.pendingRequests;
+  }
+
+  get maxQueueDepth(): number {
+    return this.maxPendingRequests;
   }
 
   private ensureStarted(): LeanProcess {
@@ -201,23 +231,46 @@ export class PersistentLeanNativeWorker {
     const { signal } = options ?? {};
     signal?.throwIfAborted();
     if (this.closing) throw new Error("O núcleo Lean nativo foi encerrado.");
+    if (this.pendingRequests >= this.maxPendingRequests) {
+      throw new LeanNativeQueueFullError();
+    }
     this.pendingRequests += 1;
     let queued: LeanRequest | null = payload;
+    let started = false;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.pendingRequests -= 1;
+    };
+    const onAbort = () => {
+      if (!started) {
+        queued = null;
+        release();
+      }
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     const exchange = this.queue.then(() => {
+      signal?.removeEventListener("abort", onAbort);
       signal?.throwIfAborted();
       const request = queued;
       queued = null;
-      if (request) return this.runRpc(request);
-      throw new Error("Avaliação clínica cancelada.");
+      if (!request) throw new Error("Avaliação clínica cancelada.");
+      started = true;
+      return this.runRpc(request);
     });
-    const settleExchange = () => {
-      this.pendingRequests -= 1;
-    };
-    this.queue = exchange.then(settleExchange, settleExchange);
+    this.queue = exchange.then(
+      () => release(),
+      () => release(),
+    );
     try {
       return await withAbort(exchange, signal);
     } finally {
-      queued = null;
+      signal?.removeEventListener("abort", onAbort);
+      if (!started) {
+        queued = null;
+        release();
+      }
     }
   }
 
@@ -244,15 +297,25 @@ export class PersistentLeanNativePool {
   constructor({
     size = Number(process.env["MEDCALC_LEAN_POOL_SIZE"] || NaN),
     binaryPath,
-  }: { size?: number; binaryPath?: string } = {}) {
+    maxPendingPerWorker = Number(process.env["MEDCALC_LEAN_MAX_QUEUE"] || NaN),
+  }: { size?: number; binaryPath?: string; maxPendingPerWorker?: number } = {}) {
+    const clampedQueue = clampMaxPendingRequests(maxPendingPerWorker);
     this.workers = Array.from(
       { length: nativePoolSize(size) },
-      () => new PersistentLeanNativeWorker(binaryPath),
+      () => new PersistentLeanNativeWorker(binaryPath, { maxPendingRequests: clampedQueue }),
     );
   }
 
   get size(): number {
     return this.workers.length;
+  }
+
+  get pendingCount(): number {
+    return this.workers.reduce((sum, worker) => sum + worker.load, 0);
+  }
+
+  get maxQueueDepth(): number {
+    return this.workers.reduce((sum, worker) => sum + worker.maxQueueDepth, 0);
   }
 
   async request(payload: LeanRequest, options?: ClinicalEvaluateOptions): Promise<unknown> {

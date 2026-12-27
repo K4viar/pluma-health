@@ -25,6 +25,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Option,
   PubSub,
   Queue,
   Schedule,
@@ -58,6 +59,25 @@ import { releaseConfiguredStrata } from "./strata-gpu-handoff";
 
 const whisperMaxPcmBytes = 15 * 60 * 32000;
 const nemotronMaxPcmBytes = 120 * 60 * 32000;
+async function* zeroingAsyncChunks(source: AsyncIterable<Uint8Array>): AsyncIterable<Uint8Array> {
+  for await (const chunk of source) {
+    try {
+      yield chunk;
+    } finally {
+      chunk.fill(0);
+    }
+  }
+}
+
+function* zeroingChunks(source: Iterable<Uint8Array>): Iterable<Uint8Array> {
+  for (const chunk of source) {
+    try {
+      yield chunk;
+    } finally {
+      chunk.fill(0);
+    }
+  }
+}
 interface RecordingAccess {
   readonly connectionEpoch: number;
   readonly actor: NativeActor;
@@ -169,71 +189,106 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
           choiceAt: grantAt,
         }));
         if (!recording.bytes) return { streamId: id };
-        const chunks = yield* audio.withStagedAudio(id, (data) => Array.fromAsync(data));
-        yield* Effect.gen(function* () {
-          yield* authorize(recording.access, ({ context }) =>
-            context.vault.writeBlob(scope.patientId, id, chunks, {
-              retentionPolicy: "ephemeral_audio",
-              ttlSeconds: recording.config.ttlSeconds,
-            }),
-          );
+        const persistArchive = (encoded: Awaited<ReturnType<typeof encodeArchivedAudio>>) => {
+          const request = recording.config.archive!;
+          return authorize(recording.access, ({ context }) => {
+            context.writePermission("patientDocument");
+            const consent = context.require("patientDocument", request.consentDocumentId).entity;
+            if (
+              consent.patientId !== scope.patientId ||
+              consent.consultationId !== scope.encounterId ||
+              consent.documentType !== "recording_consent"
+            )
+              throw new AppError("Autorização de gravação inválida.", 400);
+            const archiveId = stableId("archived-audio", id);
+            const now = context.now();
+            const blob = context.vault.writeBlob(scope.patientId, archiveId, [encoded.bytes]);
+            if (blob.digest !== encoded.archiveSha256)
+              throw new AppError("Integridade de áudio inválida.", 500);
+            const evidence = {
+              ...request,
+              policyVersion: 1 as const,
+              attestedAt: recording.attestedAt,
+              streamId: id,
+              pcmBytes: encoded.pcmBytes,
+              pcmSha256: encoded.pcmSha256,
+              archiveSha256: encoded.archiveSha256,
+            };
+            context.save(
+              "patientDocument",
+              archiveId,
+              {
+                id: archiveId,
+                patientId: scope.patientId,
+                consultationId: scope.encounterId,
+                documentType: "consultation_audio",
+                title: "Gravação autorizada do atendimento",
+                fileName: archiveId + "." + encoded.extension,
+                mimeType: encoded.mimeType,
+                sizeBytes: encoded.bytes.length,
+                contentBase64: "",
+                resultText: "",
+                notes:
+                  "Registro complementar. A autorização foi atestada pelo profissional; a assinatura do PDF não foi validada automaticamente.",
+                audioArchive: evidence,
+                archiveGovernance: { retention: request.retention, legalHold: null },
+                createdByUserId: actor.id,
+                createdAt: now,
+                updatedAt: now,
+              },
+              evidence,
+              { reason: "Arquivo clínico de áudio autorizado" },
+            );
+          }).pipe(Effect.ensuring(Effect.sync(() => encoded.bytes.fill(0))));
+        };
+        const streamed = audio.withStagedAudioSync
+          ? yield* audio.withStagedAudioSync(id, (syncChunks) =>
+              authorize(recording.access, ({ context }) =>
+                context.vault.writeBlob(scope.patientId, id, zeroingChunks(syncChunks), {
+                  retentionPolicy: "ephemeral_audio",
+                  ttlSeconds: recording.config.ttlSeconds,
+                }),
+              ),
+            )
+          : Option.none();
+        if (Option.isSome(streamed)) {
           const request = recording.config.archive;
           if (request) {
-            const encoded = yield* Effect.tryPromise({
-              try: (signal) => encodeArchivedAudio(chunks, request.format, signal),
-              catch: () => new AppError("Falha ao codificar o áudio para arquivo clínico.", 500),
-            });
-            yield* authorize(recording.access, ({ context }) => {
-              context.writePermission("patientDocument");
-              const consent = context.require("patientDocument", request.consentDocumentId).entity;
-              if (
-                consent.patientId !== scope.patientId ||
-                consent.consultationId !== scope.encounterId ||
-                consent.documentType !== "recording_consent"
+            const encoded = yield* audio
+              .withStagedAudio(id, (data, signal) =>
+                encodeArchivedAudio(zeroingAsyncChunks(data), request.format, signal, {
+                  totalPcmBytes: recording.bytes,
+                }),
               )
-                throw new AppError("Autorização de gravação inválida.", 400);
-              const archiveId = stableId("archived-audio", id);
-              const now = context.now();
-              const blob = context.vault.writeBlob(scope.patientId, archiveId, [encoded.bytes]);
-              if (blob.digest !== encoded.archiveSha256)
-                throw new AppError("Integridade de áudio inválida.", 500);
-              const evidence = {
-                ...request,
-                policyVersion: 1 as const,
-                attestedAt: recording.attestedAt,
-                streamId: id,
-                pcmBytes: encoded.pcmBytes,
-                pcmSha256: encoded.pcmSha256,
-                archiveSha256: encoded.archiveSha256,
-              };
-              context.save(
-                "patientDocument",
-                archiveId,
-                {
-                  id: archiveId,
-                  patientId: scope.patientId,
-                  consultationId: scope.encounterId,
-                  documentType: "consultation_audio",
-                  title: "Gravação autorizada do atendimento",
-                  fileName: archiveId + "." + encoded.extension,
-                  mimeType: encoded.mimeType,
-                  sizeBytes: encoded.bytes.length,
-                  contentBase64: "",
-                  resultText: "",
-                  notes:
-                    "Registro complementar. A autorização foi atestada pelo profissional; a assinatura do PDF não foi validada automaticamente.",
-                  audioArchive: evidence,
-                  archiveGovernance: { retention: request.retention, legalHold: null },
-                  createdByUserId: actor.id,
-                  createdAt: now,
-                  updatedAt: now,
-                },
-                evidence,
-                { reason: "Arquivo clínico de áudio autorizado" },
+              .pipe(
+                Effect.mapError(
+                  () => new AppError("Falha ao codificar o áudio para arquivo clínico.", 500),
+                ),
               );
-            }).pipe(Effect.ensuring(Effect.sync(() => encoded.bytes.fill(0))));
+            yield* persistArchive(encoded);
           }
-        }).pipe(Effect.ensuring(Effect.sync(() => chunks.forEach((chunk) => chunk.fill(0)))));
+        } else {
+          const chunks = yield* audio.withStagedAudio(id, (data) => Array.fromAsync(data));
+          yield* Effect.gen(function* () {
+            yield* authorize(recording.access, ({ context }) =>
+              context.vault.writeBlob(scope.patientId, id, chunks, {
+                retentionPolicy: "ephemeral_audio",
+                ttlSeconds: recording.config.ttlSeconds,
+              }),
+            );
+            const request = recording.config.archive;
+            if (request) {
+              const encoded = yield* Effect.tryPromise({
+                try: (signal) =>
+                  encodeArchivedAudio(chunks, request.format, signal, {
+                    totalPcmBytes: recording.bytes,
+                  }),
+                catch: () => new AppError("Falha ao codificar o áudio para arquivo clínico.", 500),
+              });
+              yield* persistArchive(encoded);
+            }
+          }).pipe(Effect.ensuring(Effect.sync(() => chunks.forEach((chunk) => chunk.fill(0)))));
+        }
         recording.capture.finished = true;
         if (recording.deviceTurns) Queue.endUnsafe(recording.deviceTurns);
         yield* Queue.offer(recording.capture.changed, undefined);
@@ -736,6 +791,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
           return yield* finalize(id, recording, true, deviceIncomplete);
         }),
       purgeExpiredBlobs: purge,
+      activeCount: Effect.sync(() => recordings.size),
       clear: gate.withPermits(1)(
         Effect.gen(function* () {
           for (const [id, recording] of recordings) yield* clear(id, recording).pipe(Effect.ignore);

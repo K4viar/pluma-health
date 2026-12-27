@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { authorizationIdentity, serverConnectionAtom } from "@pluma/client-runtime";
+import {
+  cleanDisconnectOfflineMessage,
+  cleanDisconnectServerMessage,
+  unconfirmedWriteDisconnectMessage,
+  unconfirmedWriteDisconnectTitle,
+} from "@pluma/client-runtime/connection";
 import { ArcRings } from "@pluma/ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -18,6 +24,7 @@ import {
   useAccessScope,
 } from "../lib/access-scope";
 import { clearVaultLockError } from "../lib/vault-lock-feedback";
+import { webPendingWrites } from "../lib/pending-writes";
 import {
   Gate,
   RecoveryKeyReceiptPanel,
@@ -35,6 +42,10 @@ function subscribeOnline(notify: () => void) {
   };
 }
 
+function isTrackedClinicalMutation(mutationKey: readonly unknown[] | undefined): boolean {
+  return !(mutationKey?.[0] === "nativeVault" && mutationKey[1] !== "private");
+}
+
 function errorStatus(error: unknown): number | null {
   return error && typeof error === "object" && "status" in error && typeof error.status === "number"
     ? error.status
@@ -49,10 +60,17 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
     () => navigator.onLine,
     () => false,
   );
+  const unconfirmedWrite = useSyncExternalStore(
+    webPendingWrites.subscribe,
+    webPendingWrites.current,
+    () => null,
+  );
   const [frozen, setFrozen] = useState(false);
   const [pendingRecoveryKey, setPendingRecoveryKey] = useState<string | null>(null);
   const connection = useAtomValue(serverConnectionAtom);
   const wasConnectedRef = useRef(false);
+  const recordedMutationsRef = useRef(new WeakSet<object>());
+  const lastIdentityRef = useRef<string | null>(null);
 
   const environment = useQuery({
     queryKey: queryKeys.environment,
@@ -133,6 +151,8 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       ? authorizationIdentity(access, session.data)
       : null;
 
+  const signedOut = session.isSuccess && session.isFetchedAfterMount && !session.data.authenticated;
+
   useEffect(() => {
     const unavailable =
       !online ||
@@ -144,6 +164,18 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       status.data?.state === "restoring";
     if (status.data?.state === "locked" || status.data?.state === "uninitialized") {
       clearVaultLockError();
+      webPendingWrites.clear();
+      lastIdentityRef.current = null;
+    }
+    if (identity !== null) {
+      lastIdentityRef.current = identity;
+      const pendingNotice = webPendingWrites.current();
+      if (pendingNotice?.identity && pendingNotice.identity !== identity) {
+        webPendingWrites.clear();
+      }
+    } else if (signedOut && !frozen && online) {
+      webPendingWrites.clear();
+      lastIdentityRef.current = null;
     }
     if (unavailable) client.removeQueries({ queryKey: ["session"] });
     const vaultId = open && status.data?.state === "unlocked" ? status.data.vaultId : null;
@@ -155,6 +187,7 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
   }, [
     open,
     identity,
+    signedOut,
     access.identity,
     access.vaultId,
     online,
@@ -167,11 +200,34 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let revoking = false;
-    const failure = (cause: unknown) => {
+    const recordPendingMutations = (extra?: object) => {
+      const pending = client
+        .getMutationCache()
+        .getAll()
+        .filter(
+          (mutation) =>
+            isTrackedClinicalMutation(mutation.options.mutationKey) &&
+            (mutation.state.status === "pending" || mutation === extra) &&
+            !recordedMutationsRef.current.has(mutation),
+        );
+      for (const mutation of pending) recordedMutationsRef.current.add(mutation);
+      if (pending.length > 0) {
+        webPendingWrites.markInterrupted(pending.length, lastIdentityRef.current);
+      }
+    };
+    const onOffline = () => {
+      recordPendingMutations();
+    };
+    const failure = (cause: unknown, interruptedMutation?: object) => {
       const code = errorStatus(cause);
+      if (code === 0) recordPendingMutations(interruptedMutation);
       if (revoking || (code !== 0 && code !== 401 && code !== 423)) return;
       revoking = true;
       if (code === 0) setFrozen(true);
+      if (code === 401 || code === 423) {
+        webPendingWrites.clear();
+        lastIdentityRef.current = null;
+      }
       if (code === 401) {
         client.setQueryData(queryKeys.session, { authenticated: false, user: null });
       } else {
@@ -187,6 +243,7 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
         revoking = false;
       });
     };
+    window.addEventListener("offline", onOffline);
     const queries = client.getQueryCache().subscribe((event) => {
       if (
         event.type === "updated" &&
@@ -200,11 +257,12 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       if (
         event.type === "updated" &&
         event.action.type === "error" &&
-        event.mutation.options.mutationKey?.[0] !== "nativeVault"
+        isTrackedClinicalMutation(event.mutation.options.mutationKey)
       )
-        failure(event.mutation.state.error);
+        failure(event.mutation.state.error, event.mutation);
     });
     return () => {
+      window.removeEventListener("offline", onOffline);
       queries();
       mutations();
     };
@@ -246,16 +304,32 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
     // Copy per cause: offline cannot be fixed by the button, a dropped
     // server connection can. The button stays disabled until the network
     // is back (the online listener above re-renders this gate).
-    const cause = !online
-      ? "Este computador está sem conexão de rede. Os dados privados foram removidos desta tela e voltam quando a conexão retornar."
+    const cleanCause = !online
+      ? cleanDisconnectOfflineMessage
       : frozen
-        ? "A conexão com o servidor local foi interrompida. Os dados privados foram removidos desta tela. Reconecte para continuar."
-        : "Não foi possível falar com o servidor local. Os dados privados foram removidos desta tela. Tente reconectar.";
+        ? cleanDisconnectServerMessage
+        : "Não foi possível falar com o servidor local. Nenhum envio estava pendente; os dados privados foram removidos desta tela. Tente reconectar.";
     return (
-      <Gate title="Conexão protegida interrompida">
-        <p role="alert" className="mb-4 text-sm text-clinical-muted">
-          {cause}
-        </p>
+      <Gate
+        title={
+          unconfirmedWrite ? unconfirmedWriteDisconnectTitle : "Conexão protegida interrompida"
+        }
+      >
+        {unconfirmedWrite ? (
+          <div
+            role="alert"
+            className="mb-4 grid gap-2 rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink"
+          >
+            <span className="inline-flex w-fit items-center rounded border border-clinical-warning/40 px-2 py-0.5 text-xs font-semibold">
+              Envio pendente — não confirmado
+            </span>
+            <p>{unconfirmedWriteDisconnectMessage}</p>
+          </div>
+        ) : (
+          <p role="alert" className="mb-4 text-sm text-clinical-muted">
+            {cleanCause}
+          </p>
+        )}
         <Button
           disabled={!online}
           onClick={() => {

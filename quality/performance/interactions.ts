@@ -20,7 +20,7 @@ export const completionActions = [
   "editorAcceptedText",
   "registrationReady",
 ] as const;
-export type Interaction = (typeof feedbackActions)[number] | (typeof completionActions)[number];
+type Interaction = (typeof feedbackActions)[number] | (typeof completionActions)[number];
 export type Samples = Record<Interaction, number[]>;
 
 type VisualChange = {
