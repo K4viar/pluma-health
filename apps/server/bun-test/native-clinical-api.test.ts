@@ -861,6 +861,7 @@ test("native HTTP completes linked clinical journey, encrypted documents, revisi
   ).toBe(400);
   expect(await (await api.send("/api/dashboard" + window + "&view=queue")).json()).toEqual({
     todayAppointments: localDashboard.todayAppointments,
+    ...(localDashboard.worklist && { worklist: localDashboard.worklist }),
   });
   expect((await api.send("/api/dashboard?view=queue&startsFrom=2026-11-15T03:00:00Z")).status).toBe(
     400,
