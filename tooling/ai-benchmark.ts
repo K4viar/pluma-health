@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -15,16 +16,19 @@ import { Effect, Layer, Schema, Scope, Exit } from "effect";
 import {
   createCompatibleTextModel,
   createLlamaSystemOneDecisionModel,
+  makeLocalPrefixCapabilityCache,
   makeModelRegistry,
   ModelRegistry,
   type InjectedModel,
   type DeidentifierDetector,
+  type LocalPrefixCapabilityCache,
 } from "@pluma/ai-pipeline";
 import { createLocalPrefixFetch } from "../packages/ai-pipeline/src/local-prefix-cache";
 import { readAppendCheckpoint } from "./ai-benchmark/checkpoint";
 import { readPromptCacheUsage, summarizePromptCache } from "./ai-benchmark/cache-usage";
 import { observeSse } from "./ai-benchmark/stream-usage";
 import { ENVIRONMENTS } from "./ai-benchmark/environments";
+import { loadExternalDataset } from "./ai-benchmark/external-dataset";
 import type { Check } from "./ai-benchmark/fixtures";
 import { HELDOUT_ENVIRONMENTS } from "./ai-benchmark/heldout";
 import { makeGpuScheduler } from "../packages/server-runtime/src/services/gpu-scheduler";
@@ -34,11 +38,14 @@ const help = `Pluma Health — model benchmark (synthetic data only)
   bun run benchmark:ai --list
   bun run benchmark:ai --base-url http://127.0.0.1:11234/v1 --model MODEL [--model MODEL2]
 Options:
-  --corpus development|heldout|all  independent corpus selection (default development)
+  --corpus development|heldout|all  independent corpus selection (default development; all for --external-dataset)
+  --external-dataset PATH  load external private JSONL file or directory (repeatable)
   --profile smoke|balanced|full     representative, stratified, or all cases (default full)
   --groups LIST            comma-separated capability groups
   --cases LIST             comma-separated exact environment IDs (overrides profile)
   --repeat N               independent runs per case/model (default 1)
+  --concurrency N          concurrent consultation workers for multi-slot servers (1–16, default 1)
+  --timeout-ms N           per-request HTTP timeout in ms (default 120000; 300000 when concurrency > 1)
   --format schema|json     endpoint response-format support (default schema)
   --api-key-env NAME       read API key from environment variable; never save it
   --allow-remote-synthetic explicitly permit HTTPS remote endpoints for bundled fictional data only
@@ -48,7 +55,8 @@ Options:
   --label TEXT             runtime/configuration label (e.g. quantization or server settings)
   --routing-strategy hierarchical|direct  compare dedicated decision-model strategies
   --routing-limit N        maximum calculator suggestions; 0 means uncapped (default 3)
-  --decision-url URL       local SystemOne endpoint for score-routing tests
+  --decision-url URL       local SystemOne (d1-2B) endpoint for score-routing and d1-decision tests
+  --decision-rx            also route rx_selector through --decision-url (d1-2B)
   --calculator-tools native|structured|native-batch|structured-batch   invocation transport (default native)
   --semantic-mode verified-draft|retrieved-draft|single-pass   experimental semantic comparison
   --document-mode independent-review|continuation  experimental document review layout
@@ -224,11 +232,13 @@ const rowSchema = Schema.Struct({
   ),
   error: Schema.optional(Schema.String),
 });
-const reportSchema = Schema.Struct({
+const reportConfigFields = {
   schemaVersion: Schema.Number,
   corpus: Schema.optional(Schema.String),
+  externalDataset: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
   piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
   decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
+  decisionRx: Schema.optional(Schema.Boolean),
   calculatorTools: Schema.optional(Schema.String),
   semanticMode: Schema.optional(Schema.String),
   documentMode: Schema.optional(Schema.String),
@@ -253,6 +263,9 @@ const reportSchema = Schema.Struct({
   repeat: Schema.Int,
   label: Schema.NullOr(Schema.String),
   startedAt: Schema.String,
+};
+const reportSchema = Schema.Struct({
+  ...reportConfigFields,
   rows: Schema.Array(rowSchema),
 });
 function readReport(path: string) {
@@ -261,35 +274,8 @@ function readReport(path: string) {
 const checkpointRecordSchema = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("header"),
-    schemaVersion: Schema.Number,
-    corpus: Schema.optional(Schema.String),
-    piiBackend: Schema.optional(Schema.NullOr(Schema.String)),
-    decisionEndpoint: Schema.optional(Schema.NullOr(Schema.String)),
-    calculatorTools: Schema.optional(Schema.String),
-    semanticMode: Schema.optional(Schema.String),
-    documentMode: Schema.optional(Schema.String),
-    localPrefixCache: Schema.optional(Schema.Boolean),
-    sharedScoreSchema: Schema.optional(Schema.Boolean),
-    stableAssistantContext: Schema.optional(Schema.Boolean),
-    incrementalEvidencePrefix: Schema.optional(Schema.Boolean),
-    scoreReasoning: Schema.optional(Schema.String),
-    routing: Schema.optional(
-      Schema.Struct({
-        strategy: Schema.Literals(["hierarchical", "direct"]),
-        limit: Schema.NullOr(Schema.Int),
-      }),
-    ),
-    suite: Schema.String,
-    datasetHash: Schema.String,
-    harnessHash: Schema.String,
-    endpoint: Schema.String,
-    structuredOutput: Schema.String,
-    models: Schema.Array(Schema.String),
-    selectedCases: Schema.Array(Schema.String),
-    repeat: Schema.Int,
-    label: Schema.NullOr(Schema.String),
+    ...reportConfigFields,
     gitRevision: Schema.String,
-    startedAt: Schema.String,
   }),
   Schema.Struct({ type: Schema.Literal("row"), row: rowSchema }),
 ]);
@@ -329,14 +315,14 @@ function compareReports(paths: readonly string[]) {
   );
   if (candidates.length < 2) throw new Error("Need two candidate runs.");
   const sets = candidates.map((c) => new Set(c.rows.map(caseRepeatKey)));
-  const matched = [...sets[0]!].filter((k) => sets.every((set) => set.has(k)));
-  if (!matched.length) throw new Error("No matched test cases/repetitions.");
+  const matched = new Set([...sets[0]!].filter((k) => sets.every((set) => set.has(k))));
+  if (!matched.size) throw new Error("No matched test cases/repetitions.");
   console.log(
-    `Matched case/repetition pairs: ${matched.length}. Execution errors are counted separately from evaluated assertions; heuristic scores are not clinical validation.`,
+    `Matched case/repetition pairs: ${matched.size}. Execution errors are counted separately from evaluated assertions; heuristic scores are not clinical validation.`,
   );
   console.table(
     candidates.flatMap((c) =>
-      summarize(c.rows.filter((r) => matched.includes(caseRepeatKey(r)))).map((s) => ({
+      summarize(c.rows.filter((r) => matched.has(caseRepeatKey(r)))).map((s) => ({
         candidate: c.label,
         corpus: s.corpus,
         group: s.group,
@@ -395,11 +381,20 @@ function recordUsage(metric: CallMetric, usage: unknown) {
   if (cache.cacheWriteTokens !== null) metric.cacheWriteTokens = cache.cacheWriteTokens;
 }
 
-function measuredFetch(url: URL, calls: CallMetric[]) {
+function measuredFetch(
+  url: URL,
+  calls: CallMetric[] | (() => CallMetric[] | undefined),
+  timeoutMs: number,
+) {
   return Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const dest = new URL(input instanceof Request ? input.url : input);
       if (dest.origin !== url.origin) throw new Error("Unexpected provider destination");
+      // Auxiliary non-inference endpoints (/health, /tokenize) must not pollute request counts
+      // or prompt-cache coverage metrics.
+      if (dest.pathname === "/health" || dest.pathname === "/tokenize") {
+        return fetch(input, { ...init, redirect: "error", proxy: false, timeout: timeoutMs });
+      }
       const start = performance.now();
       const metric: CallMetric = {
         ms: 0,
@@ -417,13 +412,14 @@ function measuredFetch(url: URL, calls: CallMetric[]) {
             : null,
         rawAnswer: null,
       };
-      calls.push(metric);
+      const targetCalls = typeof calls === "function" ? calls() : calls;
+      targetCalls?.push(metric);
       try {
         const response = await fetch(input, {
           ...init,
           redirect: "error",
           proxy: false,
-          timeout: 120_000,
+          timeout: timeoutMs,
         });
         metric.status = response.status;
         metric.streaming =
@@ -480,8 +476,10 @@ function createCandidate(
   apiKey: string | undefined,
   structured: boolean,
   calls: CallMetric[],
+  timeoutMs: number,
   localPrefixCache = false,
   incrementalEvidencePrefix = false,
+  capabilityCache?: LocalPrefixCapabilityCache,
 ): InjectedModel {
   return createCompatibleTextModel(
     {
@@ -498,20 +496,107 @@ function createCandidate(
               model: modelId,
               ...(apiKey && { apiKey }),
             },
-            120_000,
-            (input, init) => {
-              const dest = new URL(input instanceof Request ? input.url : input);
-              return dest.pathname === "/health"
-                ? fetch(input, init)
-                : measuredFetch(url, calls)(input, init);
-            },
+            timeoutMs,
+            measuredFetch(url, calls, timeoutMs),
             undefined,
             incrementalEvidencePrefix,
+            true,
+            capabilityCache,
           )
-        : measuredFetch(url, calls),
+        : measuredFetch(url, calls, timeoutMs),
     },
     modelId,
   );
+}
+
+const isDecisionOnly = (group: string, decisionRx = false) =>
+  group === "score-routing" ||
+  group === "d1-decision" ||
+  (decisionRx && group === "prescription-routing");
+
+const NON_FIXTURE_BENCHMARK_FILES = new Set([
+  "export-kit.ts",
+  "calibrate-external.ts",
+  "cache-usage.ts",
+  "checkpoint.ts",
+  "stream-usage.ts",
+  "patient-overview.ts",
+]);
+
+function planExecutionLanes<E extends { readonly id: string; readonly caseGroup?: string }>(
+  jobs: readonly { readonly model: string; readonly e: E }[],
+  repeat: number,
+  concurrency: number,
+  finished: ReadonlySet<string>,
+) {
+  type WorkItem = { readonly repetition: number; readonly model: string; readonly e: E };
+  const lanes: WorkItem[][] = [];
+  const laneIndex = new Map<string, WorkItem[]>();
+  for (let repetition = 1; repetition <= repeat; repetition++) {
+    for (const { model: modelId, e } of jobs) {
+      if (finished.has(runKey(modelId, e.id, repetition))) continue;
+      const laneKey =
+        concurrency > 1 ? `${repetition}:${modelId}:${e.caseGroup ?? e.id}` : "__serial__";
+      let lane = laneIndex.get(laneKey);
+      if (!lane) {
+        lane = [];
+        laneIndex.set(laneKey, lane);
+        lanes.push(lane);
+      }
+      lane.push({ repetition, model: modelId, e });
+    }
+  }
+  return lanes;
+}
+
+function loadResumedState(
+  report: string,
+  checkpoint: string,
+  resume: boolean,
+  config: object,
+  expectedRuns: ReadonlySet<string>,
+  initialStartedAt: string,
+) {
+  const rows: Row[] = [];
+  let startedAt = initialStartedAt;
+  const assertMatchingConfig = (saved: object) => {
+    for (const option of Object.keys(config)) {
+      if (
+        JSON.stringify(Reflect.get(saved, option)) !== JSON.stringify(Reflect.get(config, option))
+      )
+        throw new Error(`Cannot resume: ${option} differs.`);
+    }
+  };
+  if (existsSync(report) || existsSync(checkpoint)) {
+    if (!resume) throw new Error("Report already exists; use a different --report or --resume.");
+    const seen = new Set<string>();
+    const addSaved = (savedRows: readonly Row[]) => {
+      for (const row of savedRows) {
+        const id = runKey(row.model, row.caseId, row.repetition);
+        if (!expectedRuns.has(id))
+          throw new Error("Cannot resume: checkpoint contains an unexpected run.");
+        if (seen.has(id)) continue;
+        seen.add(id);
+        rows.push(row);
+      }
+    };
+    if (existsSync(report)) {
+      const saved = readReport(report);
+      assertMatchingConfig(saved);
+      startedAt = saved.startedAt;
+      addSaved(saved.rows);
+    }
+    if (existsSync(checkpoint)) {
+      const saved = readCheckpoint(checkpoint);
+      assertMatchingConfig(saved.header);
+      startedAt = saved.header.startedAt;
+      addSaved(saved.rows);
+      saved.repairTail();
+    }
+  } else if (resume) {
+    throw new Error("Cannot resume a nonexistent report.");
+  }
+  return { rows, startedAt };
 }
 
 async function main() {
@@ -522,6 +607,8 @@ async function main() {
       model: { type: "string", multiple: true },
       profile: { type: "string", default: "full" },
       "decision-url": { type: "string" },
+      "decision-rx": { type: "boolean" },
+      "external-dataset": { type: "string", multiple: true },
       "routing-strategy": { type: "string", default: "hierarchical" },
       "routing-limit": { type: "string", default: "3" },
       "calculator-tools": { type: "string", default: "native" },
@@ -534,10 +621,12 @@ async function main() {
       "score-reasoning": { type: "string", default: "default" },
       "pii-python": { type: "string" },
       "pii-model": { type: "string" },
-      corpus: { type: "string", default: "development" },
+      corpus: { type: "string" },
       groups: { type: "string" },
       cases: { type: "string" },
       repeat: { type: "string", default: "1" },
+      concurrency: { type: "string", default: "1" },
+      "timeout-ms": { type: "string" },
       format: { type: "string", default: "schema" },
       "api-key-env": { type: "string" },
       "allow-remote-synthetic": { type: "boolean" },
@@ -554,15 +643,27 @@ async function main() {
     console.log(help);
     return;
   }
-  if (!["development", "heldout", "all"].includes(values.corpus)) throw new Error("Invalid corpus");
-  const inventory =
-    values.corpus === "development"
+  const externalPaths = (values["external-dataset"] ?? [])
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const rawCorpus = values.corpus ?? (externalPaths.length ? "all" : "development");
+  if (rawCorpus !== "development" && rawCorpus !== "heldout" && rawCorpus !== "all")
+    throw new Error("Invalid corpus");
+  const corpus = rawCorpus;
+  const external = externalPaths.length ? loadExternalDataset(externalPaths, corpus) : null;
+  const inventory = external
+    ? external.environments
+    : corpus === "development"
       ? ENVIRONMENTS
-      : values.corpus === "heldout"
+      : corpus === "heldout"
         ? HELDOUT_ENVIRONMENTS
         : [...HELDOUT_ENVIRONMENTS, ...ENVIRONMENTS];
-  if (values.corpus !== "development" && values.profile !== "full")
+  if (!external && corpus !== "development" && values.profile !== "full")
     throw new Error("Held-out corpus is evaluated with full profile or explicit --cases only.");
+  if (external && values.profile !== "full")
+    throw new Error(
+      "External datasets are evaluated with full profile or explicit --cases/--groups.",
+    );
   if (values.list) {
     for (const e of inventory) console.log(`${e.id}\t${e.group}\t${e.description}`);
     console.log(`${inventory.length} environments`);
@@ -579,6 +680,16 @@ async function main() {
   const repeat = Number(values.repeat);
   if (!Number.isSafeInteger(repeat) || repeat < 1 || repeat > 20)
     throw new Error("Repeat must be 1–20");
+  const concurrency = Number(values.concurrency);
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 16)
+    throw new Error("Concurrency must be 1–16");
+  const timeoutMs = values["timeout-ms"]
+    ? Number(values["timeout-ms"])
+    : concurrency > 1
+      ? 300_000
+      : 120_000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 3_600_000)
+    throw new Error("Timeout must be 1000–3600000 ms");
   const groups = split(values.groups),
     ids = split(values.cases);
   for (const id of ids ?? [])
@@ -622,6 +733,8 @@ async function main() {
     throw new Error("Decision endpoint must be a loopback base URL.");
   const decisionEndpoint = decisionUrl?.origin;
   const decision = decisionEndpoint !== undefined;
+  const decisionRx = values["decision-rx"] === true;
+  if (decisionRx && !decision) throw new Error("--decision-rx requires --decision-url.");
   if (
     !["native", "structured", "native-batch", "structured-batch"].includes(
       values["calculator-tools"],
@@ -637,17 +750,17 @@ async function main() {
   const selected = requested.filter(
     (e) =>
       (e.group !== "deidentification" || Boolean(piiPython)) &&
-      (e.group !== "score-routing" || decision),
+      (!isDecisionOnly(e.group, decisionRx) || decision),
   );
   if (requested.some((e) => e.group === "deidentification") && !piiPython)
     console.log("PII excluded: supply dedicated OpenMed CPU backend.");
-  if (requested.some((e) => e.group === "score-routing") && !decision)
+  if (requested.some((e) => isDecisionOnly(e.group, decisionRx)) && !decision)
     console.log(
-      "Score routing excluded: supply --decision-url for the dedicated decision backend.",
+      "Score routing / D1 decision excluded: supply --decision-url for the dedicated decision backend.",
     );
   if (!selected.length) throw new Error("No selected environments with a configured backend.");
   const generative = selected.filter(
-    (e) => e.group !== "deidentification" && e.group !== "score-routing",
+    (e) => e.group !== "deidentification" && !isDecisionOnly(e.group, decisionRx),
   );
   if (generative.length && !models.length)
     throw new Error("Specify --model for generative environments.");
@@ -657,7 +770,7 @@ async function main() {
       .filter((e) => e.group === "deidentification")
       .map((e) => ({ model: "openmed-pii-cpu", e })),
     ...selected
-      .filter((e) => e.group === "score-routing")
+      .filter((e) => isDecisionOnly(e.group, decisionRx))
       .map((e) => ({ model: "systemone-decision", e })),
   ];
   const plannedRuns = jobs.length * repeat;
@@ -665,10 +778,9 @@ async function main() {
   const url = endpoint(values["base-url"], !!values["allow-remote-synthetic"]);
   const key = values["api-key-env"] ? process.env[values["api-key-env"]] : undefined;
   if (values["api-key-env"] && !key) throw new Error("API key environment variable is unset");
-  let startedAt = new Date().toISOString();
-  const rows: Row[] = [];
+  const initialStartedAt = new Date().toISOString();
   const report = resolve(
-    values.report ?? `output/ai-benchmark/${startedAt.replace(/[:.]/gu, "-")}.json`,
+    values.report ?? `output/ai-benchmark/${initialStartedAt.replace(/[:.]/gu, "-")}.json`,
   );
   mkdirSync(dirname(report), { recursive: true });
   const git = Bun.spawnSync(["git", "rev-parse", "HEAD"], { stderr: "ignore" })
@@ -677,10 +789,17 @@ async function main() {
   const fixtureDir = new URL("./ai-benchmark/", import.meta.url);
   const digest = createHash("sha256");
   for (const file of readdirSync(fixtureDir)
-    .filter((x) => x.endsWith(".ts") && !x.endsWith(".test.ts"))
+    .filter(
+      (x) =>
+        x.endsWith(".ts") &&
+        !x.endsWith(".test.ts") &&
+        !NON_FIXTURE_BENCHMARK_FILES.has(x) &&
+        !x.startsWith("cache-"),
+    )
     .toSorted()) {
     digest.update(file).update(readFileSync(new URL(file, fixtureDir)));
   }
+  if (external) digest.update("external:").update(external.datasetHash);
   const datasetHash = digest.digest("hex");
   const implementation = createHash("sha256");
   for (const file of [
@@ -708,8 +827,9 @@ async function main() {
   const harnessHash = implementation.digest("hex");
   const config = {
     schemaVersion: 2,
-    suite: "pluma-ai-capabilities",
-    corpus: values.corpus,
+    suite: external ? "pluma-ai-external" : "pluma-ai-capabilities",
+    corpus,
+    externalDataset: external ? external.files : null,
     datasetHash,
     harnessHash,
     endpoint: url.href,
@@ -717,6 +837,7 @@ async function main() {
     models: [...new Set(jobs.map((j) => j.model))],
     piiBackend: piiModel ? resolve(piiModel) : null,
     decisionEndpoint: decisionEndpoint ?? null,
+    decisionRx: values["decision-rx"] === true,
     calculatorTools: values["calculator-tools"],
     semanticMode: values["semantic-mode"],
     documentMode: values["document-mode"],
@@ -731,48 +852,19 @@ async function main() {
     label: values.label ?? null,
   };
   const checkpoint = report + ".jsonl";
-  const assertMatchingConfig = (saved: object) => {
-    for (const option of Object.keys(config)) {
-      if (
-        JSON.stringify(Reflect.get(saved, option)) !== JSON.stringify(Reflect.get(config, option))
-      )
-        throw new Error(`Cannot resume: ${option} differs.`);
-    }
-  };
-  if (existsSync(report) || existsSync(checkpoint)) {
-    if (!values.resume)
-      throw new Error("Report already exists; use a different --report or --resume.");
-    const seen = new Set<string>();
-
-    const expected = new Set(
-      jobs.flatMap((job) =>
-        Array.from({ length: repeat }, (_, i) => runKey(job.model, job.e.id, i + 1)),
-      ),
-    );
-    const addSaved = (savedRows: readonly Row[]) => {
-      for (const row of savedRows) {
-        const id = runKey(row.model, row.caseId, row.repetition);
-        if (!expected.has(id))
-          throw new Error("Cannot resume: checkpoint contains an unexpected run.");
-        if (seen.has(id)) continue;
-        seen.add(id);
-        rows.push(row);
-      }
-    };
-    if (existsSync(report)) {
-      const saved = readReport(report);
-      assertMatchingConfig(saved);
-      startedAt = saved.startedAt;
-      addSaved(saved.rows);
-    }
-    if (existsSync(checkpoint)) {
-      const saved = readCheckpoint(checkpoint);
-      assertMatchingConfig(saved.header);
-      startedAt = saved.header.startedAt;
-      addSaved(saved.rows);
-      saved.repairTail();
-    }
-  } else if (values.resume) throw new Error("Cannot resume a nonexistent report.");
+  const expectedRuns = new Set(
+    jobs.flatMap((job) =>
+      Array.from({ length: repeat }, (_, i) => runKey(job.model, job.e.id, i + 1)),
+    ),
+  );
+  const { rows, startedAt } = loadResumedState(
+    report,
+    checkpoint,
+    values.resume === true,
+    config,
+    expectedRuns,
+    initialStartedAt,
+  );
   const finished = new Set(rows.map((row) => runKey(row.model, row.caseId, row.repetition)));
   if (!existsSync(checkpoint)) {
     writeFileSync(
@@ -785,20 +877,16 @@ async function main() {
     const partial = report + ".partial";
     writeFileSync(
       partial,
-      JSON.stringify(
-        {
-          ...config,
-          gitRevision: git,
-          startedAt,
-          updatedAt: new Date().toISOString(),
-          plannedRuns,
-          completedRuns: rows.length,
-          summary: summarize(rows),
-          rows,
-        },
-        null,
-        2,
-      ) + "\n",
+      JSON.stringify({
+        ...config,
+        gitRevision: git,
+        startedAt,
+        updatedAt: new Date().toISOString(),
+        plannedRuns,
+        completedRuns: rows.length,
+        summary: summarize(rows),
+        rows,
+      }) + "\n",
       { mode: 0o600 },
     );
     renameSync(partial, report);
@@ -826,73 +914,114 @@ async function main() {
       );
       if (!detector) throw new Error("OpenMed CPU detector unavailable");
     }
-    for (let repetition = 1; repetition <= repeat; repetition++)
-      for (const { model: modelId, e } of jobs) {
-        if (finished.has(runKey(modelId, e.id, repetition))) continue;
-        const calls: CallMetric[] = [];
-        const model = createCandidate(
-          url,
-          modelId,
-          key,
-          values.format === "schema",
-          calls,
-          values["local-prefix-cache"],
-          values["incremental-evidence-prefix"],
-        );
-        const registry = Layer.succeed(
-          ModelRegistry,
-          makeModelRegistry(
-            {},
-            {
-              ...(decisionEndpoint && {
-                decisionModels: {
-                  score_router: createLlamaSystemOneDecisionModel(decisionEndpoint, {
-                    fetch: measuredFetch(new URL(decisionEndpoint), calls),
-                  }),
-                },
-              }),
-              nativeCalculatorTools: values["calculator-tools"].startsWith("native"),
-              experimentalCalculatorBatch: values["calculator-tools"].endsWith("-batch"),
-              experimentalSemanticSinglePass: values["semantic-mode"] === "single-pass",
-              experimentalDraftRetrieval: values["semantic-mode"] === "retrieved-draft",
-              experimentalDocumentContinuation: values["document-mode"] === "continuation",
-              experimentalSharedScoreSchema: values["shared-score-schema"] === true,
-              experimentalStableAssistantContext: values["stable-assistant-context"] === true,
-              experimentalAdaptiveScoreReasoning: values["score-reasoning"] === "adaptive",
-              models: {
-                scribe: model,
-                score_extractor: model,
-                rx_selector: model,
-              },
-            },
+    const lanes = planExecutionLanes(jobs, repeat, concurrency, finished);
+    const localPrefixCapabilityCache = makeLocalPrefixCapabilityCache();
+    // Share a single SystemOne decision client across environments so its /tokenize prompt cache
+    // persists across cases while AsyncLocalStorage isolates per-environment CallMetric telemetry.
+    const activeDecisionCalls = new AsyncLocalStorage<CallMetric[]>();
+    const sharedDecisionModel = decisionEndpoint
+      ? createLlamaSystemOneDecisionModel(decisionEndpoint, {
+          timeoutMs,
+          fetch: measuredFetch(
+            new URL(decisionEndpoint),
+            () => activeDecisionCalls.getStore(),
+            timeoutMs,
           ),
+        })
+      : undefined;
+
+    const wallStart = performance.now();
+    const initialDone = rows.length;
+    const runItem = async ({ repetition, model: modelId, e }: (typeof lanes)[number][number]) => {
+      const calls: CallMetric[] = [];
+      const model = createCandidate(
+        url,
+        modelId,
+        key,
+        values.format === "schema",
+        calls,
+        timeoutMs,
+        values["local-prefix-cache"],
+        values["incremental-evidence-prefix"],
+        localPrefixCapabilityCache,
+      );
+      const registry = Layer.succeed(
+        ModelRegistry,
+        makeModelRegistry(
+          {},
+          {
+            ...(sharedDecisionModel && {
+              decisionModels: {
+                score_router: sharedDecisionModel,
+                ...(decisionRx && { rx_selector: sharedDecisionModel }),
+              },
+            }),
+            nativeCalculatorTools: values["calculator-tools"].startsWith("native"),
+            experimentalCalculatorBatch: values["calculator-tools"].endsWith("-batch"),
+            experimentalSemanticSinglePass: values["semantic-mode"] === "single-pass",
+            experimentalDraftRetrieval: values["semantic-mode"] === "retrieved-draft",
+            experimentalDocumentContinuation: values["document-mode"] === "continuation",
+            experimentalSharedScoreSchema: values["shared-score-schema"] === true,
+            experimentalStableAssistantContext: values["stable-assistant-context"] === true,
+            experimentalAdaptiveScoreReasoning: values["score-reasoning"] === "adaptive",
+            models: {
+              scribe: model,
+              score_extractor: model,
+              rx_selector: model,
+            },
+          },
+        ),
+      );
+      const start = performance.now();
+      const row: Row = {
+        model: modelId,
+        corpus: e.id.startsWith("ho-") ? "heldout" : "development",
+        group: e.group,
+        caseId: e.id,
+        repetition,
+        elapsedMs: 0,
+        calls,
+      };
+      try {
+        row.evaluation = await activeDecisionCalls.run(calls, () =>
+          e.run({
+            registry,
+            model,
+            routing,
+            ...(sharedDecisionModel && { decisionModel: sharedDecisionModel }),
+            ...(detector && { detector }),
+          }),
         );
-        const start = performance.now();
-        const row: Row = {
-          model: modelId,
-          corpus: e.id.startsWith("ho-") ? "heldout" : "development",
-          group: e.group,
-          caseId: e.id,
-          repetition,
-          elapsedMs: 0,
-          calls,
-        };
-        try {
-          // eslint-disable-next-line no-await-in-loop -- Serial inference avoids GPU resource contention and preserves per-case checkpoints.
-          row.evaluation = await e.run({ registry, model, routing, ...(detector && { detector }) });
-        } catch (error) {
-          row.error = String(error)
-            .replaceAll(key ?? "\u0000", "[REDACTED]")
-            .slice(0, 1000);
-        }
-        row.elapsedMs = Math.round(performance.now() - start);
-        rows.push(row);
-        appendFileSync(checkpoint, JSON.stringify({ type: "row", row }) + "\n", { mode: 0o600 });
-        const checks = row.evaluation?.checks ?? [];
-        console.log(
-          `${modelId} ${e.id} ${row.error ? "ERROR" : `${checks.filter((c) => c.pass).length}/${checks.length}`} ${row.elapsedMs}ms ${calls.length} calls`,
-        );
+      } catch (error) {
+        row.error = String(error)
+          .replaceAll(key ?? "\u0000", "[REDACTED]")
+          .slice(0, 1000);
       }
+      row.elapsedMs = Math.round(performance.now() - start);
+      rows.push(row);
+      appendFileSync(checkpoint, JSON.stringify({ type: "row", row }) + "\n", { mode: 0o600 });
+      const checks = row.evaluation?.checks ?? [];
+      const doneNow = rows.length - initialDone;
+      const elapsedMin = Math.max((performance.now() - wallStart) / 60_000, 1e-6);
+      const rate = (doneNow / elapsedMin).toFixed(1);
+      console.log(
+        `[${rows.length}/${plannedRuns} | ${rate}/min] ${modelId} ${e.id} ${row.error ? "ERROR" : `${checks.filter((c) => c.pass).length}/${checks.length}`} ${row.elapsedMs}ms ${calls.length} calls`,
+      );
+    };
+
+    let nextLane = 0;
+    const workerCount = Math.min(concurrency, Math.max(1, lanes.length));
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (nextLane < lanes.length) {
+          const lane = lanes[nextLane++]!;
+          for (const item of lane) {
+            // eslint-disable-next-line no-await-in-loop -- Environments within the same clinical consultation stay serial on one slot to maximize KV prefix reuse.
+            await runItem(item);
+          }
+        }
+      }),
+    );
   } finally {
     try {
       writeFinalReport();
@@ -904,7 +1033,7 @@ async function main() {
     summarize(rows).map(
       ({
         model,
-        corpus,
+        corpus: rowCorpus,
         group,
         cases,
         completed,
@@ -917,7 +1046,7 @@ async function main() {
         promptCache,
       }) => ({
         model,
-        corpus,
+        corpus: rowCorpus,
         group,
         cases,
         completed,
