@@ -4,11 +4,19 @@ import json
 import re
 import subprocess
 import tempfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+def brazil_today():
+    try:
+        tz = ZoneInfo("America/Sao_Paulo")
+    except ZoneInfoNotFoundError:
+        tz = timezone(timedelta(hours=-3))
+    return datetime.now(tz).date()
 
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX = ROOT / "docs/compliance/brazil.json"
@@ -124,7 +132,7 @@ def main():
     group.add_argument("--junit", type=Path, help="check a fresh Bun JUnit report from this checkout instead of rerunning")
     args = parser.parse_args()
     matrix = json.loads(MATRIX.read_text("utf8"))
-    cases = validate(matrix, ROOT, datetime.now(ZoneInfo("America/Sao_Paulo")).date())
+    cases = validate(matrix, ROOT, brazil_today())
     if args.inventory:
         print(f"{len(matrix['requirements'])} requirements linked; behavior NOT executed.")
         return

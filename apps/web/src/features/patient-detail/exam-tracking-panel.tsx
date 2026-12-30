@@ -80,9 +80,7 @@ export function ExamTrackingPanel({
             </summary>
             {canWrite &&
               o.sourceHead &&
-              !list.data.items.some(
-                (i) => i.orderId === o.id && i.issuedSourceHead === o.sourceHead,
-              ) &&
+              !list.data.items.some((i) => i.orderId === o.id && !i.priorIssue) &&
               (startTrackingNotice(list.data, o.sourceHead) ? (
                 <p className="text-sm text-clinical-muted">
                   {startTrackingNotice(list.data, o.sourceHead)}

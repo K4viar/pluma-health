@@ -2,10 +2,16 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { View } from "react-native";
 import {
+  buildPatientImportApplyInput,
   createImportOperations,
+  detectPatientImportFormat,
+  emptyPatientImportMapping,
   patientImportFieldKeys,
   patientImportFieldLabels,
+  patientImportOutcomeLabels,
   requiredPatientImportFields,
+  setPatientImportResolution,
+  unresolvedPatientImportHomonyms,
 } from "@pluma/client-runtime/operations/imports";
 import type {
   PatientImportApplyOutput,
@@ -15,7 +21,7 @@ import type {
   PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
 import type { Hub } from "../../hub";
-import { chooseKnowledgeFile } from "../../patient-files";
+import { choosePatientImportFile } from "../../patient-files";
 import { Action, Badge, Banner, Dialog, Field, Message, SelectField } from "../../ui";
 
 type WizardStep = 1 | 2 | 3 | 4;
@@ -33,13 +39,6 @@ const resolutionOptions: ReadonlyArray<
   ["skip", "Ignorar"],
 ];
 
-const outcomeLabels: Record<PatientImportApplyOutput["results"][number]["outcome"], string> = {
-  created: "Criado",
-  replayed: "Reaproveitado",
-  skipped: "Ignorado",
-  failed: "Falha",
-};
-
 export function PatientImportDialog({
   hub,
   onClose,
@@ -55,16 +54,7 @@ export function PatientImportDialog({
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState("");
   const [fileError, setFileError] = useState("");
-  const [mapping, setMapping] = useState<PatientImportMapping>({
-    fullName: "",
-    cpf: "",
-    birthDate: "",
-    sex: "",
-    phone: "",
-    email: "",
-    address: "",
-    notes: "",
-  });
+  const [mapping, setMapping] = useState<PatientImportMapping>(emptyPatientImportMapping);
   const [preview, setPreview] = useState<PatientImportPreviewOutput | null>(null);
   const [batchRequestId, setBatchRequestId] = useState(() => hub.newRequestId());
   const [resolutions, setResolutions] = useState<Record<number, PatientImportResolutionAction>>({});
@@ -73,19 +63,11 @@ export function PatientImportDialog({
   const picking = useMutation({
     mutationFn: async () => {
       setFileError("");
-      const selected = await chooseKnowledgeFile(hub);
+      const selected = await choosePatientImportFile(hub);
       if (!selected) return null;
-      if (!("contentText" in selected)) {
-        throw new Error(
-          "Selecione um arquivo CSV ou TXT de texto (ou cole o conteúdo JSON abaixo).",
-        );
-      }
-      const nextFormat: PatientImportFormat = selected.fileName.toLowerCase().endsWith(".json")
-        ? "json"
-        : "csv";
       return {
         fileName: selected.fileName,
-        format: nextFormat,
+        format: detectPatientImportFormat(selected.fileName, selected.mimeType),
         content: selected.contentText,
       };
     },
@@ -95,16 +77,7 @@ export function PatientImportDialog({
       setFormat(picked.format);
       setContent(picked.content);
       setPreview(null);
-      setMapping({
-        fullName: "",
-        cpf: "",
-        birthDate: "",
-        sex: "",
-        phone: "",
-        email: "",
-        address: "",
-        notes: "",
-      });
+      setMapping(emptyPatientImportMapping());
       setResolutions({});
       setResult(null);
     },
@@ -133,17 +106,16 @@ export function PatientImportDialog({
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!preview) throw new Error("Gere a pré-visualização antes de aplicar.");
-      return imports.applyPatientImport({
-        batchRequestId,
-        format,
-        content,
-        mapping,
-        expectedPreviewDigest: preview.previewDigest,
-        resolutions: Object.entries(resolutions).map(([rowIndex, action]) => ({
-          rowIndex: Number(rowIndex),
-          action,
-        })),
-      });
+      return imports.applyPatientImport(
+        buildPatientImportApplyInput({
+          batchRequestId,
+          format,
+          content,
+          mapping,
+          preview,
+          resolutions,
+        }),
+      );
     },
     onSuccess: async (data) => {
       setResult(data);
@@ -155,9 +127,7 @@ export function PatientImportDialog({
   });
 
   const pending = picking.isPending || previewMutation.isPending || applyMutation.isPending;
-  const unresolvedHomonyms =
-    preview?.rows.filter((row) => row.status === "homonym_warning" && !resolutions[row.rowIndex]) ??
-    [];
+  const unresolvedHomonyms = unresolvedPatientImportHomonyms(preview, resolutions);
 
   return (
     <Dialog
@@ -278,12 +248,9 @@ export function PatientImportDialog({
                   value={resolutions[row.rowIndex] ?? "pending"}
                   disabled={pending}
                   onChange={(value) =>
-                    setResolutions((previous) => {
-                      const updated = { ...previous };
-                      if (value === "create" || value === "skip") updated[row.rowIndex] = value;
-                      else delete updated[row.rowIndex];
-                      return updated;
-                    })
+                    setResolutions((previous) =>
+                      setPatientImportResolution(previous, row.rowIndex, value),
+                    )
                   }
                 />
               ) : row.status === "duplicate_cpf" ? (
@@ -324,7 +291,7 @@ export function PatientImportDialog({
           </View>
           {result.results.map((item) => (
             <Message key={item.rowIndex} error={item.outcome === "failed"}>
-              {`Linha ${item.rowIndex + 1} · ${outcomeLabels[item.outcome]}${item.reason ? `: ${item.reason}` : item.patientId ? ` (${item.patientId})` : ""}`}
+              {`Linha ${item.rowIndex + 1} · ${patientImportOutcomeLabels[item.outcome]}${item.reason ? `: ${item.reason}` : item.patientId ? ` (${item.patientId})` : ""}`}
             </Message>
           ))}
           <Action label="Concluir" onPress={onClose} />

@@ -51,6 +51,10 @@ test("do not flag ambiguous, censored or incomparable results", () => {
   ).toBeNull();
   expect(labOutsideReferenceRange("positivo", "negativo", null)).toBeNull();
   expect(labOutsideReferenceRange(Number.NaN, "70-99", null)).toBeNull();
+
+  const started = performance.now();
+  expect(labOutsideReferenceRange(1.5, "1,0\n" + " ".repeat(2000) + "2,0", null)).toBeNull();
+  expect(performance.now() - started).toBeLessThan(100);
 });
 
 test("chart y domain snaps to round ticks", () => {

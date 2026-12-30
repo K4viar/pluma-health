@@ -18,6 +18,8 @@ export interface TranscriptionInput {
   readonly frames: Stream.Stream<Uint8Array, AiPipelineError>;
   /** Called at the receiver boundary, after buffering or model admission. */
   readonly beforeSend?: (signal: AbortSignal) => Promise<void>;
+  /** Called before flushing already-admitted audio when finalizing a stream. */
+  readonly beforeFinish?: (signal: AbortSignal) => Promise<void>;
   readonly firstSequence?: number;
   readonly localProvider?: SttProvider;
 }

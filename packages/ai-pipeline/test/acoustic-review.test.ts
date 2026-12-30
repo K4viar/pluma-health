@@ -575,3 +575,16 @@ test("a clinician acoustic correction never claims its replacement as a raw audi
   });
   expect(c?.evidence[0]?.sourceSnapshot).not.toEqual(c?.evidence[1]?.sourceSnapshot);
 });
+
+test("Scribe does not emit manually contradicted claims into draft sections even when the turn has uncertainty metadata", async () => {
+  const turn = {
+    ...med,
+    speaker: "patient" as const,
+    text: "Nega alergias e usa dipirona.",
+    uncertainties: [span("u1", "dipirona", "ibuprofeno", 20)],
+  };
+  const result = await scribe(turn, "Alergia a dipirona.", "Nega alergias.", [{ anchor: "T0P0" }]);
+  expect(result.sections["História"]).toBeUndefined();
+  const held = result.grounding?.claims.find((claim) => claim.text === "Nega alergias.");
+  expect(held).toMatchObject({ status: "held", reason: "manual_precedence" });
+});

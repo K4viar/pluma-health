@@ -24,6 +24,8 @@ export interface PendingWriteTracker {
     identity?: string | null,
     now?: Date,
   ) => UnconfirmedWriteNotice;
+  readonly trackInFlight: <T>(promise: Promise<T>) => Promise<T>;
+  readonly inFlightCount: () => number;
   readonly current: () => UnconfirmedWriteNotice | null;
   readonly clear: () => void;
   readonly subscribe: (listener: () => void) => () => void;
@@ -31,6 +33,7 @@ export interface PendingWriteTracker {
 
 export function createPendingWriteTracker(): PendingWriteTracker {
   let notice: UnconfirmedWriteNotice | null = null;
+  let inFlight = 0;
   const listeners = new Set<() => void>();
   const emit = () => {
     for (const listener of listeners) listener();
@@ -47,6 +50,13 @@ export function createPendingWriteTracker(): PendingWriteTracker {
       emit();
       return notice;
     },
+    trackInFlight<T>(promise: Promise<T>): Promise<T> {
+      inFlight += 1;
+      return promise.finally(() => {
+        inFlight = Math.max(0, inFlight - 1);
+      });
+    },
+    inFlightCount: () => inFlight,
     current: () => notice,
     clear() {
       if (!notice) return;

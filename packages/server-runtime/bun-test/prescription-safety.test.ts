@@ -821,3 +821,58 @@ test("independent cross-analyte conflict: the common potassium ancestor cannot e
     rmSync(dir, { force: true, recursive: true });
   }
 }, 30000);
+
+test("protocol dosing context matches safety rules on negated LRA, future onsetDate, and ambiguous same-timestamp weight", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pluma-rx-context-parity-"));
+  const vault = await createVault(join(dir, "synthetic.plumavault"), passphrase);
+  try {
+    const patient = register(vault, "52998224725", "2018-06-01");
+    const visit = vault.transaction(() => repo(vault).encounters.start({ patientId: patient }));
+    const pastDate = "2025-05-10";
+    vault.transaction(() => {
+      repo(vault).encounters.update(visit.id, {
+        expectedUpdatedAt: visit.updatedAt,
+        consultationDate: pastDate,
+      });
+      repo(vault).structured.createSafety({
+        patientId: patient,
+        category: "problem",
+        label: "Sem LRA",
+        onsetDate: "2025-05-01",
+      });
+      repo(vault).structured.createSafety({
+        patientId: patient,
+        category: "problem",
+        label: "Gestação confirmada",
+        onsetDate: "2025-06-01",
+      });
+      const sameTime = "2025-05-10T12:00:00.000Z";
+      repo(vault).structured.createVitals({
+        patientId: patient,
+        consultationId: visit.id,
+        takenAt: sameTime,
+        weightKg: 18,
+      });
+      repo(vault).structured.createVitals({
+        patientId: patient,
+        consultationId: visit.id,
+        takenAt: sameTime,
+        weightKg: 24,
+      });
+    });
+    const ctx = repo(vault).context;
+    const protocolPatient = rxPatient(encounterClinicalChart(ctx, visit.id));
+    expect(protocolPatient.unstableCreatinine).toBeUndefined();
+    expect(protocolPatient.pregnant).toBeUndefined();
+    expect(protocolPatient.weightKg).toBeUndefined();
+    expect(
+      repo(vault).documents.pediatricWeight({ patientId: patient, consultationId: visit.id }),
+    ).toEqual({
+      weightKg: null,
+      measuredAt: null,
+    });
+  } finally {
+    vault.close();
+    rmSync(dir, { force: true, recursive: true });
+  }
+}, 30000);

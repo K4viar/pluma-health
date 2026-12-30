@@ -17,6 +17,7 @@ import {
   saveClinicalFormDraft,
 } from "../../lib/api";
 import { getAccessEpoch } from "../../lib/access-scope";
+import { webPendingWrites } from "../../lib/pending-writes";
 import { stableJsonStringify } from "@pluma/shared/json";
 
 import {
@@ -191,14 +192,34 @@ export function useClinicalFormDraft({
       setSavedSerialized,
       saveDraft: async (...args) => {
         guard();
-        const result = await saveClinicalFormDraft(...args);
+        const result = await webPendingWrites.trackInFlight(
+          saveClinicalFormDraft(...args).catch((cause: unknown) => {
+            if (cause && typeof cause === "object" && "status" in cause && cause.status === 0) {
+              webPendingWrites.markInterrupted(
+                1,
+                clientRuntime.authorization.getAccessScope().identity,
+              );
+            }
+            throw cause;
+          }),
+        );
         const mismatch = draftContextError(guard, result.draft, formType);
         if (mismatch) throw new Error(mismatch);
         return result;
       },
       deleteDraft: async (...args) => {
         guard();
-        const result = await deleteClinicalFormDraft(...args);
+        const result = await webPendingWrites.trackInFlight(
+          deleteClinicalFormDraft(...args).catch((cause: unknown) => {
+            if (cause && typeof cause === "object" && "status" in cause && cause.status === 0) {
+              webPendingWrites.markInterrupted(
+                1,
+                clientRuntime.authorization.getAccessScope().identity,
+              );
+            }
+            throw cause;
+          }),
+        );
         guard();
         return result;
       },

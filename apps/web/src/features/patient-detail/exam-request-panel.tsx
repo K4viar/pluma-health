@@ -587,13 +587,15 @@ export function ExamRequestPanel({
                       <FilePenLine size={16} /> Editar com revisão
                     </Button>
                   ) : null}
-                  <DocumentDeliveryToggle
-                    documentType="examRequest"
-                    documentId={examRequest.id}
-                    deliveredAt={examRequest.deliveredAt}
-                    canWrite={canWrite}
-                    onUpdated={onSaved}
-                  />
+                  {examRequest.issue?.mode !== "clinical_record" ? (
+                    <DocumentDeliveryToggle
+                      documentType="examRequest"
+                      documentId={examRequest.id}
+                      deliveredAt={examRequest.deliveredAt}
+                      canWrite={canWrite}
+                      onUpdated={onSaved}
+                    />
+                  ) : null}
                   <a
                     className="no-print self-center text-sm font-medium text-clinical-primary hover:underline"
                     href={`/print/exam-requests/${examRequest.id}`}

@@ -180,6 +180,7 @@ export function registerNativeEncounterRoutes(
       status,
       headers: {
         "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
         ...(c.req.query("deviceRequest") &&
           /^\/api\/encounters\/[^/]+\/(?:scores|rx)\/propose$/u.test(c.req.path) && {
             "X-Pluma-Device-Delegation": "attached",
@@ -204,7 +205,6 @@ export function registerNativeEncounterRoutes(
   });
   app.get("/api/settings/ai/calculator-discovery", async (c) => {
     const actor = await input.actor(c, "clinical:write");
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       CalculatorDiscoveryPreferences,
@@ -224,7 +224,6 @@ export function registerNativeEncounterRoutes(
   });
   app.get("/api/settings/ai/setup", async (c) => {
     await input.actor(c, "clinical:write");
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       AiSetupStatus,
@@ -233,7 +232,6 @@ export function registerNativeEncounterRoutes(
   });
   app.get("/api/settings/ai/services-status", async (c) => {
     const actor = await input.actor(c, "clinical:write");
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       AiServicesStatus,
@@ -428,7 +426,6 @@ export function registerNativeEncounterRoutes(
   app.post("/api/document-reviews/prepare", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     const command = await body(c, prepareDocumentReviewSchema);
-    c.header("Cache-Control", "no-store");
     const target = command.target,
       content = command.content;
     const work =
@@ -452,7 +449,6 @@ export function registerNativeEncounterRoutes(
   app.post("/api/document-reviews/confirm", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     const command = await body(c, confirmDocumentReviewSchema);
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       confirmDocumentReviewResultSchema,
@@ -465,7 +461,6 @@ export function registerNativeEncounterRoutes(
   app.post("/api/encounters/:encounterId/rx/preview", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     const command = await body(c, prepareAiPrescriptionReviewSchema);
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       documentReviewResultSchema,

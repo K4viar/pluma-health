@@ -41,11 +41,6 @@ export function createPrescriptionOperations(api: RpcClientNode) {
     return Schema.decodeUnknownSync(prescriptionPreviewOutputSchema)(response);
   }
 
-  async function updatePrescription(id: string, input: UpdatePrescriptionInput) {
-    const response = await api.api.prescriptions[":id"].$patch({ param: { id }, json: input });
-    return Schema.decodeUnknownSync(prescriptionOutputSchema)(response);
-  }
-
   async function getPrescription(id: string) {
     const response = await api.api.prescriptions[":id"].$get({ param: { id } });
     return Schema.decodeUnknownSync(prescriptionOutputSchema)(response);
@@ -75,7 +70,6 @@ export function createPrescriptionOperations(api: RpcClientNode) {
     createPrescription,
     previewPrescription,
     previewPrescriptionAmendment,
-    updatePrescription,
     getPrescription,
   };
 }

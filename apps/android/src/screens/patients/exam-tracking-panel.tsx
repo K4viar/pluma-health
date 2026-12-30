@@ -50,9 +50,7 @@ export function ExamTrackingPanel({
                   <Message>{new Date(o.createdAt).toLocaleString("pt-BR")}</Message>
                   {o.sourceHead &&
                     canWrite &&
-                    !data.items.some(
-                      (i) => i.orderId === o.id && i.issuedSourceHead === o.sourceHead,
-                    ) &&
+                    !data.items.some((i) => i.orderId === o.id && !i.priorIssue) &&
                     (startTrackingNotice(data, o.sourceHead) ? (
                       <Message muted>{startTrackingNotice(data, o.sourceHead)}</Message>
                     ) : (

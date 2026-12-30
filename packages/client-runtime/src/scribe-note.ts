@@ -67,6 +67,43 @@ export function finishNoteReceipts(doc: Doc, ids: readonly string[]) {
   }
 }
 
+export async function collectPendingScribeReceiptIds(
+  doc: Doc,
+  scope: Scope | null,
+  consultationId: string,
+  patientId: string,
+  fetchReceipts: () => Promise<{
+    receipts: readonly {
+      readonly id: string;
+      readonly status: string;
+      readonly consultationId: string;
+      readonly patientId: string;
+    }[];
+  }>,
+): Promise<string[]> {
+  if (!scope) return [];
+  let receiptIds = noteReceiptIds(doc, scope);
+  const synced = syncedReceiptIds(doc, scope);
+  if (synced.length) {
+    const { receipts } = await fetchReceipts();
+    const draftOnly = new Set(
+      receipts
+        .filter(
+          (r) =>
+            r.status === "draft_only" &&
+            r.consultationId === consultationId &&
+            r.patientId === patientId,
+        )
+        .map((r) => r.id),
+    );
+    receiptIds = [...new Set([...receiptIds, ...synced.filter((id) => draftOnly.has(id))])].slice(
+      0,
+      32,
+    );
+  }
+  return receiptIds;
+}
+
 function descendants(
   fragment: XmlFragment,
   visit: (node: XmlText | XmlElement, parent: XmlFragment, index: number) => void,

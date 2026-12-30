@@ -10,13 +10,13 @@ import { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import { Effect, Schema, Stream } from "effect";
 import { localEndpoint } from "./ai-settings";
 
-export function pcmWave(chunks: Iterable<Uint8Array>, bytes: number) {
-  const wave = new Uint8Array(44 + bytes);
-  const view = new DataView(wave.buffer);
+export function wavHeader(bytes: number) {
+  const header = new Uint8Array(44);
+  const view = new DataView(header.buffer);
   const encoder = new TextEncoder();
-  wave.set(encoder.encode("RIFF"), 0);
+  header.set(encoder.encode("RIFF"), 0);
   view.setUint32(4, 36 + bytes, true);
-  wave.set(encoder.encode("WAVEfmt "), 8);
+  header.set(encoder.encode("WAVEfmt "), 8);
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
@@ -24,8 +24,14 @@ export function pcmWave(chunks: Iterable<Uint8Array>, bytes: number) {
   view.setUint32(28, 32000, true);
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
-  wave.set(encoder.encode("data"), 36);
+  header.set(encoder.encode("data"), 36);
   view.setUint32(40, bytes, true);
+  return header;
+}
+
+export function pcmWave(chunks: Iterable<Uint8Array>, bytes: number) {
+  const wave = new Uint8Array(44 + bytes);
+  wave.set(wavHeader(bytes), 0);
   let offset = 44;
   for (const chunk of chunks) {
     wave.set(chunk, offset);

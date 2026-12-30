@@ -1,3 +1,11 @@
+import {
+  absentDiagnosisDisclosure,
+  renewDiagnosisDisclosure,
+  type CertificatePurpose,
+  type DiagnosisDisclosure,
+  type TypedRichDocumentPurpose,
+} from "@pluma/contracts/clinical/document-purpose-fields";
+import type { DocumentContent } from "@pluma/contracts/clinical/document-purpose";
 import type {
   DocumentReuseSource,
   DocumentMode,
@@ -8,6 +16,7 @@ import type {
   EditorScope,
   DocumentReviewResult,
   IdentityCheckInput,
+  PrepareDocumentReview,
 } from "@pluma/contracts/clinical/document-review";
 import { stableJsonStringify } from "@pluma/shared/json";
 import { formatCpf, formatDate } from "@pluma/shared/patient-display";
@@ -401,4 +410,301 @@ export function assertConfirmedRxReview(
     throw new Error(
       "O registro retornado diverge da receita conferida. Preserve a edição e confira o prontuário.",
     );
+}
+
+export function selectDiagnosisDisclosureKind(
+  kind: DiagnosisDisclosure["kind"],
+  requestOnly = false,
+): DiagnosisDisclosure {
+  if (kind === "requested")
+    return {
+      kind,
+      requester: "patient",
+      writtenConsentRecorded: false,
+      diagnosisText: "",
+      code: null,
+    };
+  if (!requestOnly && (kind === "legal_duty" || kind === "just_cause"))
+    return { kind, basis: "", diagnosisText: "", code: null };
+  return absentDiagnosisDisclosure;
+}
+
+export function updateCertificatePurposeField(
+  purpose: CertificatePurpose,
+  patch:
+    | { kind: "attendanceDate"; value: string | null }
+    | { kind: "startTime"; value: string | null }
+    | { kind: "endTime"; value: string | null }
+    | { kind: "startDate"; value: string | null }
+    | { kind: "durationDays"; value: number | null }
+    | { kind: "evaluationDate"; value: string | null }
+    | { kind: "finality"; value: string }
+    | { kind: "assessment"; value: string }
+    | { kind: "ordinaryHealthStatementConfirmed"; value: boolean }
+    | { kind: "diagnosisDisclosure"; value: DiagnosisDisclosure }
+    | { kind: "minimumNecessaryConfirmed"; value: boolean },
+): CertificatePurpose {
+  switch (purpose.kind) {
+    case "attendance":
+      if (patch.kind === "attendanceDate") return { ...purpose, attendanceDate: patch.value };
+      if (patch.kind === "startTime") return { ...purpose, startTime: patch.value };
+      if (patch.kind === "endTime") return { ...purpose, endTime: patch.value };
+      return purpose;
+    case "medical_leave":
+      if (patch.kind === "startDate")
+        return {
+          ...purpose,
+          startDate: patch.value,
+          diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
+        };
+      if (patch.kind === "durationDays")
+        return {
+          ...purpose,
+          durationDays: patch.value,
+          diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
+        };
+      if (patch.kind === "diagnosisDisclosure")
+        return { ...purpose, diagnosisDisclosure: patch.value };
+      return purpose;
+    case "accompaniment":
+      if (patch.kind === "attendanceDate") return { ...purpose, attendanceDate: patch.value };
+      if (patch.kind === "durationDays") return { ...purpose, durationDays: patch.value };
+      return purpose;
+    case "health_statement":
+      if (patch.kind === "evaluationDate") return { ...purpose, evaluationDate: patch.value };
+      if (patch.kind === "finality")
+        return {
+          ...purpose,
+          finality: patch.value,
+          diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
+          minimumNecessaryConfirmed: false,
+          ordinaryHealthStatementConfirmed: false,
+        };
+      if (patch.kind === "assessment")
+        return {
+          ...purpose,
+          assessment: patch.value,
+          minimumNecessaryConfirmed: false,
+          ordinaryHealthStatementConfirmed: false,
+        };
+      if (patch.kind === "ordinaryHealthStatementConfirmed")
+        return { ...purpose, ordinaryHealthStatementConfirmed: patch.value };
+      if (patch.kind === "diagnosisDisclosure")
+        return {
+          ...purpose,
+          diagnosisDisclosure: patch.value,
+          minimumNecessaryConfirmed: false,
+        };
+      if (patch.kind === "minimumNecessaryConfirmed")
+        return { ...purpose, minimumNecessaryConfirmed: patch.value };
+      return purpose;
+    case "internal_legacy":
+      return purpose;
+    default:
+      return purpose;
+  }
+}
+
+export function updateRichPurposeField(
+  purpose: TypedRichDocumentPurpose,
+  patch:
+    | { kind: "destination"; value: string }
+    | { kind: "reason"; value: string }
+    | { kind: "summary"; value: string }
+    | { kind: "priority"; value: "not_specified" | "routine" | "urgent" }
+    | { kind: "addressee"; value: string }
+    | { kind: "finality"; value: string }
+    | { kind: "followUpStart"; value: string | null }
+    | {
+        kind: "reportText";
+        field:
+          | "course"
+          | "therapy"
+          | "prognosis"
+          | "results"
+          | "discussion"
+          | "references"
+          | "legalBasis"
+          | "conclusion";
+        value: string;
+      }
+    | { kind: "notExpertAssessmentConfirmed"; value: boolean }
+    | { kind: "instructions"; value: string }
+    | { kind: "returnAdvice"; value: string }
+    | { kind: "diagnosisDisclosure"; value: DiagnosisDisclosure }
+    | { kind: "minimumNecessaryConfirmed"; value: boolean },
+): TypedRichDocumentPurpose {
+  if (patch.kind === "minimumNecessaryConfirmed")
+    return { ...purpose, minimumNecessaryConfirmed: patch.value };
+  switch (purpose.kind) {
+    case "referral":
+      if (patch.kind === "destination")
+        return {
+          ...purpose,
+          destination: patch.value,
+          minimumNecessaryConfirmed: false,
+          diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
+        };
+      if (patch.kind === "reason")
+        return { ...purpose, reason: patch.value, minimumNecessaryConfirmed: false };
+      if (patch.kind === "summary")
+        return { ...purpose, summary: patch.value, minimumNecessaryConfirmed: false };
+      if (patch.kind === "priority") return { ...purpose, priority: patch.value };
+      if (patch.kind === "diagnosisDisclosure")
+        return { ...purpose, diagnosisDisclosure: patch.value, minimumNecessaryConfirmed: false };
+      return purpose;
+    case "circumstantial_report":
+    case "specialized_report":
+      if (patch.kind === "addressee")
+        return {
+          ...purpose,
+          addressee: patch.value,
+          minimumNecessaryConfirmed: false,
+          diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
+        };
+      if (patch.kind === "finality")
+        return {
+          ...purpose,
+          finality: patch.value,
+          notExpertAssessmentConfirmed: false,
+          minimumNecessaryConfirmed: false,
+          diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
+        };
+      if (patch.kind === "followUpStart") return { ...purpose, followUpStart: patch.value };
+      if (patch.kind === "notExpertAssessmentConfirmed")
+        return { ...purpose, notExpertAssessmentConfirmed: patch.value };
+      if (patch.kind === "diagnosisDisclosure")
+        return { ...purpose, diagnosisDisclosure: patch.value, minimumNecessaryConfirmed: false };
+      if (patch.kind === "reportText") {
+        if (
+          purpose.kind === "circumstantial_report" &&
+          patch.field !== "course" &&
+          patch.field !== "therapy" &&
+          patch.field !== "prognosis"
+        )
+          return purpose;
+        return { ...purpose, [patch.field]: patch.value, minimumNecessaryConfirmed: false };
+      }
+      return purpose;
+    case "guidance":
+      if (patch.kind === "instructions")
+        return { ...purpose, instructions: patch.value, minimumNecessaryConfirmed: false };
+      if (patch.kind === "returnAdvice")
+        return { ...purpose, returnAdvice: patch.value, minimumNecessaryConfirmed: false };
+      return purpose;
+    default:
+      return purpose;
+  }
+}
+
+export function collectReviewWarnings(review: DocumentReviewResult | undefined): string[] {
+  return [
+    ...new Set(
+      review?.issues.filter((item) => item.severity === "warning").map((item) => item.message) ??
+        [],
+    ),
+  ];
+}
+
+export async function preparePurposeReview(input: {
+  target: DocumentTarget | null;
+  reuseSource?: DocumentReuseSource | undefined;
+  content: DocumentContent;
+  options: ReviewOptions;
+  subject: DocumentReviewSubject;
+  patientId: string;
+  needsCompanion: boolean;
+  verify: () => void;
+  scopeForReview: () => Promise<EditorScope>;
+  assertPreparedReview: (scope: EditorScope) => void;
+  prepare: (request: PrepareDocumentReview) => Promise<DocumentReviewResult>;
+  missingTargetMessage?: string;
+}): Promise<DocumentReviewResult> {
+  input.verify();
+  if (!input.target)
+    throw new Error(
+      input.missingTargetMessage ?? "Reabra o documento para confirmar sua revisão de origem.",
+    );
+  if (input.target.operation !== "create" && input.options.amendmentReason.trim().length < 5)
+    throw new Error("Informe o motivo da alteração.");
+  const identityCheck = reviewIdentityCheck(input.options, input.subject, input.needsCompanion);
+  const editorScope = await input.scopeForReview();
+  input.verify();
+  input.assertPreparedReview(editorScope);
+  const review = await input.prepare({
+    target: input.target,
+    ...(input.reuseSource && { reuseSource: input.reuseSource }),
+    editorScope,
+    mode: input.options.mode,
+    content: input.content,
+    ...(identityCheck && { identityCheck }),
+    ...reviewLayoutRequest(input.options),
+  });
+  input.verify();
+  input.assertPreparedReview(editorScope);
+  assertReviewedReuse(review.snapshot.reuseSource, input.reuseSource);
+  if (
+    review.snapshot.kind !== input.content.kind ||
+    review.snapshot.mode !== input.options.mode ||
+    stableJsonStringify(review.snapshot.target) !== stableJsonStringify(input.target) ||
+    stableJsonStringify(review.snapshot.editorScope) !== stableJsonStringify(editorScope)
+  )
+    throw new Error("A revisão retornada não corresponde ao documento solicitado.");
+  assertPreparedIdentity(
+    review,
+    input.subject,
+    identityCheck,
+    input.patientId,
+    input.options.layout,
+  );
+  return review;
+}
+
+export async function confirmPurposeReview(input: {
+  review: DocumentReviewResult;
+  requestId: string;
+  target: DocumentTarget | null;
+  warnings: readonly string[];
+  warningAck: boolean;
+  warningReason: string;
+  amendmentReason: string;
+  frozenCommand: ConfirmDocumentReview | null;
+  freezeCommand: (command: ConfirmDocumentReview) => void;
+  verify: () => void;
+  assertPreparedReview: (scope: EditorScope) => void;
+  confirm: (command: ConfirmDocumentReview) => Promise<ConfirmDocumentReviewResult>;
+}): Promise<ConfirmDocumentReviewResult> {
+  input.verify();
+  const { review } = input;
+  if (review.status !== "reviewable")
+    throw new Error("A revisão não permite confirmar este documento.");
+  input.assertPreparedReview(review.snapshot.editorScope);
+  let command = input.frozenCommand;
+  if (!command) {
+    if (input.warnings.length && (!input.warningAck || input.warningReason.trim().length < 5))
+      throw new Error("Confirme os alertas e a decisão clínica.");
+    command = {
+      kind: review.snapshot.kind,
+      reviewId: review.reviewId,
+      requestId: input.requestId,
+      approved: true,
+      ...(input.warnings.length && {
+        warningOverride: {
+          acknowledged: true,
+          reviewedWarnings: [...input.warnings],
+          reason: input.warningReason.trim(),
+        },
+      }),
+      ...(input.target?.operation !== "create" && {
+        amendmentReason: input.amendmentReason.trim(),
+      }),
+    };
+    input.freezeCommand(command);
+  }
+  if (command.requestId !== input.requestId || command.reviewId !== review.reviewId)
+    throw new Error("Prepare uma nova revisão do documento.");
+  const result = await input.confirm(command);
+  if (result.kind !== review.snapshot.kind)
+    throw new Error("Resposta da revisão não corresponde ao documento.");
+  return result;
 }

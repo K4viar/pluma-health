@@ -11,7 +11,7 @@ export type DateFieldFormat = "date" | "time" | "datetime-space" | "datetime-t" 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const TIME = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?$/u;
 const DATETIME =
-  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?$/u;
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/u;
 
 function isRealDate(year: number, month: number, day: number): boolean {
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
@@ -21,8 +21,52 @@ function isRealDate(year: number, month: number, day: number): boolean {
   );
 }
 
+function parseDateTimeParts(
+  trimmed: string,
+  format: DateFieldFormat,
+  offsetMinutes?: number,
+): { year: number; month: number; day: number; hour: number; minute: number } | null {
+  const match = DATETIME.exec(trimmed);
+  if (!match || !isRealDate(+match[1]!, +match[2]!, +match[3]!)) return null;
+  if (format === "datetime-offset" && match[6]) {
+    const instant = Date.parse(trimmed);
+    if (!Number.isFinite(instant)) return null;
+    if (offsetMinutes !== undefined) {
+      const shifted = new Date(instant - offsetMinutes * 60_000);
+      return {
+        year: shifted.getUTCFullYear(),
+        month: shifted.getUTCMonth() + 1,
+        day: shifted.getUTCDate(),
+        hour: shifted.getUTCHours(),
+        minute: shifted.getUTCMinutes(),
+      };
+    }
+    const local = new Date(instant);
+    return {
+      year: local.getFullYear(),
+      month: local.getMonth() + 1,
+      day: local.getDate(),
+      hour: local.getHours(),
+      minute: local.getMinutes(),
+    };
+  }
+  return {
+    year: +match[1]!,
+    month: +match[2]!,
+    day: +match[3]!,
+    hour: +match[4]!,
+    minute: +match[5]!,
+  };
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
 /** Display text for a stored value; "" when empty, raw value when unparseable. */
-export function displayDateValue(value: string, format: DateFieldFormat): string {
+export function displayDateValue(
+  value: string,
+  format: DateFieldFormat,
+  offsetMinutes?: number,
+): string {
   const trimmed = value.trim();
   if (!trimmed) return "";
   if (format === "time") {
@@ -35,9 +79,9 @@ export function displayDateValue(value: string, format: DateFieldFormat): string
       ? `${match[3]}/${match[2]}/${match[1]}`
       : trimmed;
   }
-  const match = DATETIME.exec(trimmed);
-  return match && isRealDate(+match[1]!, +match[2]!, +match[3]!)
-    ? `${match[3]}/${match[2]}/${match[1]} às ${match[4]}:${match[5]}`
+  const parts = parseDateTimeParts(trimmed, format, offsetMinutes);
+  return parts
+    ? `${pad(parts.day)}/${pad(parts.month)}/${parts.year} às ${pad(parts.hour)}:${pad(parts.minute)}`
     : trimmed;
 }
 
@@ -45,6 +89,7 @@ export function displayDateValue(value: string, format: DateFieldFormat): string
 export function pickerSeed(
   value: string,
   format: DateFieldFormat,
+  offsetMinutes?: number,
 ): { year: number; month: number; day: number; hour: number; minute: number } | null {
   const trimmed = value.trim();
   if (format === "time") {
@@ -57,19 +102,8 @@ export function pickerSeed(
       ? { year: +match[1]!, month: +match[2]!, day: +match[3]!, hour: 12, minute: 0 }
       : null;
   }
-  const match = DATETIME.exec(trimmed);
-  return match && isRealDate(+match[1]!, +match[2]!, +match[3]!)
-    ? {
-        year: +match[1]!,
-        month: +match[2]!,
-        day: +match[3]!,
-        hour: +match[4]!,
-        minute: +match[5]!,
-      }
-    : null;
+  return parseDateTimeParts(trimmed, format, offsetMinutes);
 }
-
-const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Compose the stored value from picked parts, in the requested format. */
 export function composeDateValue(

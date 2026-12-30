@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import {
   buildPatientImportPreview,
   type ExistingPatientIdentity,
@@ -11,6 +11,7 @@ import { NativePatientSchema } from "@pluma/contracts/native-patient";
 import {
   patientImportApplyInputSchema,
   patientImportApplyOutputSchema,
+  patientImportApplyRowResultSchema,
   patientImportPreviewInputSchema,
   patientImportPreviewOutputSchema,
   type PatientImportApplyOutput,
@@ -25,6 +26,7 @@ import type { Vault } from "@pluma/vault-store";
 import { currentVaultActor } from "../services/native-authority";
 
 const decodePatient = Schema.decodeUnknownSync(NativePatientSchema);
+const storedRowResultsSchema = Schema.Array(patientImportApplyRowResultSchema);
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -74,14 +76,27 @@ function buildResolutionMap(
   return map;
 }
 
-function readExistingBatchMeta(
+function hashResolutions(
+  resolutions: readonly {
+    readonly rowIndex: number;
+    readonly action: PatientImportResolutionAction;
+  }[],
+): string {
+  const canonical = [...resolutions]
+    .toSorted((a, b) => a.rowIndex - b.rowIndex)
+    .map(({ rowIndex, action }) => [rowIndex, action]);
+  return sha256Hex(JSON.stringify(canonical));
+}
+
+function readExistingBatchData(
   vault: Vault,
   batchRequestId: string,
   actorId: string,
   format: "csv" | "json",
   sourceSha256: string,
   mappingSha256: string,
-) {
+  resolutionsSha256: string,
+): Record<string, unknown> | null {
   const saved = vault.readRequest(batchRequestId);
   if (!saved) return null;
   const payload = saved.fact.content.payload;
@@ -99,11 +114,12 @@ function readExistingBatchMeta(
     Array.isArray(payload.data) ||
     payload.data.format !== format ||
     payload.data.sourceSha256 !== sourceSha256 ||
-    (payload.data.mappingSha256 !== undefined && payload.data.mappingSha256 !== mappingSha256)
+    payload.data.mappingSha256 !== mappingSha256 ||
+    payload.data.resolutionsSha256 !== resolutionsSha256
   ) {
     throw new AppError("Chave de lote já utilizada para outra importação.", 409);
   }
-  return saved;
+  return payload.data;
 }
 
 export function previewPatientImport(
@@ -144,6 +160,7 @@ export function applyPatientImport(
 
   return vault.transaction(() => {
     const sourceSha256 = sha256Hex(input.content);
+    const resolutionsSha256 = hashResolutions(input.resolutions);
     const existingPatients = listAllExistingPatientIdentities(vault);
     const preview = buildPatientImportPreview({
       format: input.format,
@@ -154,83 +171,44 @@ export function applyPatientImport(
     });
     const resolutionMap = buildResolutionMap(input.resolutions, preview.totalRows);
     const mappingSha256 = sha256Hex(JSON.stringify(preview.appliedMapping));
-    const existingBatch = readExistingBatchMeta(
+    const existingData = readExistingBatchData(
       vault,
       input.batchRequestId,
       current.id,
       input.format,
       sourceSha256,
       mappingSha256,
+      resolutionsSha256,
     );
 
-    if (existingBatch) {
-      let replayedCount = 0;
-      let skippedCount = 0;
-      let failedCount = 0;
-      const results = preview.rows.map((row) => {
-        const rowRequestId = deriveRowRequestId(input.batchRequestId, row.rowIndex);
-        const saved = vault.readRequest(rowRequestId);
-        if (saved?.fact.header.scopeId) {
-          replayedCount++;
-          return {
-            rowIndex: row.rowIndex,
-            outcome: "replayed" as const,
-            patientId: saved.fact.header.scopeId,
-          };
-        }
-        const action = resolutionMap.get(row.rowIndex);
-        if (row.status === "invalid") {
-          failedCount++;
-          return {
-            rowIndex: row.rowIndex,
-            outcome: "failed" as const,
-            reason: row.errors.join(" "),
-          };
-        }
-        if (row.status === "duplicate_cpf") {
-          if (action === "create") {
-            failedCount++;
-            return {
-              rowIndex: row.rowIndex,
-              outcome: "failed" as const,
-              reason:
-                "CPF já cadastrado no cofre. Duplicatas de CPF não podem ser criadas ou mescladas automaticamente.",
-            };
+    if (existingData) {
+      const decodedStored = Schema.decodeUnknownResult(storedRowResultsSchema)(
+        existingData.results,
+      );
+      if (Result.isSuccess(decodedStored)) {
+        let replayedCount = 0;
+        let skippedCount = 0;
+        let failedCount = 0;
+        const results = decodedStored.success.map((row) => {
+          if (row.outcome === "created" || row.outcome === "replayed") {
+            replayedCount++;
+            return { ...row, outcome: "replayed" as const };
           }
-          skippedCount++;
-          return {
-            rowIndex: row.rowIndex,
-            outcome: "skipped" as const,
-            reason: "CPF já cadastrado no cofre; linha ignorada.",
-          };
-        }
-        if (action === "skip" || (row.status === "homonym_warning" && action !== "create")) {
-          skippedCount++;
-          return {
-            rowIndex: row.rowIndex,
-            outcome: "skipped" as const,
-            reason:
-              row.status === "homonym_warning"
-                ? "Homônimo ignorado por decisão explícita."
-                : "Linha ignorada por decisão explícita.",
-          };
-        }
-        failedCount++;
-        return {
-          rowIndex: row.rowIndex,
-          outcome: "failed" as const,
-          reason: "Linha não registrada no lote original.",
-        };
-      });
-      return Schema.decodeUnknownSync(patientImportApplyOutputSchema)({
-        batchRequestId: input.batchRequestId,
-        sourceSha256,
-        createdCount: 0,
-        replayedCount,
-        skippedCount,
-        failedCount,
-        results,
-      });
+          if (row.outcome === "skipped") skippedCount++;
+          else failedCount++;
+          return row;
+        });
+        return Schema.decodeUnknownSync(patientImportApplyOutputSchema)({
+          batchRequestId: input.batchRequestId,
+          sourceSha256,
+          createdCount: 0,
+          replayedCount,
+          skippedCount,
+          failedCount,
+          results,
+        });
+      }
+      throw new AppError("Chave de lote já utilizada para outra importação.", 409);
     }
 
     if (preview.previewDigest !== input.expectedPreviewDigest) {
@@ -283,22 +261,14 @@ export function applyPatientImport(
         };
       }
       if (action === "skip") {
-        if (action === "skip" || (row.status === "homonym_warning" && action !== "create")) {
-          skippedCount++;
-          return {
-            rowIndex: row.rowIndex,
-            outcome: "skipped" as const,
-            reason:
-              row.status === "homonym_warning"
-                ? "Homônimo ignorado por decisão explícita."
-                : "Linha ignorada por decisão explícita.",
-          };
-        }
-        failedCount++;
+        skippedCount++;
         return {
           rowIndex: row.rowIndex,
-          outcome: "failed" as const,
-          reason: "Linha não registrada no lote original.",
+          outcome: "skipped" as const,
+          reason:
+            row.status === "homonym_warning"
+              ? "Homônimo ignorado por decisão explícita."
+              : "Linha ignorada por decisão explícita.",
         };
       }
 
@@ -338,7 +308,12 @@ export function applyPatientImport(
       }
     });
 
-    // Audit stores only batch metadata and counts — never plaintext patient rows.
+    // Audit stores only batch metadata, counts, and non-PII row outcomes — never plaintext patient rows.
+    const auditResults = results.map(({ rowIndex, outcome, patientId }) => ({
+      rowIndex,
+      outcome,
+      ...(patientId ? { patientId } : {}),
+    }));
     vault.appendSystem(
       prepareSystemAudit(
         {
@@ -349,10 +324,12 @@ export function applyPatientImport(
             format: input.format,
             sourceSha256,
             mappingSha256,
+            resolutionsSha256,
             createdCount,
             replayedCount,
             skippedCount,
             failedCount,
+            results: auditResults,
           },
         },
         input.batchRequestId,

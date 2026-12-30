@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import type { ScribeClaim, ScribeClaimEvidence, ScribeGrounding } from "@pluma/contracts/ai/scribe";
 import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
+import { foldPtBr } from "@pluma/shared/text";
+import {
+  allergyClaimsConflict,
+  canonicalizeClinicalSynonyms,
+  stripClinicalFieldPrefix,
+} from "./scribe-clinical-concepts";
 
 export interface ClaimSource {
   /** Complete source, not the model's excerpt. Clinical operators may precede the excerpt. */
@@ -74,12 +80,7 @@ const implicit =
 const explicitPatientSubject = /^(?:(?:o|a)\s+)?paciente\b/iu;
 
 function isGuidanceSection(section: string) {
-  const normalized = section
-    .trim()
-    .toLocaleLowerCase("pt-BR")
-    .normalize("NFD")
-    .replaceAll(/\p{Diacritic}/gu, "")
-    .replaceAll(/[_-]+/gu, " ");
+  const normalized = foldPtBr(section.trim()).replaceAll(/[_-]+/gu, " ");
   return /(?:^|[^a-z0-9])(?:conduta|plano|orientac(?:ao|oes)|recomendac(?:ao|oes)|instruc(?:ao|oes)|retorno|sinais? de alarme|prescricao|encaminhamento)(?:$|[^a-z0-9])/u.test(
     normalized,
   );
@@ -326,35 +327,22 @@ function evidence(
   return { ...source.ref, sourceId: id, excerpt, sourceSnapshot };
 }
 
-const fieldPrefix =
-  /^(?:nota|observac(?:ao|oes)|observaç(?:ão|ões)|alergias|medicac(?:ao|oes)|medicaç(?:ão|ões)|medicamentos?|sinais? vitais?|exame(?: fisico| físico)?|avaliac(?:ao|oes)|avaliaç(?:ão|ões)|conduta|plano|motivo|queixa(?: principal)?|hist[oó]ria(?: da doen[cç]a atual)?|antecedentes?|resultados?(?: laboratoriais?)?|laborat[oó]rio|corre[cç][aã]o|retifica[cç][aã]o|atualiza[cç][aã]o|revis[aã]o|revisao|evolu[cç][aã]o)(?: registrad[oa] pel[oa] medic[oa])?\s*:\s*/iu;
-
-function stripFieldPrefix(text: string) {
-  let s = text.trim();
-  while (fieldPrefix.test(s)) s = s.replace(fieldPrefix, "").trim();
-  return s;
-}
-
 const trailingQualifier =
-  /(?:\s+(?:ao dia|por dia|diariamente|v\.?o\.?|ev|iv|im|sc|sl|t[óo]pic[oa]|inalat[óo]ri[oa]|oral|via oral|a cada \d+\s*h(?:oras?)?|de \d+\/\d+\s*h|\d+\/\d+\s*h|[1-6]x\s*(?:ao dia|\/dia)|(?:uma|duas|três|tres|quatro) vezes ao dia|à noite|a noite|pela manhã|pela manha|manhã|manha|noite))+$/iu;
+  /(?:\s+(?:ao dia|por dia|diariamente|v\.?o\.?|ev|iv|im|sc|sl|topico|topica|inalatorio|inalatoria|oral|via oral|a cada \d+\s*h(?:oras?)?|de \d+\/\d+\s*h|\d+\/\d+\s*h|[1-6]x\s*(?:ao dia|\/dia)|(?:uma|duas|tres|quatro) vezes ao dia|a noite|pela manha|manha|noite))+$/u;
 
 function assertionKey(text: string) {
-  let s = stripFieldPrefix(comparable(text))
-    .toLocaleLowerCase("pt-BR")
-    .replace(/[.;,]+$/u, "")
-    .replace(/^(?:(?:[oa] )?paciente |eu )/u, "")
-    .replace(
-      /^(?:(?:não|nao) )?(?:tem|tenho|está com|esta com|estava com|fica com|tem apresentado|apresenta|apresentou|possui|mantém|mantem|tem mantido|refere|referiu|relata|relatou|informa|informou|sente|sinto|sentiu|usa|usava|utiliza|toma|tomava|teve|faz|em)\s+(?:uso de\s+)?|^(?:nega|negou)(?: ter| usar| uso de)?\s+|^(?:sem|ausência de|ausencia de|suspeita de|hipótese de|hipotese de)\s+/u,
-      "",
-    )
-    .replace(/\bfalta de ar\b/gu, "dispneia")
-    .replace(/\bdor de cabe[çc]a\b/gu, "cefaleia")
-    .replace(/\bpress[ãa]o arterial\b/gu, "pa")
-    .replace(/\bfrequ[êe]ncia card[íi]aca\b/gu, "fc")
-    .replace(/\bfrequ[êe]ncia respirat[óo]ria\b/gu, "fr")
+  let s = canonicalizeClinicalSynonyms(
+    foldPtBr(stripClinicalFieldPrefix(comparable(text)))
+      .replace(/[.;,]+$/u, "")
+      .replace(/^(?:(?:[oa] )?paciente |eu )/u, "")
+      .replace(
+        /^(?:nao )?(?:tem|tenho|esta com|estava com|fica com|tem apresentado|apresenta|apresentou|possui|mantem|tem mantido|refere|referiu|relata|relatou|informa|informou|sente|sinto|sentiu|usa|usava|utiliza|toma|tomava|teve|faz|em)\s+(?:uso de\s+)?|^(?:nega|negou)(?: ter| usar| uso de)?\s+|^(?:sem|ausencia de|suspeita de|hipotese de)\s+/u,
+        "",
+      ),
+  )
     .replace(/(?:\s*[:=]\s*|\s+)(?:presente|ausente|positiv[oa]|negativ[oa])$/u, "")
     .replace(
-      /(?:\s*[:=]\s*|\s+)?[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mg|mcg|g|kg|mL|mmol|mEq|ng|L|h|UI|mmHg|bpm|irpm|%)(?:\/(?:dL|mL|L|min|h|dia))?)?/giu,
+      /(?:\s*[:=]\s*|\s+)?[<>≤≥=+−-]?\s*\d+(?:[.,]\d+)?(?:\s*\/\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mg|mcg|g|kg|ml|mmol|meq|ng|l|h|ui|mmhg|bpm|irpm|%)(?:\/(?:dl|ml|l|min|h|dia))?)?/gu,
       " ",
     )
     .replaceAll(/\s+/gu, " ")
@@ -364,7 +352,7 @@ function assertionKey(text: string) {
   return s === "alergias" ? "alergia" : s;
 }
 const flags = (raw: string) => {
-  const s = stripFieldPrefix(comparable(raw));
+  const s = stripClinicalFieldPrefix(comparable(raw));
   return [
     /(?<![\p{L}\p{N}_])(?:não|nao|nega|negou|sem|ausência|ausencia|ausente|negativ[oa])(?![\p{L}\p{N}_])/iu.test(
       s,
@@ -384,10 +372,7 @@ function discordant(text: string, doc: string) {
   const fa = flags(text);
   const fb = flags(doc);
   if (ka === kb) return JSON.stringify(fa) !== JSON.stringify(fb);
-  return (
-    (ka === "alergia" && kb.startsWith("alergia a ") && fa[0] && !fb[0]) ||
-    (kb === "alergia" && ka.startsWith("alergia a ") && fb[0] && !fa[0])
-  );
+  return allergyClaimsConflict({ fact: ka, denied: fa[0] }, { fact: kb, denied: fb[0] });
 }
 const rank = (ref: EvidenceRef) =>
   ref.sourceKind === "audio_transcript"

@@ -17,7 +17,7 @@ import { AiPipelineError } from "./model-output";
 import type { DecisionModel } from "./decision-model";
 import { openRouterZdrTransform } from "./cache-routing";
 import { createLocalPrefixFetch } from "./local-prefix-cache";
-import type { PrefixAdmission } from "./prefix-admission";
+import { leaseStream, type PrefixAdmission } from "./prefix-admission";
 import {
   assertZdrPolicy,
   modelDetector,
@@ -143,58 +143,8 @@ export function withModelLease(
       return new Promise((resolve, reject) => {
         void runWithLease(params.abortSignal, async () => {
           const result = await doStream();
-          const reader = result.stream.getReader();
           const lease = Promise.withResolvers<void>();
-          const signal = params.abortSignal;
-          let finished = false;
-          let aborting = false;
-          type Part = NonNullable<Awaited<ReturnType<typeof reader.read>>["value"]>;
-          let output: ReadableStreamDefaultController<Part> | undefined;
-          const finish = () => {
-            if (finished) return;
-            finished = true;
-            signal?.removeEventListener("abort", onAbort);
-            lease.resolve();
-          };
-          const onAbort = () => {
-            if (finished || aborting) return;
-            aborting = true;
-            output?.error(signal?.reason);
-            // Even if the downstream consumer has not read its first chunk,
-            // cancel the upstream stream and settle its model lease.
-            void reader
-              .cancel(signal?.reason)
-              .catch(() => {})
-              .finally(finish);
-          };
-          const stream = new ReadableStream<Part>({
-            start(controller) {
-              output = controller;
-            },
-            async pull(controller) {
-              try {
-                const chunk = await reader.read();
-                if (aborting) return;
-                if (chunk.done) {
-                  finish();
-                  controller.close();
-                } else controller.enqueue(chunk.value);
-              } catch (error) {
-                if (aborting) return;
-                finish();
-                controller.error(error);
-              }
-            },
-            async cancel(reason) {
-              try {
-                await reader.cancel(reason);
-              } finally {
-                finish();
-              }
-            },
-          });
-          signal?.addEventListener("abort", onAbort, { once: true });
-          if (signal?.aborted) onAbort();
+          const stream = leaseStream(result.stream, params.abortSignal, () => lease.resolve());
           resolve({ ...result, stream });
           await lease.promise;
         }).catch(reject);
@@ -519,11 +469,13 @@ export function makeModelRegistry(
               }
               const headers = new Headers(init?.headers);
               if (body !== undefined) headers.delete("content-length");
+              const timeout = AbortSignal.timeout(encounterProposalTimeoutSeconds * 1000);
+              const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
               return fetch(input, {
                 ...init,
                 ...(body !== undefined && { body, headers }),
                 redirect: "error",
-                timeout: encounterProposalTimeoutSeconds * 1000,
+                signal,
               });
             },
             { preconnect() {} },

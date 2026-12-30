@@ -95,4 +95,42 @@ test("stage timing and alert denominators do not manufacture scores for unobserv
       ],
     }),
   ).toThrow("ausente");
+
+  // Adjacent filler words ("é né") do not distort slot alignment.
+  const adjacent = evaluateTranscriptReplay({
+    version: 1,
+    stage: "final",
+    clock: "fixture",
+    cases: [
+      {
+        caseId: "fillers",
+        family: "f",
+        condition: "fillers adjacentes",
+        reference: [
+          {
+            turnId: "t1",
+            speaker: "patient",
+            speakerId: "s",
+            text: "é né nega febre",
+            endedAtMs: 100,
+            slots: [{ category: "negation", quote: "nega", occurrence: 0 }],
+          },
+        ],
+        observed: [
+          {
+            turnId: "t1",
+            speaker: "patient",
+            speakerId: "s",
+            text: "nega febre",
+            confidence: 0.99,
+            finalAtMs: 150,
+            availableAtMs: 150,
+            alerts: [],
+            abstained: false,
+          },
+        ],
+      },
+    ],
+  });
+  expect(adjacent.criticalSlots.negation).toMatchObject({ references: 1, exact: 1, omitted: 0 });
 });

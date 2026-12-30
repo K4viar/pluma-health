@@ -205,7 +205,7 @@ function columnRole(raw: string) {
 function splitCurrent(text: string) {
   const markers = [
     ...text.matchAll(
-      /(?:^|\s+|\|)\s*(?:(?:valor(?:es)?\s+(?:de\s+)?)?(refer[êe]ncia)|(?:resultado\s+)?(anterior))\s*:\s*/giu,
+      /(?:^|\s|\|[ \t]*)(?:(?:valor(?:es)?\s+(?:de\s+)?)?(refer[êe]ncia)|(?:resultado\s+)?(anterior))\s*:\s*/giu,
     ),
   ];
   const current = text.slice(0, markers[0]?.index ?? text.length).trim();
@@ -241,8 +241,8 @@ const pageKey = (entry: ScanLine) => entry.sectionId + ":" + entry.page;
 function* scanReport(report: Report): Generator<ScanLine> {
   let section: Role = "current";
   let sectionId = 0;
-  let columns: ReturnType<typeof columnRole>[] | null = null;
   for (const { page, text } of report.pages) {
+    let columns: ReturnType<typeof columnRole>[] | null = null;
     const lines = text.split(/\r?\n/u);
     for (const [index, excerpt] of lines.entries()) {
       const body = excerpt.trim();
@@ -455,7 +455,9 @@ export function extractReportLabs(
     if (!matched) {
       if (
         nonstandardLine(body) ||
-        /^[^\d:|]{1,80}[|\s]+[<>≤≥]?\s*\d+(?:[.,]\d+)?\s+[^\s]+\//u.test(body)
+        /^[^\d:|\s](?:[^\d:|]{0,78}[^\d:|\s])?(?:[ \t]*\|[ \t]*|[ \t]+)(?:[<>≤≥][ \t]*)?\d+(?:[.,]\d+)?[ \t]+\S+\//u.test(
+          body,
+        )
       )
         notice("unsupported_label", page, line, excerpt);
       continue;

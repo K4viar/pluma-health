@@ -2,10 +2,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Schema } from "effect";
 import {
-  assertPreparedIdentity,
-  assertReviewedReuse,
-  reviewLayoutRequest,
-  reviewIdentityCheck,
+  collectReviewWarnings,
+  confirmPurposeReview,
+  preparePurposeReview,
   type ReviewOptions,
 } from "@pluma/client-runtime/document-review-ui";
 import {
@@ -85,75 +84,44 @@ export function usePurposeReview({
       })(content);
       if (decoded._tag === "Failure")
         throw new Error("Confira as datas, os períodos e os campos do documento.");
-      if (target.operation !== "create" && options.amendmentReason.trim().length < 5)
-        throw new Error("Informe o motivo da alteração.");
-      const identityCheck = reviewIdentityCheck(options, subject, needsCompanion);
-      const editorScope = await draft.scopeForReview(reviewed.token);
-      verify(reviewed.key);
-      draft.assertPreparedReview(reviewed.token, editorScope);
-      const review = await hub.documents.prepareDocumentReview({
+      const review = await preparePurposeReview({
         target,
-        ...(reuseSource && { reuseSource }),
-        editorScope,
-        mode: options.mode,
+        reuseSource,
         content: decoded.success,
-        ...(identityCheck && { identityCheck }),
-        ...reviewLayoutRequest(options),
+        options,
+        subject,
+        patientId: patient.id,
+        needsCompanion,
+        verify: () => verify(reviewed.key),
+        scopeForReview: () => draft.scopeForReview(reviewed.token),
+        assertPreparedReview: (scope) => draft.assertPreparedReview(reviewed.token, scope),
+        prepare: (request) => hub.documents.prepareDocumentReview(request),
+        missingTargetMessage: "Confira o conteúdo e a revisão do documento.",
       });
-      verify(reviewed.key);
-      draft.assertPreparedReview(reviewed.token, editorScope);
-      assertReviewedReuse(review.snapshot.reuseSource, reuseSource);
-      if (
-        review.snapshot.kind !== content.kind ||
-        review.snapshot.mode !== options.mode ||
-        stableJsonStringify(review.snapshot.target) !== stableJsonStringify(target) ||
-        stableJsonStringify(review.snapshot.editorScope) !== stableJsonStringify(editorScope)
-      )
-        throw new Error("A revisão não corresponde ao documento solicitado.");
-      assertPreparedIdentity(review, subject, identityCheck, patient.id, options.layout);
       return { ...reviewed, requestId: hub.newRequestId(), review };
     },
   });
   const prepared = prepare.data;
-  const warnings = [
-    ...new Set(
-      prepared?.review.issues
-        .filter((item) => item.severity === "warning")
-        .map((item) => item.message) ?? [],
-    ),
-  ];
+  const warnings = collectReviewWarnings(prepared?.review);
   const commit = useMutation({
     mutationFn: async (entry: Prepared) => {
-      verify(entry.key);
-      const { review } = entry;
-      if (review.status !== "reviewable") throw new Error("Revisão bloqueada.");
-      draft.assertPreparedReview(entry.token, review.snapshot.editorScope);
-      const nextCommand: ConfirmDocumentReview = {
-        kind: review.snapshot.kind,
-        reviewId: review.reviewId,
+      const result = await confirmPurposeReview({
+        review: entry.review,
         requestId: entry.requestId,
-        approved: true,
-        ...(warnings.length && {
-          warningOverride: {
-            acknowledged: true,
-            reviewedWarnings: warnings,
-            reason: reason.trim(),
-          },
-        }),
-        ...(target?.operation !== "create" && { amendmentReason: options.amendmentReason.trim() }),
-      };
-      if (!frozenCommand.current) {
-        if (warnings.length && (!ack || reason.trim().length < 5))
-          throw new Error("Confirme os alertas e a decisão clínica.");
-        frozenCommand.current = nextCommand;
-        setDecisionLocked(true);
-      }
-      const command = frozenCommand.current;
-      if (command.requestId !== entry.requestId || command.reviewId !== review.reviewId)
-        throw new Error("Prepare uma nova revisão do documento.");
-      const result = await hub.documents.confirmDocumentReview(command);
-      if (result.kind !== review.snapshot.kind)
-        throw new Error("Resposta não corresponde ao documento.");
+        target,
+        warnings,
+        warningAck: ack,
+        warningReason: reason,
+        amendmentReason: options.amendmentReason,
+        frozenCommand: frozenCommand.current,
+        freezeCommand: (command) => {
+          frozenCommand.current = command;
+          setDecisionLocked(true);
+        },
+        verify: () => verify(entry.key),
+        assertPreparedReview: (scope) => draft.assertPreparedReview(entry.token, scope),
+        confirm: (command) => hub.documents.confirmDocumentReview(command),
+      });
       return { entry, result };
     },
     onSuccess: async ({ entry, result }) => {

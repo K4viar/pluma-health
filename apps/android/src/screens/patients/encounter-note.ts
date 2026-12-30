@@ -4,9 +4,8 @@ import {
   type EncounterDraft,
 } from "@pluma/contracts/consultation";
 import {
-  noteReceiptIds,
+  collectPendingScribeReceiptIds,
   finishNoteReceipts,
-  syncedReceiptIds,
   withheldScribeReceiptIds,
 } from "@pluma/client-runtime/scribe-review";
 import { readYjsNote, type EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
@@ -84,25 +83,13 @@ export async function saveReviewedEncounter(
   const reviewed = readLocalNote();
   const scope =
     epoch === null ? null : { epoch, choiceAt: baseline.aiPreferenceRecordedAt ?? null };
-  let receiptIds = scope ? noteReceiptIds(client.doc, scope) : [];
-  const synced = scope ? syncedReceiptIds(client.doc, scope) : [];
-  if (synced.length) {
-    const { receipts } = await hub.clinical.scribeReceipts(baseline.id);
-    const draftOnly = new Set(
-      receipts
-        .filter(
-          (r) =>
-            r.status === "draft_only" &&
-            r.consultationId === baseline.id &&
-            r.patientId === baseline.patientId,
-        )
-        .map((r) => r.id),
-    );
-    receiptIds = [...new Set([...receiptIds, ...synced.filter((id) => draftOnly.has(id))])].slice(
-      0,
-      32,
-    );
-  }
+  const receiptIds = await collectPendingScribeReceiptIds(
+    client.doc,
+    scope,
+    baseline.id,
+    baseline.patientId,
+    () => hub.clinical.scribeReceipts(baseline.id),
+  );
   const snapshot = await hub.clinical.commitYjsSnapshot(baseline.id, {
     expectedUpdatedAt: baseline.updatedAt,
     ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),

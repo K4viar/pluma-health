@@ -15,7 +15,8 @@
     "./qr-svg": "./src/qr-svg.ts",
     "./session-device": "./src/session-device.ts",
     "./audit-labels": "./src/audit-labels.ts",
-    "./csv": "./src/csv.ts"
+    "./csv": "./src/csv.ts",
+    "./text": "./src/text.ts"
   },
   "scripts": {
     "typecheck": "bun check"

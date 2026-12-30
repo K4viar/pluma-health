@@ -1,45 +1,64 @@
 import { currentLabTimeline } from "./lab-readers";
-import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
-import { normalizeMedicationSafetyText } from "@pluma/clinical-domain/medication-safety";
+import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 import {
   listPatientLabTimeline,
   labAvailableAt,
-  listPatientVitals,
   renalMeasurements,
 } from "@pluma/projections/longitudinal";
 import type { RxPatientContext } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import type { ClinicalContext } from "./context";
+import {
+  clinicalReviewStatus,
+  latestUnambiguousHeightCm,
+  requireUnconflictedClinicalStreams,
+  reviewedActiveSafetyLabels,
+  weightEvidence,
+  type ClinicalReviewKey,
+} from "./prescription-safety";
 import { prescribingLists, safetyChart } from "./safety-chart";
 
 export function encounterClinicalChart(context: ClinicalContext, id: string, active = true) {
   if (active) context.writePermission();
   const vault = context.vault;
   return vault.readConsistently(() => {
-    const encounter = context.require("consultation", id).entity;
+    const encounterRecord = context.require("consultation", id);
+    const encounter = encounterRecord.entity;
     const patient = context.patient(encounter.patientId);
     if (active && encounter.status !== "in_progress")
       throw new AppError("O atendimento já foi concluído.", 409);
     const timeline = currentLabTimeline(listPatientLabTimeline(vault, patient.id));
-    const chart = safetyChart(context, patient.id);
-    const vitals = listPatientVitals(vault, patient.id);
+    const summary = context.find("clinicalSummary", patient.id);
+    const safetyRecords = context.listIncludingDeleted("patientSafety", patient.id);
+    const vitalRecords = context.listIncludingDeleted("vitalSigns", patient.id);
+    requireUnconflictedClinicalStreams(context, [
+      patient.id,
+      encounterRecord.streamId,
+      ...(summary ? [summary.streamId] : []),
+      ...safetyRecords.map(({ streamId }) => streamId),
+      ...vitalRecords.map(({ streamId }) => streamId),
+    ]);
+    const chart = safetyChart(context, patient.id, { summaryRecord: summary, safetyRecords });
     const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
+    const reviewDay = encounter.consultationDate;
     return {
       encounter,
       patient,
       prescribing: prescribingLists(chart),
-      safetyLabels: chart.entries
-        .filter(
-          ({ category, status }) =>
-            status === "active" && (category === "problem" || category === "alert"),
-        )
-        .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
-        .map(({ label }) => normalizeMedicationSafetyText(label)),
+      safetyLabels: reviewedActiveSafetyLabels(chart.entries, reviewDay),
       labs: timeline
         .filter((entry) => labAvailableAt(entry, cutoff))
         .map(({ lab, latest }) => ({ ...lab, latest })),
-      vitals: vitals.filter(({ takenAt }) => Date.parse(takenAt) <= cutoff),
+      vitals: vitalRecords
+        .filter(({ deleted, entity }) => !deleted && Date.parse(entity.takenAt) <= cutoff)
+        .map(({ entity }) => entity)
+        .toSorted(
+          (a, b) => a.takenAt.localeCompare(b.takenAt) || a.createdAt.localeCompare(b.createdAt),
+        ),
+      weightKg: weightEvidence(vitalRecords, cutoff, clinicDate(new Date(cutoff).toISOString()))
+        .valueKg,
+      heightCm: latestUnambiguousHeightCm(vitalRecords, cutoff),
     };
   });
 }
@@ -50,7 +69,8 @@ export function rxPatient({
   prescribing,
   safetyLabels,
   labs,
-  vitals,
+  weightKg,
+  heightCm,
 }: ReturnType<typeof encounterClinicalChart>): RxPatientContext {
   const renal = renalMeasurements(labs, (lab) => lab.latest);
   const date = encounter.consultationDate;
@@ -58,30 +78,19 @@ export function rxPatient({
     Number(date.slice(0, 4)) -
     Number(patient.dateOfBirth.slice(0, 4)) -
     Number(date.slice(5) < patient.dateOfBirth.slice(5));
-  const weightKg = vitals.findLast((entry) => entry.weightKg != null)?.weightKg;
-  const heightCm = vitals.findLast((entry) => entry.heightCm != null)?.heightCm;
   const sex = patient.sexGender;
-  const reviewed = (
-    key: keyof NonNullable<typeof encounter.clinicalReview>,
-    affirmative: RegExp,
-  ) => {
-    if (safetyLabels.some((label) => affirmative.test(label))) return true;
-    const status = encounter.clinicalReview?.[key];
-    return status === "present" ? true : status === "absent" ? false : undefined;
+  const reviewed = (key: ClinicalReviewKey) => {
+    const status = clinicalReviewStatus(encounter, safetyLabels, date, key);
+    return status === "present" || status === "conflicting"
+      ? true
+      : status === "absent"
+        ? false
+        : undefined;
   };
-  const pregnant = reviewed(
-    "pregnancy",
-    /^(?:gestante|gestacao|gravidez)(?: em curso| confirmada)?$/u,
-  );
-  const lactating = reviewed("lactation", /^(?:lactante|amamentacao|lactacao)(?: em curso)?$/u);
-  const unstableCreatinine = reviewed(
-    "unstableCreatinine",
-    /\b(?:lesao renal aguda|creatinina instavel|aki|lra)\b/u,
-  );
-  const kidneyReplacementTherapy = reviewed(
-    "kidneyReplacementTherapy",
-    /^(?:hemodialise|dialise(?: peritoneal)?|terapia renal substitutiva)$/u,
-  );
+  const pregnant = reviewed("pregnancy");
+  const lactating = reviewed("lactation");
+  const unstableCreatinine = reviewed("unstableCreatinine");
+  const kidneyReplacementTherapy = reviewed("kidneyReplacementTherapy");
   return {
     patientId: PatientId.make(patient.id),
     encounterId: EncounterId.make(encounter.id),

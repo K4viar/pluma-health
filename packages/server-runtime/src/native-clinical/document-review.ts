@@ -1,12 +1,18 @@
 import { trackExamIssue } from "./exam-order-tracking";
-import { decorativeLetterhead } from "./letterhead-review";
-import { Schema } from "effect";
-import { isDeepStrictEqual } from "node:util";
 import {
-  parseClinicalEntity,
-  type ClinicalEntity,
-  type ClinicalRecord,
-} from "@pluma/clinical-facts/record";
+  assertPatientRecord,
+  assertUnconflictedStream,
+  buildDocumentRenderModel,
+  confirmReviewResponse,
+  decorativeLetterhead,
+  loadReviewedRecord,
+  readApprovedDocument,
+  readCurrentDocumentRevision,
+  reviewedDocumentPresentation,
+  type ReviewedRecord,
+} from "./document-output";
+import { Schema } from "effect";
+import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 import {
   prepareDocumentReviewSchema,
   confirmDocumentReviewSchema,
@@ -15,7 +21,6 @@ import {
   type DocumentIdentityState,
   type DocumentIssue,
   type DocumentKind,
-  type DocumentRenderModel,
   type DocumentOutput,
   type DocumentOutputInput,
   type PreparedDocumentSnapshot,
@@ -27,7 +32,6 @@ import { isValidCpf, normalizeCpf } from "@pluma/contracts/patient";
 import type { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import { clinicDate } from "@pluma/clinical-domain/clinic-calendar";
 import {
-  documentPurposeSections,
   normalizeDocumentPurpose,
   validateDocumentPurpose,
 } from "@pluma/clinical-domain/document-purpose";
@@ -42,9 +46,7 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { requirePrescriptionDelivery } from "../services/prescription-delivery";
 import { requirePrescriptionClinicalOutput } from "../services/prescription-output-safety";
 import { newId } from "@pluma/shared/ids";
-import { decodeClinicalRecord } from "@pluma/projections/record";
-import { nativeVaultReducer } from "@pluma/projections/system-audit";
-import type { Projection, Vault } from "@pluma/vault-store";
+import type { Vault } from "@pluma/vault-store";
 import { readLocalAuthStateReadonly, hasVaultSession } from "../auth/local-auth";
 import { stableId } from "../services/encounter-identity";
 import { requireWarningOverride } from "../services/prescription-review";
@@ -56,7 +58,8 @@ import { NativeLibrary } from "./library";
 import type { RichDocumentPurpose } from "@pluma/contracts/clinical/document-purpose";
 import type { EncounterDocumentKind } from "@pluma/contracts/clinical/encounter-documents";
 
-type ReviewedRecord = { [K in DocumentKind]: ClinicalRecord<K> }[DocumentKind];
+export { readApprovedDocument, readCurrentDocumentRevision, reviewedDocumentPresentation };
+
 type PreparedSource =
   | {
       protocol?: never;
@@ -119,196 +122,6 @@ function reviewMap(vault: Vault) {
     if (lease.expiresAt <= now || !activeSessions.has(lease.sessionId)) dropLease(map, key);
   }
   return map;
-}
-function conflict(context: ClinicalContext, streamId: string) {
-  if (context.vault.readStreamConflict(streamId))
-    throw new AppError("Conflito pendente de revisão neste registro.", 409);
-}
-function loadRecord(context: ClinicalContext, kind: DocumentKind, id: string): ReviewedRecord {
-  switch (kind) {
-    case "prescription":
-      return context.require(kind, id);
-    case "examRequest":
-      return context.require(kind, id);
-    case "medicalCertificate":
-      return context.require(kind, id);
-    case "encounterDocument":
-      return context.require(kind, id);
-  }
-  throw new AppError("Tipo de documento inválido.", 400);
-}
-function assertPatientRecord(context: ClinicalContext, record: ReviewedRecord, patientId: string) {
-  if (record.entity.patientId !== patientId)
-    throw new AppError("Documento não pertence ao paciente.", 409);
-  conflict(context, record.streamId);
-}
-function documentContent(record: ReviewedRecord): DocumentContent | null {
-  const issue = record.entity.issue;
-  if (!issue) return null;
-  switch (record.kind) {
-    case "prescription": {
-      const { medications, notes, outsideEncounterReason } = record.entity;
-      return {
-        kind: record.kind,
-        medications,
-        notes,
-        outsideEncounterReason,
-        purpose: { kind: "prescription" },
-      };
-    }
-    case "examRequest": {
-      const { requestedExams, clinicalIndication, notes, outsideEncounterReason, purpose } =
-        record.entity;
-      return purpose
-        ? {
-            kind: record.kind,
-            requestedExams,
-            clinicalIndication,
-            notes,
-            outsideEncounterReason,
-            purpose,
-          }
-        : null;
-    }
-    case "medicalCertificate": {
-      const { certificateType, body, startDate, durationDays, outsideEncounterReason, purpose } =
-        record.entity;
-      return purpose
-        ? {
-            kind: record.kind,
-            certificateType,
-            body,
-            startDate,
-            durationDays,
-            outsideEncounterReason,
-            purpose,
-          }
-        : null;
-    }
-    case "encounterDocument": {
-      const { title, kind: documentKind, templateId, contentJson, purpose } = record.entity;
-      return purpose
-        ? { kind: record.kind, title, documentKind, templateId, contentJson, purpose }
-        : null;
-    }
-  }
-  return null;
-}
-
-function model(
-  content: DocumentContent,
-  identity: DocumentIdentityState,
-  mode: PreparedDocumentSnapshot["mode"],
-  documentDate: string,
-): DocumentRenderModel {
-  const title =
-    content.kind === "prescription"
-      ? "Receita médica"
-      : content.kind === "examRequest"
-        ? "Solicitação de exames"
-        : content.kind === "encounterDocument"
-          ? content.title || "Registro clínico"
-          : (
-              {
-                attendance: "Declaração de comparecimento",
-                medical_leave: "Atestado médico de afastamento",
-                accompaniment: "Atestado de acompanhamento",
-                health_statement: "Atestado de saúde",
-                internal_legacy: "Registro clínico de atestado",
-              } as const
-            )[content.purpose.kind];
-  return { title, documentDate, identity, mode, sections: documentPurposeSections(content) };
-}
-function approvedModel(context: ClinicalContext, record: ReviewedRecord) {
-  const issue = record.entity.issue;
-  const content = documentContent(record);
-  if (
-    !issue ||
-    !content ||
-    issue.kind !== record.kind ||
-    !isDeepStrictEqual(issue.purpose, content.purpose) ||
-    context.intent(content) !== issue.contentDigest
-  )
-    throw new AppError(
-      "Revisão documental e autoria não confirmadas. Revise o documento antes de emitir.",
-      409,
-    );
-  return {
-    sourceHead: record.revision.head,
-    patientId: record.entity.patientId,
-    sourceUpdatedAt: record.entity.updatedAt,
-    issue,
-    model: model(content, issue.identity, issue.mode, issue.documentDate),
-  };
-}
-export function readCurrentDocumentRevision(context: ClinicalContext, input: DocumentOutputInput) {
-  const record = loadRecord(context, input.kind, input.sourceId);
-  context.patient(input.patientId);
-  assertPatientRecord(context, record, input.patientId);
-  context.expected(record.revision.head, input.expectedSourceHead);
-  const approved = approvedModel(context, record);
-  conflict(context, input.patientId);
-  if (approved.issue.layout) {
-    const layout = context.require("letterhead", approved.issue.layout.letterheadId);
-    conflict(context, layout.streamId);
-    if (layout.revision.head !== approved.issue.layout.sourceHead)
-      throw new AppError("O timbrado aprovado mudou. Revise novamente a emissão.", 409);
-  }
-  return approved;
-}
-export function readApprovedDocument(context: ClinicalContext, input: DocumentOutputInput) {
-  const approved = readCurrentDocumentRevision(context, input);
-  if (approved.issue.mode !== "electronic_candidate" || approved.issue.identity.kind !== "complete")
-    throw new AppError("O registro não foi revisado para emissão eletrônica.", 409);
-  return approved;
-}
-// The renderable identity and content are sealed together in the review. Never substitute
-// today's login, patient profile or mutable letterhead fields for the actual author/version.
-export function reviewedDocumentPresentation(
-  context: ClinicalContext,
-  approved: ReturnType<typeof readCurrentDocumentRevision>,
-): { title: string; lines: string[]; logoDataUrl?: string; marginMm?: number } {
-  const { model: renderModel, issue } = approved;
-  const identity = renderModel.identity;
-  if (identity.kind !== "complete") throw new AppError("Identificação documental incompleta.", 409);
-  const { issuer, subject, requester } = identity;
-  const profile = issuer.professionalProfile;
-  const lines = [
-    "Data: " + renderModel.documentDate,
-    "Emissão: " + issue.issuedAt,
-    "Versão: " + approved.sourceHead,
-    (subject.kind === "patient" ? "Paciente: " : "Acompanhante: ") + subject.person.name,
-    "CPF: " + subject.person.cpf,
-    ...(subject.kind === "patient" && subject.residentialAddress
-      ? ["Endereço: " + subject.residentialAddress]
-      : []),
-    ...(subject.kind === "patient" && requester.kind === "legal_representative"
-      ? ["Representante: " + requester.person.name, "CPF: " + requester.person.cpf]
-      : []),
-    "Médico: " + issuer.name + " - CRM/" + profile.crmUf + " " + profile.crmNumber,
-    "Registro profissional declarado no perfil; não consultado em cadastro externo.",
-    ...(profile.rqe.kind === "number" ? ["RQE: " + profile.rqe.number] : []),
-    "Endereço profissional: " + profile.address,
-    ...[profile.phone, profile.email].filter((value): value is string => !!value),
-    "",
-    ...renderModel.sections.flatMap((section) => [section.title, ...section.lines, ""]),
-  ];
-  if (!issue.layout) return { title: renderModel.title, lines };
-  const layout = context.require("letterhead", issue.layout.letterheadId);
-  if (
-    layout.revision.head !== issue.layout.sourceHead ||
-    context.vault.readStreamConflict(layout.streamId)
-  )
-    throw new AppError("O timbrado aprovado mudou. Revise novamente a emissão.", 409);
-  const l = layout.entity;
-  return {
-    title: renderModel.title,
-    // Formal layout is decorative. Its arbitrary subtitle/footer cannot add unreviewed
-    // diagnostic or prescribing claims, and its physician/contact fields cannot replace the issuer.
-    lines: ["Clínica (timbrado): " + l.clinicName, ...lines],
-    ...(l.logoDataUrl ? { logoDataUrl: l.logoDataUrl } : {}),
-    marginMm: l.marginMm,
-  };
 }
 export function readDocumentOutput(
   context: ClinicalContext,
@@ -376,65 +189,6 @@ export function readDocumentOutput(
     if (error instanceof AppError && error.status === 409) return blocked(error.message);
     throw error;
   }
-}
-function checkedHistoricalRecord(record: ClinicalRecord): ReviewedRecord {
-  switch (record.kind) {
-    case "prescription":
-      return {
-        ...record,
-        kind: record.kind,
-        entity: parseClinicalEntity(record.kind, record.entity),
-      };
-    case "examRequest":
-      return {
-        ...record,
-        kind: record.kind,
-        entity: parseClinicalEntity(record.kind, record.entity),
-      };
-    case "medicalCertificate":
-      return {
-        ...record,
-        kind: record.kind,
-        entity: parseClinicalEntity(record.kind, record.entity),
-      };
-    case "encounterDocument":
-      return {
-        ...record,
-        kind: record.kind,
-        entity: parseClinicalEntity(record.kind, record.entity),
-      };
-    default:
-      throw new AppError("Revisão documental indisponível.", 404);
-  }
-}
-export function readHistoricalDocumentRevision(
-  context: ClinicalContext,
-  input: { kind: DocumentKind; sourceId: string; sourceHead: string; patientId: string },
-) {
-  const record = loadRecord(context, input.kind, input.sourceId);
-  context.patient(input.patientId);
-  if (record.entity.patientId !== input.patientId)
-    throw new AppError("Documento não pertence ao paciente.", 404);
-  const projections = new Map<string, Projection>();
-  let previous: Projection | null = null;
-  for (const fact of context.vault.readStream(record.streamId)) {
-    const parent = fact.header.previousStreamHash;
-    const prior =
-      parent === undefined ? previous : parent === null ? null : projections.get(parent);
-    if (prior === undefined) throw new AppError("Histórico documental incompleto.", 409);
-    previous = nativeVaultReducer.reduce(prior, fact);
-    if (fact.contentHash === input.sourceHead) {
-      const historic = decodeClinicalRecord(previous.value);
-      if (historic.deleted || historic.kind !== input.kind || historic.entityId !== input.sourceId)
-        throw new AppError("Revisão documental indisponível.", 404);
-      const source = checkedHistoricalRecord(historic);
-      if (source.entity.patientId !== input.patientId)
-        throw new AppError("Documento não pertence ao paciente.", 404);
-      return approvedModel(context, source);
-    }
-    projections.set(fact.contentHash, previous);
-  }
-  throw new AppError("Revisão documental indisponível.", 404);
 }
 export function documentView<K extends DocumentKind>(record: ClinicalRecord<K>) {
   return { ...record.entity, sourceHead: record.revision.head };
@@ -561,9 +315,9 @@ export class NativeDocumentReviews {
     context.writePermission(content.kind);
     const editor = input.editorScope;
     const patient = context.patient(editor.patientId);
-    conflict(context, editor.patientId);
+    assertUnconflictedStream(context, editor.patientId);
     const all = context.listIncludingDeleted("consultation", editor.patientId);
-    for (const record of all) conflict(context, record.streamId);
+    for (const record of all) assertUnconflictedStream(context, record.streamId);
     const active = all.filter((r) => !r.deleted && r.entity.status === "in_progress");
     let consultationId: string | null = null;
     let encounterHead: string | null = null;
@@ -571,7 +325,7 @@ export class NativeDocumentReviews {
     let draftEpoch: readonly string[] = [];
     if (editor.kind === "active") {
       const encounter = context.require("consultation", editor.consultationId);
-      conflict(context, encounter.streamId);
+      assertUnconflictedStream(context, encounter.streamId);
       if (
         encounter.entity.patientId !== editor.patientId ||
         encounter.entity.status !== "in_progress" ||
@@ -591,7 +345,7 @@ export class NativeDocumentReviews {
               r.entity.consultationId === consultationId &&
               r.entity.formType === content.kind,
           );
-        for (const entry of allDrafts) conflict(context, entry.streamId);
+        for (const entry of allDrafts) assertUnconflictedStream(context, entry.streamId);
         draftEpoch = allDrafts.map((r) => r.revision.head).toSorted();
         const drafts = allDrafts.filter((r) => !r.deleted);
         if (drafts.length > 1)
@@ -606,13 +360,17 @@ export class NativeDocumentReviews {
       throw new AppError("Existe um atendimento ativo. Confira o contexto do documento.", 409);
     }
     if (input.reuseSource) {
-      const origin = loadRecord(context, input.reuseSource.kind, input.reuseSource.sourceId);
+      const origin = loadReviewedRecord(
+        context,
+        input.reuseSource.kind,
+        input.reuseSource.sourceId,
+      );
       assertPatientRecord(context, origin, editor.patientId);
       context.expected(origin.revision.head, input.reuseSource.sourceHead);
     }
     let target: ReviewedRecord | null = null;
     if (input.target.operation !== "create") {
-      target = loadRecord(context, content.kind, input.target.id);
+      target = loadReviewedRecord(context, content.kind, input.target.id);
       assertPatientRecord(context, target, editor.patientId);
       context.expected(target.revision.head, input.target.expectedSourceHead);
       context.expected(target.entity.updatedAt, input.target.expectedUpdatedAt);
@@ -658,14 +416,14 @@ export class NativeDocumentReviews {
       }
     }
     const targetEncounter = consultationId ? context.require("consultation", consultationId) : null;
-    if (targetEncounter) conflict(context, targetEncounter.streamId);
+    if (targetEncounter) assertUnconflictedStream(context, targetEncounter.streamId);
     if (content.kind !== "encounterDocument")
       expectEncounterContext(consultationId, content.outsideEncounterReason);
     const layout = input.letterheadId ? context.require("letterhead", input.letterheadId) : null;
     if (layout) {
       if (!layout.entity.sharedWithClinic && layout.entity.ownerUserId !== context.actor.id)
         throw new AppError("Timbrado indisponível.", 404);
-      conflict(context, layout.streamId);
+      assertUnconflictedStream(context, layout.streamId);
       context.expected(layout.revision.head, input.expectedLetterheadSourceHead ?? null);
     }
     return {
@@ -751,7 +509,12 @@ export class NativeDocumentReviews {
       if (decision.status === "blocked")
         issues.push({ code: decision.code, severity: "blocking", message: decision.guidance });
     }
-    const renderModel = model(content, verifiedIdentity, input.mode, documentDate);
+    const renderModel = buildDocumentRenderModel(
+      content,
+      verifiedIdentity,
+      input.mode,
+      documentDate,
+    );
     if (
       input.mode !== "clinical_record" &&
       [renderModel.title, ...renderModel.sections.flatMap((s) => [s.title, ...s.lines])].some(
@@ -868,7 +631,7 @@ export class NativeDocumentReviews {
     const replay = context.replay(command.kind, command.requestId, command);
     if (replay) {
       const saved = context.vault.readRequest(command.requestId)!;
-      return response(command.kind, replay.entity, saved.fact.contentHash);
+      return confirmReviewResponse(command.kind, replay.entity, saved.fact.contentHash);
     }
     const map = reviewMap(context.vault),
       lease = map.get(command.reviewId);
@@ -1060,21 +823,7 @@ export class NativeDocumentReviews {
     // stable review ID protect retries even if the HTTP response/transport fails.
     // A second requestId for a committed lease is rejected by the immutable issue
     // (below, source head changes for amendments, and create's ID is deterministic).
-    const saved = loadRecord(context, content.kind, id);
-    return response(saved.kind, saved.entity, saved.revision.head);
+    const saved = loadReviewedRecord(context, content.kind, id);
+    return confirmReviewResponse(saved.kind, saved.entity, saved.revision.head);
   }
 }
-
-function response(
-  kind: DocumentKind,
-  entity: ClinicalEntity<DocumentKind>,
-  sourceHead: string,
-): ConfirmDocumentReviewResult {
-  // Decode the discriminated result to ensure the returned revision exactly matches its schema.
-  return Schema.decodeUnknownSync(confirmResultSchema)({
-    kind,
-    entity: { ...entity, sourceHead },
-    sourceHead,
-  });
-}
-import { confirmDocumentReviewResultSchema as confirmResultSchema } from "@pluma/contracts/clinical/document-review";

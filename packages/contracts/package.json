@@ -85,7 +85,6 @@
     "./rx/prescription-safety": "./src/rx/prescription-safety.ts",
     "./rx/provider": "./src/rx/provider.ts",
     "./rx/regime": "./src/rx/regime.ts",
-    "./rx/sncr": "./src/rx/sncr.ts",
     "./schema-export": "./src/schema-export.ts"
   },
   "scripts": {

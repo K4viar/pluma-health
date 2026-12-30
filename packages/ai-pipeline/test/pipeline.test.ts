@@ -843,6 +843,15 @@ test("OpenMed-PII detector and d1-2B decision model route scores, extract via sc
   expect(overlapping.text).toBe("[PII_NAME_1]");
   expect(reidentifyText(overlapping.text, overlapping.map)).toBe(fullName);
 
+  const boundary = await deidentifyWithDetector(
+    "Anamnese da paciente Ana com análise de hemograma.",
+    async () => [{ text: "Ana", category: "name" }],
+  );
+  expect(boundary.text).toBe("Anamnese da paciente [PII_NAME_1] com análise de hemograma.");
+  expect(reidentifyText(boundary.text, boundary.map)).toBe(
+    "Anamnese da paciente Ana com análise de hemograma.",
+  );
+
   const cloudSpy = new MockLanguageModelV4({
     doGenerate: async ({ prompt }) => {
       expect(JSON.stringify(prompt)).not.toContain("Ana Pessoa");

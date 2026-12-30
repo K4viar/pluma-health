@@ -1,4 +1,4 @@
-import { decorativeLetterhead } from "./letterhead-review";
+import { decorativeLetterhead } from "./document-output";
 import { documentView, assertRichDocumentPurpose } from "./document-review";
 import { Schema } from "effect";
 import {
@@ -13,12 +13,13 @@ import {
 import { renderRichTextToHtml, withRenderedHtml } from "@pluma/clinical-domain/payload";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
+import { foldPtBr } from "@pluma/shared/text";
 import type { ClinicalContext } from "./context";
 import type { NativeEncounters } from "./encounters";
 import { NativeLibrary } from "./library";
 
 function normalize(text: string) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR").trim();
+  return foldPtBr(text).trim();
 }
 
 export class NativeEncounterDocuments {

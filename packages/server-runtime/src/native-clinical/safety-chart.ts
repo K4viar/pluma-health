@@ -1,10 +1,23 @@
+import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 import type { ReviewCategory, SafetyReviewState } from "@pluma/contracts/patient-safety";
 import type { ClinicalContext } from "./context";
 import { enrichPrescribingContext } from "@pluma/clinical-domain/prescription-assessment";
-export function safetyChart(context: ClinicalContext, patientId: string) {
-  const summaryRecord = context.find("clinicalSummary", patientId),
+export function safetyChart(
+  context: ClinicalContext,
+  patientId: string,
+  preloaded?: {
+    readonly summaryRecord?: ClinicalRecord<"clinicalSummary"> | null;
+    readonly safetyRecords?: readonly ClinicalRecord<"patientSafety">[];
+  },
+) {
+  const summaryRecord =
+      preloaded && "summaryRecord" in preloaded
+        ? (preloaded.summaryRecord ?? null)
+        : context.find("clinicalSummary", patientId),
     summary = summaryRecord?.entity;
-  const records = context.list("patientSafety", patientId);
+  const records = preloaded?.safetyRecords
+    ? preloaded.safetyRecords.filter((record) => !record.deleted)
+    : context.list("patientSafety", patientId);
   const conflicted = Boolean(
     (summaryRecord && context.vault.readStreamConflict(summaryRecord.streamId)) ||
     records.some((record) => context.vault.readStreamConflict(record.streamId)),

@@ -238,18 +238,27 @@ test("preserves known allergies/interactions and expands brand combination expos
 
 test("reproductive status remains explicit and conflict with a positive fact is not treated as absent", () => {
   for (const pregnancy of ["present", "conflicting"] as const)
-    expect(
-      assess(["Cozaar 50 mg"], { clinicalEvidence: { ...baseEvidence, pregnancy } }).alerts,
-    ).toContainEqual(alert("losartan_pregnancy", "blocking"));
+    for (const drug of [
+      "Cozaar 50 mg",
+      "Losartana 50 mg comprimido revestido",
+      "Losartana 50 mg cp",
+    ])
+      expect(
+        assess([drug], { clinicalEvidence: { ...baseEvidence, pregnancy } }).alerts,
+      ).toContainEqual(alert("losartan_pregnancy", "blocking"));
   expect(
     assess(["Hyzaar 50mg+12,5mg"], { clinicalEvidence: { ...baseEvidence, pregnancy: "unknown" } })
       .alerts,
   ).toContainEqual(alert("losartan_pregnancy_unknown", "warning"));
   expect(assess(["losartana"]).alerts).not.toContainEqual(alert("losartan_pregnancy", "blocking"));
+  for (const drug of ["Novalgina 1g", "Dipirona 500 mg cp"])
+    expect(
+      assess([drug], { clinicalEvidence: { ...baseEvidence, lactation: "unknown" } }).alerts,
+    ).toContainEqual(alert("metamizole_lactation_review", "warning"));
   expect(
-    assess(["Novalgina 1g"], { clinicalEvidence: { ...baseEvidence, lactation: "unknown" } })
+    assess(["Dipirona 500 mg cp"], { clinicalEvidence: { ...baseEvidence, pregnancy: "present" } })
       .alerts,
-  ).toContainEqual(alert("metamizole_lactation_review", "warning"));
+  ).toContainEqual(alert("metamizole_pregnancy_review", "warning"));
 });
 
 test("product-specific age and weight cautions use exact presentations and explicit unknowns", () => {

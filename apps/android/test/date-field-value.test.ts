@@ -7,9 +7,29 @@ describe("native date/time field values (F-38)", () => {
     expect(displayDateValue("14:30", "time")).toBe("14:30");
     expect(displayDateValue("2027-01-15 14:30", "datetime-space")).toBe("15/01/2027 às 14:30");
     expect(displayDateValue("2027-01-15T14:30", "datetime-t")).toBe("15/01/2027 às 14:30");
-    expect(displayDateValue("2027-01-15T14:30:00-03:00", "datetime-offset")).toBe(
+    expect(displayDateValue("2027-01-15T14:30:00-03:00", "datetime-offset", 180)).toBe(
       "15/01/2027 às 14:30",
     );
+    expect(displayDateValue("2027-01-15T17:30:00.000Z", "datetime-offset", 180)).toBe(
+      "15/01/2027 às 14:30",
+    );
+    expect(displayDateValue("2027-01-16T00:30:00.000Z", "datetime-offset", 180)).toBe(
+      "15/01/2027 às 21:30",
+    );
+    expect(pickerSeed("2027-01-15T17:30:00.000Z", "datetime-offset", 180)).toEqual({
+      year: 2027,
+      month: 1,
+      day: 15,
+      hour: 14,
+      minute: 30,
+    });
+    expect(pickerSeed("2027-01-16T00:30:00.000Z", "datetime-offset", 180)).toEqual({
+      year: 2027,
+      month: 1,
+      day: 15,
+      hour: 21,
+      minute: 30,
+    });
     expect(displayDateValue("", "date")).toBe("");
   });
 

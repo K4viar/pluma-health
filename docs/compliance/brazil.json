@@ -130,10 +130,6 @@
       "file": "apps/server/bun-test/prescription-provider.test.ts",
       "name": "regulated and unresolved prescriptions stay internal and never reach even a provider named sncr"
     },
-    "sncr-simulacao": {
-      "file": "packages/clinical-domain/test/sncr-simulation.test.ts",
-      "name": "reservation, issuance and cancellation are exact-intent operations and terminal numbers never return"
-    },
     "saida-formal": {
       "file": "apps/server/bun-test/native-document-output.test.ts",
       "name": "formal output gates paper/electronic/internal and freezes companion, issuer, identity and exact revision"
@@ -224,8 +220,8 @@
         "packages/clinical-domain/src/prescription-regime.ts#prescriptionDeliveryDecision",
         "packages/server-runtime/src/services/prescription-delivery.ts#requirePrescriptionDelivery"
       ],
-      "cases": ["simbolica", "externo", "regime-bloqueio", "sncr-simulacao", "saida-formal"],
-      "limit": "Catálogo curado, classificação conservadora, bloqueio de emissão regular para itens desconhecidos/regulados e simulação offline de numeração/cotas sem emitir números oficiais. Sem conexão, credenciais, homologação ou entrega real SNCR; fluxo externo regulamentar continua necessário."
+      "cases": ["simbolica", "externo", "regime-bloqueio", "saida-formal"],
+      "limit": "Catálogo curado, classificação conservadora e bloqueio de emissão regular para itens desconhecidos/regulados sem emitir números oficiais. Sem conexão, credenciais, homologação ou entrega real SNCR; fluxo externo regulamentar continua necessário."
     },
     {
       "id": "rx-ret",
@@ -241,7 +237,7 @@
         "packages/server-runtime/src/services/prescription-provider.ts#LocalSymbolicPrescriptionProvider",
         "packages/contracts/src/clinical/prescription.ts#prescriptionDispensationNotice"
       ],
-      "cases": ["simbolica", "regime-bloqueio", "sncr-simulacao"],
+      "cases": ["simbolica", "regime-bloqueio"],
       "limit": "A transição é representada separadamente, pela data civil de emissão. O Pluma não usa a dispensa temporária para declarar registro local apto à dispensação; os regimes desconhecidos ou sujeitos à retenção seguem bloqueados para emissão formal. Reconsultar Anvisa antes de habilitar qualquer fluxo.",
       "reviewBy": "2027-03-03"
     },

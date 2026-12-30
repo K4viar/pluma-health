@@ -87,7 +87,7 @@ function renalEvidence(labs: readonly TimedLab[], day: string) {
   return { egfr: egfr.value, evidence };
 }
 
-function weightEvidence(
+export function weightEvidence(
   records: readonly ClinicalRecord<"vitalSigns">[],
   now: number,
   day: string,
@@ -117,8 +117,31 @@ function weightEvidence(
   };
 }
 
-type ClinicalReviewKey = keyof NonNullable<Consultation["clinicalReview"]>;
-const positiveLabels = {
+export function latestUnambiguousHeightCm(
+  records: readonly ClinicalRecord<"vitalSigns">[],
+  now: number,
+): number | null {
+  const values = records
+    .filter((record) => !record.deleted)
+    .map(versionedVitalSigns)
+    .filter(({ takenAt, heightCm }) => Date.parse(takenAt) <= now && heightCm !== null)
+    .toSorted((a, b) => Date.parse(a.takenAt) - Date.parse(b.takenAt) || a.id.localeCompare(b.id));
+  const last = values.at(-1);
+  if (!last || last.heightCm === null) return null;
+  if (
+    values.some(
+      (other) =>
+        other.id !== last.id &&
+        Date.parse(other.takenAt) === Date.parse(last.takenAt) &&
+        other.heightCm !== last.heightCm,
+    )
+  )
+    return null;
+  return last.heightCm;
+}
+
+export type ClinicalReviewKey = keyof NonNullable<Consultation["clinicalReview"]>;
+export const positiveClinicalReviewLabels = {
   pregnancy: /^(?:gestante|gestacao|gravidez)(?: em curso| confirmada)?$/u,
   lactation: /^(?:lactante|amamentacao|lactacao)(?: em curso)?$/u,
   unstableCreatinine:
@@ -126,17 +149,50 @@ const positiveLabels = {
   kidneyReplacementTherapy: /^(?:hemodialise|dialise(?: peritoneal)?|terapia renal substitutiva)$/u,
 } satisfies Record<ClinicalReviewKey, RegExp>;
 
-function clinicalStatus(
+export function reviewedActiveSafetyLabels(
+  entries: readonly {
+    readonly category: string;
+    readonly status: string;
+    readonly onsetDate: string | null;
+    readonly label: string;
+  }[],
+  day: string,
+): string[] {
+  return entries
+    .filter(
+      ({ category, status, onsetDate }) =>
+        status === "active" &&
+        (category === "problem" || category === "alert") &&
+        (onsetDate === null || onsetDate <= day),
+    )
+    .toSorted((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
+    .map(({ label }) => normalizeMedicationSafetyText(label));
+}
+
+export function clinicalReviewStatus(
   encounter: Consultation | undefined,
   labels: readonly string[],
   currentDay: string,
   key: ClinicalReviewKey,
 ): PrescriptionClinicalEvidence["pregnancy"] {
-  const affirmative = labels.some((label) => positiveLabels[key].test(label));
+  const affirmative = labels.some((label) => positiveClinicalReviewLabels[key].test(label));
   const reviewed =
     encounter?.consultationDate === currentDay ? encounter.clinicalReview?.[key] : undefined;
   if (affirmative) return reviewed === "absent" ? "conflicting" : "present";
   return reviewed === "present" || reviewed === "absent" ? reviewed : "unknown";
+}
+
+export function requireUnconflictedClinicalStreams(
+  context: ClinicalContext,
+  streamIds: readonly string[],
+): void {
+  // A divergent stream projects its common ancestor. Never review a prescription
+  // against that older projection while a clinical alternative awaits reconciliation.
+  if (streamIds.some((streamId) => context.vault.readStreamConflict(streamId)))
+    throw new AppError(
+      "Há versões clínicas divergentes aguardando revisão. Resolva os conflitos do prontuário antes de prescrever.",
+      409,
+    );
 }
 
 function statusReference(
@@ -152,7 +208,7 @@ function statusReference(
         entity.status === "active" &&
         (entity.category === "problem" || entity.category === "alert") &&
         (entity.onsetDate === null || entity.onsetDate <= day) &&
-        positiveLabels[key].test(normalizeMedicationSafetyText(entity.label)),
+        positiveClinicalReviewLabels[key].test(normalizeMedicationSafetyText(entity.label)),
     )
     .toSorted((a, b) => a.entityId.localeCompare(b.entityId));
   const reviewed =
@@ -282,8 +338,6 @@ export function resolvePrescriptionSafety(
     const summary = context.find("clinicalSummary", patientId);
     const labRecords = context.listIncludingDeleted("labResult", patientId);
     const vitalRecords = context.listIncludingDeleted("vitalSigns", patientId);
-    // A divergent stream projects its common ancestor. Never review a prescription
-    // against that older projection while a clinical alternative awaits reconciliation.
     const clinicalStreams = [
       patientId,
       ...(encounterRecord ? [encounterRecord.streamId] : []),
@@ -292,28 +346,22 @@ export function resolvePrescriptionSafety(
       ...labRecords.map(({ streamId }) => streamId),
       ...vitalRecords.map(({ streamId }) => streamId),
     ];
-    if (clinicalStreams.some((streamId) => context.vault.readStreamConflict(streamId)))
-      throw new AppError(
-        "Há versões clínicas divergentes aguardando revisão. Resolva os conflitos do prontuário antes de prescrever.",
-        409,
-      );
+    requireUnconflictedClinicalStreams(context, clinicalStreams);
     const labs = reviewedLabs(labRecords, instant);
     const { egfr, evidence: renal } = renalEvidence(labs, day);
-    const labels = chart.entries
-      .filter(
-        ({ category, status, onsetDate }) =>
-          status === "active" &&
-          (category === "problem" || category === "alert") &&
-          (onsetDate === null || onsetDate <= day),
-      )
-      .map(({ label }) => normalizeMedicationSafetyText(label));
+    const labels = reviewedActiveSafetyLabels(chart.entries, day);
 
     const clinicalEvidence = {
       ageMonths,
-      pregnancy: clinicalStatus(encounter, labels, day, "pregnancy"),
-      lactation: clinicalStatus(encounter, labels, day, "lactation"),
-      unstableCreatinine: clinicalStatus(encounter, labels, day, "unstableCreatinine"),
-      kidneyReplacementTherapy: clinicalStatus(encounter, labels, day, "kidneyReplacementTherapy"),
+      pregnancy: clinicalReviewStatus(encounter, labels, day, "pregnancy"),
+      lactation: clinicalReviewStatus(encounter, labels, day, "lactation"),
+      unstableCreatinine: clinicalReviewStatus(encounter, labels, day, "unstableCreatinine"),
+      kidneyReplacementTherapy: clinicalReviewStatus(
+        encounter,
+        labels,
+        day,
+        "kidneyReplacementTherapy",
+      ),
       renal,
       weight: weightEvidence(vitalRecords, instant, day),
     } satisfies PrescriptionClinicalEvidence;

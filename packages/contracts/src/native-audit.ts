@@ -84,10 +84,24 @@ export const NativeSystemEventSchema = Schema.Union([
       format: Schema.Literals(["csv", "json"]),
       sourceSha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
       mappingSha256: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))),
+      resolutionsSha256: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+      ),
       createdCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
       replayedCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
       skippedCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
       failedCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+      results: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            rowIndex: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+            outcome: Schema.Literals(["created", "replayed", "skipped", "failed"]),
+            patientId: Schema.optionalKey(UuidString),
+          }),
+        )
+          .check(Schema.isMaxLength(500))
+          .pipe(Schema.mutable),
+      ),
     }),
   }),
   Schema.Struct({

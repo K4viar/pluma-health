@@ -396,7 +396,7 @@ describe("portability export and import routes", () => {
       const html = new TextDecoder().decode(htmlRaw);
       expect(html).toContain("Hepatite B");
       expect(html).toContain("CHA₂DS₂-VASc");
-      expect(html).toContain("creatinine");
+      expect(html).toContain("Creatinina");
 
       // Re-importing the exported ChartExport JSON is detected as duplicate CPF.
       const chartImportPreviewRes = await post("/api/imports/patients/preview", {
@@ -470,8 +470,37 @@ describe("portability export and import routes", () => {
       });
       expect(unresolvedRes.status).toBe(400);
 
-      // Stale digest after concurrent vault write -> 409.
-      await fixture.patient("11144477735");
+      // Unrelated concurrent patient creation (distinct name & CPF) does NOT invalidate previewDigest.
+      const unrelatedRes = await fixture.send("/api/patients", "POST", {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Carlos Não Relacionado",
+          dateOfBirth: "1985-06-10",
+          sexGender: "male",
+          documentId: "11144477735",
+        },
+      });
+      expect(unrelatedRes.status).toBe(201);
+      const afterUnrelatedRes = await post("/api/imports/patients/preview", {
+        format: "csv",
+        content: csv,
+      });
+      const afterUnrelated = Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(
+        await afterUnrelatedRes.json(),
+      );
+      expect(afterUnrelated.previewDigest).toBe(preview.previewDigest);
+
+      // Concurrent creation of a matching homonym DOES invalidate previewDigest -> 409.
+      const collidingPatientRes = await fixture.send("/api/patients", "POST", {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Novo Um",
+          dateOfBirth: "1991-03-15",
+          sexGender: "female",
+          documentId: "71428793860",
+        },
+      });
+      expect(collidingPatientRes.status).toBe(201);
       const staleRes = await post("/api/imports/patients/apply", {
         batchRequestId: crypto.randomUUID(),
         format: "csv",
@@ -481,7 +510,7 @@ describe("portability export and import routes", () => {
       });
       expect(staleRes.status).toBe(409);
 
-      // Re-preview after concurrent insert.
+      // Re-preview after colliding concurrent insert.
       const freshRes = await post("/api/imports/patients/preview", {
         format: "csv",
         content: csv,
@@ -491,7 +520,7 @@ describe("portability export and import routes", () => {
       );
       expect(fresh.previewDigest).not.toBe(preview.previewDigest);
 
-      // Apply with homonym="create" and duplicate_cpf="create" (must refuse duplicate CPF!).
+      // Apply with homonym="create" for rows 0 & 1 and duplicate_cpf="create" for row 2 (must refuse duplicate CPF!).
       const batchRequestId = crypto.randomUUID();
       const applyRes = await post("/api/imports/patients/apply", {
         batchRequestId,
@@ -499,6 +528,7 @@ describe("portability export and import routes", () => {
         content: csv,
         expectedPreviewDigest: fresh.previewDigest,
         resolutions: [
+          { rowIndex: 0, action: "create" },
           { rowIndex: 1, action: "create" },
           { rowIndex: 2, action: "create" },
         ],
@@ -514,6 +544,20 @@ describe("portability export and import routes", () => {
       expect(applied.results[2]?.outcome).toBe("failed");
       expect(applied.results[2]?.reason).toContain("CPF");
 
+      // Idempotent retry with DIFFERENT resolutions -> 409.
+      const mismatchedReplay = await post("/api/imports/patients/apply", {
+        batchRequestId,
+        format: "csv",
+        content: csv,
+        expectedPreviewDigest: fresh.previewDigest,
+        resolutions: [
+          { rowIndex: 0, action: "skip" },
+          { rowIndex: 1, action: "create" },
+          { rowIndex: 2, action: "create" },
+        ],
+      });
+      expect(mismatchedReplay.status).toBe(409);
+
       // Idempotent retry with exact same batchRequestId replays created rows without duplicating.
       const retryRes = await post("/api/imports/patients/apply", {
         batchRequestId,
@@ -521,6 +565,7 @@ describe("portability export and import routes", () => {
         content: csv,
         expectedPreviewDigest: fresh.previewDigest,
         resolutions: [
+          { rowIndex: 0, action: "create" },
           { rowIndex: 1, action: "create" },
           { rowIndex: 2, action: "create" },
         ],
@@ -533,11 +578,11 @@ describe("portability export and import routes", () => {
       expect(replayed.replayedCount).toBe(2);
       expect(replayed.failedCount).toBe(2);
 
-      // Verify total patient count: 2 seeded + 2 imported = 4.
+      // Verify total patient count: 3 seeded + 2 imported = 5.
       const afterList = Schema.decodeUnknownSync(patientListTotalSchema)(
         await (await fixture.send("/api/patients")).json(),
       );
-      expect(afterList.total).toBe(4);
+      expect(afterList.total).toBe(5);
 
       // Audit event contains batch metadata/counts only — ZERO plaintext patient PII.
       const auditEvents = Schema.decodeUnknownSync(auditEventListOutputSchema)(

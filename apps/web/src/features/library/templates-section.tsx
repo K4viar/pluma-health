@@ -49,7 +49,7 @@ import {
   trashLibraryTemplate,
   updateLibraryTemplate,
 } from "../../lib/api/library";
-import { CLINICAL_TEMPLATE_VARIABLES } from "../../lib/template-variables";
+import { CLINICAL_TEMPLATE_VARIABLES } from "@pluma/client-runtime/template-sections";
 import {
   LibraryCard,
   LibraryDialog,

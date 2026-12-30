@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   holdCompleted,
   rollingDelta,
-  shouldPulse,
   staggerDelayMs,
   holdProgress,
   pointInTriangle,
@@ -104,10 +103,7 @@ test("optimistic change rolls back visibly when persistence fails", async () => 
   expect(value).toBe("confirmado");
 });
 
-test("confirmation feedback: pulse once per change, rolling delta, capped stagger", () => {
-  expect(shouldPulse(null, 3)).toBe(false);
-  expect(shouldPulse(3, 3)).toBe(false);
-  expect(shouldPulse(3, 4)).toBe(true);
+test("confirmation feedback: rolling delta, capped stagger", () => {
   expect(rollingDelta(3, 5)).toEqual({ delta: 2, direction: "up" });
   expect(rollingDelta(5, 4)).toEqual({ delta: -1, direction: "down" });
   expect(rollingDelta(4, 4)).toEqual({ delta: 0, direction: null });

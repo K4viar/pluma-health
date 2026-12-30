@@ -9,7 +9,12 @@ import {
 import type { VitalSigns } from "@pluma/contracts/clinical-summary";
 import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
-import { labAnalyteLabel, labCollectionDateLabel, labValueLabel } from "./lab-review";
+import {
+  labAnalyteLabel,
+  labCollectionDateLabel,
+  labValueLabel,
+  parseLabReferenceBounds,
+} from "./lab-review";
 
 export type TrendLabRecord = PatientLongitudinalContext["labs"][number];
 
@@ -151,52 +156,21 @@ export function adultVitalReferenceBand(
   return adultVitalBands[metricId] ?? null;
 }
 
-function parseLocaleDecimal(raw: string): number {
-  const value = Number(raw.replace(",", "."));
-  return Number.isFinite(value) ? value : Number.NaN;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 export function parseReferenceRange(
   text: string | null | undefined,
   unit?: string | null,
 ): TrendReferenceBand | null {
   const raw = text?.trim();
-  if (!raw || /[;:\n]/u.test(raw)) return null;
-  let cleaned = raw;
-  const trimmedUnit = unit?.trim();
-  if (trimmedUnit) {
-    cleaned = cleaned.replace(new RegExp(`\\s*${escapeRegExp(trimmedUnit)}$`, "iu"), "").trim();
-  }
-  const between = /^(\d+(?:[.,]\d+)?)\s*(?:a|ate|até|-|–)\s*(\d+(?:[.,]\d+)?)$/iu.exec(cleaned);
-  if (between?.[1] && between[2]) {
-    const low = parseLocaleDecimal(between[1]);
-    const high = parseLocaleDecimal(between[2]);
-    if (Number.isFinite(low) && Number.isFinite(high) && low < high) {
-      return { low, high, label: raw, note: "Referência registrada no laudo importado." };
-    }
-    return null;
-  }
-  const upper = /^(?:<=|≤|<|inferior a|menor que|ate|até)\s*(\d+(?:[.,]\d+)?)$/iu.exec(cleaned);
-  if (upper?.[1]) {
-    const high = parseLocaleDecimal(upper[1]);
-    if (Number.isFinite(high)) {
-      return { low: null, high, label: raw, note: "Referência registrada no laudo importado." };
-    }
-    return null;
-  }
-  const lower = /^(?:>=|≥|>|superior a|maior que|acima de)\s*(\d+(?:[.,]\d+)?)$/iu.exec(cleaned);
-  if (lower?.[1]) {
-    const low = parseLocaleDecimal(lower[1]);
-    if (Number.isFinite(low)) {
-      return { low, high: null, label: raw, note: "Referência registrada no laudo importado." };
-    }
-    return null;
-  }
-  return null;
+  if (!raw) return null;
+  const bounds = parseLabReferenceBounds(raw, unit, { allowRelativeWords: true });
+  if (!bounds) return null;
+  if (bounds.low !== null && bounds.high !== null && bounds.low >= bounds.high) return null;
+  return {
+    low: bounds.low,
+    high: bounds.high,
+    label: raw,
+    note: "Referência registrada no laudo importado.",
+  };
 }
 
 function chartableValue(value: unknown): value is number {

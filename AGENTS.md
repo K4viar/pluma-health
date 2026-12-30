@@ -65,7 +65,7 @@ Read the matching doc before changing code in that area:
 | Local, LAN, Tailscale & QR access | [access-local.md](docs/access-local.md) |
 | Security boundaries & compliance claims | [security-compliance.md](docs/security-compliance.md) |
 | Multiplatform parity (Web / Electron / Android) | [multiplatform-parity.md](docs/architecture/multiplatform-parity.md) |
-| UI design rules (unslop + interaction details guides) & UI audit | [guia-ui-unslop.md](docs/design/guia-ui-unslop.md), [guia-ui-detalhes.md](docs/design/guia-ui-detalhes.md), [auditoria-ui-2026-12-24.md](docs/design/auditoria-ui-2026-12-24.md) |
+| UI design rules (unslop + interaction details guides) | [guia-ui-unslop.md](docs/design/guia-ui-unslop.md), [guia-ui-detalhes.md](docs/design/guia-ui-detalhes.md) |
 
 ## Scope and stack
 
@@ -282,5 +282,3 @@ Before calling a feature or fix done, check every surface that applies:
   calibrated Argon2id per assertion. Never weaken production KDF bounds to speed up tests.
 - Preserve unrelated work. Manage background services as described above. Do not commit or push
   unless explicitly asked.
-
-For the web production build, use the existing workspace build command. Keep strict cached AOT and the original Node path byte-equivalent, including the OCR/PDF/Lean resources. Do not share executable caches or enable Windows AOT automatically. See [Vite builder operation and verification](docs/architecture/vite-builder.md).

@@ -65,9 +65,9 @@ import {
 } from "../../lib/api";
 import { consultationDraftLabel } from "./helpers";
 import {
+  collectPendingScribeReceiptIds,
   finishNoteReceipts,
   insertScribeDecision,
-  noteReceiptIds,
   scribeNoteVersion,
   withheldScribeReceiptIds,
   withheldScribeReceiptsNotice,
@@ -80,7 +80,7 @@ import {
   buildClinicalEditorVariables,
   buildClinicalVariableMap,
   resolveTemplateVariables,
-} from "../../lib/template-variables";
+} from "@pluma/client-runtime/template-sections";
 import { ClinicalDraftShortcut, ReturnPlanCopy } from "./return-plan-copy";
 import { EncounterCompletionReview } from "./encounter-completion-review";
 import type { Patient } from "./types";
@@ -405,10 +405,13 @@ function EncounterNoteEditor({
             realtime.getConnectionState() !== "connected"
           )
             throw new Error("O editor perdeu a conexão antes do salvamento.");
-          const receiptIds = noteReceiptIds(realtime.doc, {
-            epoch,
-            choiceAt: encounter.aiPreferenceRecordedAt ?? null,
-          });
+          const receiptIds = await collectPendingScribeReceiptIds(
+            realtime.doc,
+            { epoch, choiceAt: encounter.aiPreferenceRecordedAt ?? null },
+            encounter.id,
+            encounter.patientId,
+            () => clinicalApi.scribeReceipts(encounter.id),
+          );
           const snapshot = await clinicalApi.commitYjsSnapshot(encounter.id, {
             expectedUpdatedAt: encounter.updatedAt,
             ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),

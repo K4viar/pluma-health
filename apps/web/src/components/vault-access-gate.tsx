@@ -211,8 +211,9 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
             !recordedMutationsRef.current.has(mutation),
         );
       for (const mutation of pending) recordedMutationsRef.current.add(mutation);
-      if (pending.length > 0) {
-        webPendingWrites.markInterrupted(pending.length, lastIdentityRef.current);
+      const total = pending.length + webPendingWrites.inFlightCount();
+      if (total > 0) {
+        webPendingWrites.markInterrupted(total, lastIdentityRef.current);
       }
     };
     const onOffline = () => {

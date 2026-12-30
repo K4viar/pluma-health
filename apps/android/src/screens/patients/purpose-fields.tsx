@@ -2,7 +2,11 @@ import { Field, Message, Section, SwitchRow } from "../../ui";
 import { DateField } from "../../date-field";
 import { Choices } from "../controls";
 import {
-  absentDiagnosisDisclosure,
+  selectDiagnosisDisclosureKind,
+  updateCertificatePurposeField,
+  updateRichPurposeField,
+} from "@pluma/client-runtime/document-review-ui";
+import {
   renewDiagnosisDisclosure,
   type CertificatePurpose,
   type DiagnosisDisclosure,
@@ -20,19 +24,8 @@ export function DiagnosisDisclosureFields({
   disabled: boolean;
   requestOnly?: boolean;
 }) {
-  const choose = (kind: DiagnosisDisclosure["kind"]) => {
-    if (kind === "requested")
-      onChange({
-        kind,
-        requester: "patient",
-        writtenConsentRecorded: false,
-        diagnosisText: "",
-        code: null,
-      });
-    else if (!requestOnly && (kind === "legal_duty" || kind === "just_cause"))
-      onChange({ kind, basis: "", diagnosisText: "", code: null });
-    else onChange(absentDiagnosisDisclosure);
-  };
+  const choose = (kind: DiagnosisDisclosure["kind"]) =>
+    onChange(selectDiagnosisDisclosureKind(kind, requestOnly));
   return (
     <Section title="Divulgação de diagnóstico/CID">
       <Choices
@@ -246,13 +239,9 @@ export function CertificatePurposeFields({
             multiline
             editable={!disabled}
             onChangeText={(finality) =>
-              onChange({
-                ...purpose,
-                finality,
-                ordinaryHealthStatementConfirmed: false,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-                minimumNecessaryConfirmed: false,
-              })
+              onChange(
+                updateCertificatePurposeField(purpose, { kind: "finality", value: finality }),
+              )
             }
           />
           <Field
@@ -262,12 +251,9 @@ export function CertificatePurposeFields({
             multiline
             editable={!disabled}
             onChangeText={(assessment) =>
-              onChange({
-                ...purpose,
-                assessment,
-                ordinaryHealthStatementConfirmed: false,
-                minimumNecessaryConfirmed: false,
-              })
+              onChange(
+                updateCertificatePurposeField(purpose, { kind: "assessment", value: assessment }),
+              )
             }
           />
           <SwitchRow
@@ -316,12 +302,7 @@ export function RichPurposeFields({
             multiline
             editable={!disabled}
             onChangeText={(destination) =>
-              onChange({
-                ...purpose,
-                destination,
-                minimumNecessaryConfirmed: false,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-              })
+              onChange(updateRichPurposeField(purpose, { kind: "destination", value: destination }))
             }
           />
           <Field
@@ -375,12 +356,7 @@ export function RichPurposeFields({
             maxLength={500}
             editable={!disabled}
             onChangeText={(addressee) =>
-              onChange({
-                ...purpose,
-                addressee,
-                minimumNecessaryConfirmed: false,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-              })
+              onChange(updateRichPurposeField(purpose, { kind: "addressee", value: addressee }))
             }
           />
           <Field
@@ -390,13 +366,7 @@ export function RichPurposeFields({
             multiline
             editable={!disabled}
             onChangeText={(finality) =>
-              onChange({
-                ...purpose,
-                finality,
-                notExpertAssessmentConfirmed: false,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-                minimumNecessaryConfirmed: false,
-              })
+              onChange(updateRichPurposeField(purpose, { kind: "finality", value: finality }))
             }
           />
           <DateField

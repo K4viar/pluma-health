@@ -79,13 +79,21 @@ export class ClinicalContext {
   find<K extends ClinicalRecordKind>(kind: K, id: string): ClinicalRecord<K> | null {
     return getClinicalRecord(this.vault, kind, id);
   }
-  clinicalSourceHead(record: ClinicalRecord): string {
+  clinicalSourceFact(record: ClinicalRecord): { head: string; factId: string } {
+    if (record.revision.version <= 1) {
+      return { head: record.revision.head, factId: record.revision.factId };
+    }
     const facts = this.vault.readStream(record.streamId);
     for (let i = facts.length - 1; i >= 0; i--) {
       const fact = facts[i]!;
-      if (!deliveryEventTypes.has(fact.content.type)) return fact.contentHash;
+      if (!deliveryEventTypes.has(fact.content.type)) {
+        return { head: fact.contentHash, factId: fact.header.factId };
+      }
     }
-    return record.revision.head;
+    return { head: record.revision.head, factId: record.revision.factId };
+  }
+  clinicalSourceHead(record: ClinicalRecord): string {
+    return this.clinicalSourceFact(record).head;
   }
   require<K extends ClinicalRecordKind>(kind: K, id: string): ClinicalRecord<K> {
     const record = this.find(kind, id);

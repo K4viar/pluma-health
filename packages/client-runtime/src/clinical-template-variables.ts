@@ -91,9 +91,10 @@ export function resolveTemplateVariables(
   values: Record<string, string>,
 ): RichTextContent {
   const resolveText = (text: string) =>
-    text.replace(/\{\{\s*([^{}]+?)\s*\}\}/gu, (token: string, key: string) =>
-      Object.hasOwn(values, key) ? values[key] || token : token,
-    );
+    text.replace(/\{\{([^{}]+)\}\}/gu, (token: string, rawKey: string) => {
+      const key = rawKey.trim();
+      return key && Object.hasOwn(values, key) ? values[key] || token : token;
+    });
 
   const resolveNode = (node: JsonValue): JsonValue[] => {
     if (!node || typeof node !== "object" || Array.isArray(node)) return [node];

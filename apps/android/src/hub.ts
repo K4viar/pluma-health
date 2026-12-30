@@ -166,15 +166,14 @@ export function makeHub(
       if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
       if (response.status === 401 || response.status === 423)
         for (const observer of denied) observer();
+      const isJson = (response.headers.get("content-type") ?? "")
+        .toLowerCase()
+        .includes("application/json");
       if (
         !captureOnly &&
         (response.status === 502 ||
-          response.status === 503 ||
           response.status === 504 ||
-          (response.status === 404 &&
-            !(response.headers.get("content-type") ?? "")
-              .toLowerCase()
-              .includes("application/json")))
+          ((response.status === 404 || response.status === 503) && !isJson))
       )
         for (const observer of transportErrors) observer();
       return response;

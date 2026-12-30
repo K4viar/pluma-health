@@ -1015,13 +1015,15 @@ export function PrescriptionPanel({
                       <FilePenLine size={16} /> Editar com revisão
                     </Button>
                   ) : null}
-                  <DocumentDeliveryToggle
-                    documentType="prescription"
-                    documentId={prescription.id}
-                    deliveredAt={prescription.deliveredAt}
-                    canWrite={canWrite}
-                    onUpdated={onSaved}
-                  />
+                  {prescription.issue?.mode !== "clinical_record" ? (
+                    <DocumentDeliveryToggle
+                      documentType="prescription"
+                      documentId={prescription.id}
+                      deliveredAt={prescription.deliveredAt}
+                      canWrite={canWrite}
+                      onUpdated={onSaved}
+                    />
+                  ) : null}
                   <a
                     className="no-print self-center text-sm font-medium text-clinical-primary hover:underline"
                     href={`/print/prescriptions/${prescription.id}`}

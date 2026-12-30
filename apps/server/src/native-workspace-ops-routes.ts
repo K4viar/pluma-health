@@ -185,11 +185,13 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
   });
   app.get("/api/trash", async (c) => {
     const filter = Schema.decodeUnknownSync(trashFilter)(c.req.query());
-    return c.json({ items: await read(c, (ops) => ops.listTrash(filter)) });
+    const permission = filter.entityType === "appointment" ? "schedule:write" : "records:read";
+    return c.json({ items: await work(c, permission, (ops) => ops.listTrash(filter)) });
   });
   app.post("/api/trash/restore", async (c) => {
     const input = await body(c, restoreInput);
-    await write(c, (ops) => ops.restoreFromTrash(input.entityType, input.entityId));
+    const permission = input.entityType === "appointment" ? "schedule:write" : "clinical:write";
+    await work(c, permission, (ops) => ops.restoreFromTrash(input.entityType, input.entityId));
     return c.json(ok);
   });
 

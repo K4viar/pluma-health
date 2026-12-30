@@ -2,9 +2,16 @@ import { useMutation } from "@tanstack/react-query";
 import { Download, Upload } from "lucide-react";
 import { useState } from "react";
 import {
+  buildPatientImportApplyInput,
+  buildPatientImportErrorCsv,
+  detectPatientImportFormat,
+  emptyPatientImportMapping,
   patientImportFieldKeys,
   patientImportFieldLabels,
+  patientImportOutcomeLabels,
   requiredPatientImportFields,
+  setPatientImportResolution,
+  unresolvedPatientImportHomonyms,
 } from "@pluma/client-runtime/operations/imports";
 import type {
   PatientImportApplyOutput,
@@ -13,7 +20,6 @@ import type {
   PatientImportPreviewOutput,
   PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
-import { formatCsvDocument } from "@pluma/shared/csv";
 import { Dialog } from "@pluma/ui";
 import { Button, Field, Select } from "../../components/ui/primitives";
 import {
@@ -25,13 +31,6 @@ import {
 type WizardStep = 1 | 2 | 3 | 4;
 
 const maxFileBytes = 2 * 1024 * 1024;
-
-const outcomeLabels: Record<PatientImportApplyOutput["results"][number]["outcome"], string> = {
-  created: "Criado",
-  replayed: "Reaproveitado",
-  skipped: "Ignorado",
-  failed: "Falha",
-};
 
 export function PatientImportDialog({
   onClose,
@@ -45,16 +44,7 @@ export function PatientImportDialog({
   const [format, setFormat] = useState<PatientImportFormat>("csv");
   const [content, setContent] = useState("");
   const [fileError, setFileError] = useState("");
-  const [mapping, setMapping] = useState<PatientImportMapping>({
-    fullName: "",
-    cpf: "",
-    birthDate: "",
-    sex: "",
-    phone: "",
-    email: "",
-    address: "",
-    notes: "",
-  });
+  const [mapping, setMapping] = useState<PatientImportMapping>(emptyPatientImportMapping);
   const [preview, setPreview] = useState<PatientImportPreviewOutput | null>(null);
   const [batchRequestId, setBatchRequestId] = useState<string>(() => crypto.randomUUID());
   const [resolutions, setResolutions] = useState<Record<number, PatientImportResolutionAction>>({});
@@ -80,18 +70,16 @@ export function PatientImportDialog({
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!preview) throw new Error("Gere a pré-visualização antes de aplicar.");
-      const payloadResolutions = Object.entries(resolutions).map(([rowIndex, action]) => ({
-        rowIndex: Number(rowIndex),
-        action,
-      }));
-      return applyPatientImport({
-        batchRequestId,
-        format,
-        content,
-        mapping,
-        expectedPreviewDigest: preview.previewDigest,
-        resolutions: payloadResolutions,
-      });
+      return applyPatientImport(
+        buildPatientImportApplyInput({
+          batchRequestId,
+          format,
+          content,
+          mapping,
+          preview,
+          resolutions,
+        }),
+      );
     },
     onSuccess: async (data) => {
       setResult(data);
@@ -104,8 +92,7 @@ export function PatientImportDialog({
 
   const pending = previewMutation.isPending || applyMutation.isPending;
 
-  const homonymRows = preview?.rows.filter((row) => row.status === "homonym_warning") ?? [];
-  const unresolvedHomonyms = homonymRows.filter((row) => !resolutions[row.rowIndex]);
+  const unresolvedHomonyms = unresolvedPatientImportHomonyms(preview, resolutions);
   const failedResults = result?.results.filter((item) => item.outcome === "failed") ?? [];
 
   async function handleFileChange(file: File | undefined) {
@@ -126,38 +113,19 @@ export function PatientImportDialog({
       return;
     }
     const text = await file.text();
-    const detectedFormat: PatientImportFormat = file.name.toLowerCase().endsWith(".json")
-      ? "json"
-      : "csv";
+    const detectedFormat = detectPatientImportFormat(file.name, file.type);
     setFileName(file.name);
     setFormat(detectedFormat);
     setContent(text);
     setPreview(null);
-    setMapping({
-      fullName: "",
-      cpf: "",
-      birthDate: "",
-      sex: "",
-      phone: "",
-      email: "",
-      address: "",
-      notes: "",
-    });
+    setMapping(emptyPatientImportMapping());
     setResolutions({});
     setResult(null);
   }
 
   function downloadErrorCsv() {
     if (!result || !preview) return;
-    const rows = failedResults.map((item) => {
-      const previewRow = preview.rows.find((row) => row.rowIndex === item.rowIndex);
-      return [
-        String(item.rowIndex + 1),
-        previewRow?.sourceSummary ?? "",
-        item.reason ?? "Falha ao importar",
-      ];
-    });
-    const csv = formatCsvDocument(["Linha", "Resumo", "Erro"], rows, true);
+    const csv = buildPatientImportErrorCsv(preview, result);
     downloadBinaryFile(
       "linhas-com-erro-importacao.csv",
       new TextEncoder().encode(csv),
@@ -380,15 +348,9 @@ export function PatientImportDialog({
                             disabled={pending}
                             onChange={(event) => {
                               const value = event.target.value;
-                              setResolutions((previous) => {
-                                const updated = { ...previous };
-                                if (value === "create" || value === "skip") {
-                                  updated[row.rowIndex] = value;
-                                } else {
-                                  delete updated[row.rowIndex];
-                                }
-                                return updated;
-                              });
+                              setResolutions((previous) =>
+                                setPatientImportResolution(previous, row.rowIndex, value),
+                              );
                             }}
                           >
                             <option value="">Escolher...</option>
@@ -476,7 +438,7 @@ export function PatientImportDialog({
                         {item.rowIndex + 1}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 font-medium text-clinical-text">
-                        {outcomeLabels[item.outcome]}
+                        {patientImportOutcomeLabels[item.outcome]}
                       </td>
                       <td className="px-3 py-2 text-clinical-muted">
                         {item.reason ?? (item.patientId ? `ID: ${item.patientId}` : "—")}

@@ -3,61 +3,18 @@ import type {
   ChartExportRecipient,
   ChartExportRedactionItem,
 } from "@pluma/contracts/chart-export";
+import {
+  formatLabValue as formatStructuredLabValue,
+  labAnalyteLabel,
+} from "@pluma/contracts/clinical/lab-measurement";
+import { stripDiacritics } from "@pluma/shared/text";
 import { renderRichTextToHtml } from "./payload";
 
-export const chartExportRecipientLabels: Record<ChartExportRecipient, string> = {
+const chartExportRecipientLabels: Record<ChartExportRecipient, string> = {
   patient: "Cópia para o paciente",
   referral: "Encaminhamento clínico",
   legal_archive: "Arquivo legal",
   internal_full: "Interno completo",
-};
-
-export const chartExportRecipientSummaries: Record<
-  ChartExportRecipient,
-  { readonly includes: readonly string[]; readonly excludes: readonly string[] }
-> = {
-  patient: {
-    includes: [
-      "Dados cadastrais do paciente, perfil ampliado (vacinas, história familiar, consentimentos)",
-      "Resumo clínico, alergias/segurança, sinais vitais, exames laboratoriais e escores aceitos",
-      "Plano de cuidado, atendimentos, documentos, receitas, pedidos de exame, atestados e revisões",
-      "Manifesto de anexos com SHA-256 (e arquivos originais assinados no pacote ZIP)",
-    ],
-    excludes: [
-      "Logs administrativos e cadeias internas de auditoria",
-      "Canal e detalhes de captação/marketing",
-      "Telefones de terceiros/acompanhantes",
-    ],
-  },
-  referral: {
-    includes: [
-      "Dados cadastrais essenciais e perfil clínico ampliado (vacinas, história familiar, metas)",
-      "Resumo clínico, alergias/segurança, sinais vitais, exames laboratoriais e escores aceitos",
-      "Plano de cuidado, atendimentos, documentos, receitas, pedidos de exame, atestados e revisões",
-      "Manifesto de anexos com SHA-256 (e arquivos originais assinados no pacote ZIP)",
-    ],
-    excludes: [
-      "Logs administrativos e cadeias internas de auditoria",
-      "Canal e detalhes de captação/marketing",
-      "Telefones de terceiros/acompanhantes",
-    ],
-  },
-  legal_archive: {
-    includes: [
-      "Prontuário completo v2 e perfil ampliado sem omissões de captação ou acompanhantes",
-      "Anexos originais assinados (PDF e assinatura destacada .p7s) com hashes SHA-256 no pacote ZIP",
-      "Logs de auditoria (quando o usuário possui permissão de leitura de auditoria)",
-    ],
-    excludes: ["Gravações de áudio volumosas em base64 (use o download individual no prontuário)"],
-  },
-  internal_full: {
-    includes: [
-      "Prontuário completo v2 e perfil ampliado integral",
-      "Logs completos de auditoria e trilha de revisões clínicas (requer permissão de auditoria)",
-      "Anexos originais assinados e manifesto SHA-256 no pacote ZIP",
-    ],
-    excludes: ["Gravações de áudio volumosas em base64 (use o download individual no prontuário)"],
-  },
 };
 
 export function applyChartExportMinimization(
@@ -125,9 +82,7 @@ export function applyChartExportMinimization(
 }
 
 export function sanitizeBundleFileName(value: string): string {
-  const cleaned = value
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
+  const cleaned = stripDiacritics(value)
     .replace(/[/\\:*?"<>|\p{Cc}]+/gu, "-")
     .replace(/\.\.+/gu, ".")
     .replace(/[^A-Za-z0-9._-]+/gu, "-")
@@ -160,6 +115,56 @@ const safetyCategoryLabels: Record<string, string> = {
   problem: "Problema",
   medication: "Medicamento",
   alert: "Alerta",
+};
+
+const safetyStatusLabels: Record<string, string> = {
+  active: "Ativo",
+  resolved: "Resolvido",
+  refuted: "Refutado",
+  inactive: "Inativo",
+};
+
+const carePlanStatusLabels: Record<string, string> = {
+  active: "Ativa",
+  in_progress: "Em andamento",
+  achieved: "Alcançada",
+  completed: "Concluída",
+  done: "Concluída",
+  paused: "Pausada",
+  cancelled: "Cancelada",
+};
+
+const encounterStatusLabels: Record<string, string> = {
+  in_progress: "Em andamento",
+  completed: "Concluído",
+};
+
+const encounterModalityLabels: Record<string, string> = {
+  in_person: "Presencial",
+  telemedicine: "Telemedicina",
+};
+
+const encounterDocumentKindLabels: Record<string, string> = {
+  report: "Relatório",
+  referral: "Encaminhamento",
+  declaration: "Declaração",
+  summary: "Resumo",
+  other: "Outro",
+};
+
+const phoneKindLabels: Record<string, string> = {
+  mobile: "Celular",
+  home: "Residencial",
+  work: "Comercial",
+  other: "Outro",
+};
+
+const scoreSeverityLabels: Record<string, string> = {
+  low: "Baixo",
+  moderate: "Moderado",
+  high: "Alto",
+  critical: "Crítico",
+  info: "Informativo",
 };
 
 const certificateTypeLabels: Record<string, string> = {
@@ -218,8 +223,9 @@ function safeRichHtml(content: Parameters<typeof renderRichTextToHtml>[0] | null
 }
 
 function formatLabValue(value: ChartExport["labResults"][number]["value"]): string {
-  if (typeof value === "number" || typeof value === "string") return String(value);
-  return JSON.stringify(value);
+  return formatStructuredLabValue(value, (number) =>
+    number.toLocaleString("pt-BR", { maximumSignificantDigits: 21 }),
+  );
 }
 
 export function renderReadableChartHtml(chart: ChartExport): string {
@@ -262,7 +268,10 @@ export function renderReadableChartHtml(chart: ChartExport): string {
         fieldRow(
           "Telefones adicionais",
           ext.additionalPhones
-            .map((p) => `${p.countryCode ? `${p.countryCode} ` : ""}${p.number} (${p.kind})`)
+            .map(
+              (p) =>
+                `${p.countryCode ? `${p.countryCode} ` : ""}${p.number} (${phoneKindLabels[p.kind] ?? p.kind})`,
+            )
             .join("; "),
         ),
         fieldRow("História familiar", ext.familyHistory),
@@ -285,7 +294,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       ? `<table><thead><tr><th>Categoria</th><th>Item</th><th>Status</th><th>Início</th><th>Detalhes</th></tr></thead><tbody>${chart.patientSafetyEntries
           .map(
             (entry) =>
-              `<tr><td>${escapeHtml(safetyCategoryLabels[entry.category] ?? entry.category)}</td><td>${escapeHtml(entry.label)}</td><td>${escapeHtml(entry.status)}</td><td>${escapeHtml(formatDatePt(entry.onsetDate))}</td><td>${escapeHtml(entry.details || "—")}</td></tr>`,
+              `<tr><td>${escapeHtml(safetyCategoryLabels[entry.category] ?? entry.category)}</td><td>${escapeHtml(entry.label)}</td><td>${escapeHtml(safetyStatusLabels[entry.status] ?? entry.status)}</td><td>${escapeHtml(formatDatePt(entry.onsetDate))}</td><td>${escapeHtml(entry.details || "—")}</td></tr>`,
           )
           .join("")}</tbody></table>`
       : '<p class="empty">Nenhum registro de segurança clínica.</p>'
@@ -307,7 +316,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       ? `<table><thead><tr><th>Analito</th><th>Valor</th><th>Unidade</th><th>Coleta</th><th>Revisão</th></tr></thead><tbody>${chart.labResults
           .map(
             (lab) =>
-              `<tr><td>${escapeHtml(lab.analyte)}</td><td>${escapeHtml(formatLabValue(lab.value))}</td><td>${escapeHtml(lab.unit || "—")}</td><td>${escapeHtml(formatDatePt(lab.measuredAt))}</td><td>${escapeHtml(String(lab.revision))}</td></tr>`,
+              `<tr><td>${escapeHtml(labAnalyteLabel(lab.analyte))}</td><td>${escapeHtml(formatLabValue(lab.value))}</td><td>${escapeHtml(lab.unit || "—")}</td><td>${escapeHtml(formatDatePt(lab.measuredAt))}</td><td>${escapeHtml(String(lab.revision))}</td></tr>`,
           )
           .join("")}</tbody></table>`
       : '<p class="empty">Nenhum resultado laboratorial estruturado.</p>'
@@ -318,7 +327,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       ? chart.acceptedScores
           .map(
             (score) =>
-              `<article class="card"><h3>${escapeHtml(score.calculatorName)} <span class="muted">v${escapeHtml(score.calculatorVersion)}</span></h3><p><strong>${escapeHtml(score.scoreDisplay)}</strong> — ${escapeHtml(score.category)} (${escapeHtml(score.severity)})</p><p>${escapeHtml(score.interpretation)}</p><p class="meta">Aceito em ${escapeHtml(formatDatePt(score.acceptedAt))}</p></article>`,
+              `<article class="card"><h3>${escapeHtml(score.calculatorName)} <span class="muted">v${escapeHtml(score.calculatorVersion)}</span></h3><p><strong>${escapeHtml(score.scoreDisplay)}</strong> — ${escapeHtml(score.category)} (${escapeHtml(scoreSeverityLabels[score.severity] ?? score.severity)})</p><p>${escapeHtml(score.interpretation)}</p><p class="meta">Aceito em ${escapeHtml(formatDatePt(score.acceptedAt))}</p></article>`,
           )
           .join("")
       : '<p class="empty">Nenhum escore clínico aceito.</p>'
@@ -331,7 +340,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       ? `<table><thead><tr><th>Meta</th><th>Status</th><th>Prazo</th><th>Observações</th></tr></thead><tbody>${carePlanGoals
           .map(
             (goal) =>
-              `<tr><td>${escapeHtml(goal.title)}</td><td>${escapeHtml(goal.status)}</td><td>${escapeHtml(formatDatePt(goal.targetDate))}</td><td>${escapeHtml(goal.notes || "—")}</td></tr>`,
+              `<tr><td>${escapeHtml(goal.title)}</td><td>${escapeHtml(carePlanStatusLabels[goal.status] ?? goal.status)}</td><td>${escapeHtml(formatDatePt(goal.targetDate))}</td><td>${escapeHtml(goal.notes || "—")}</td></tr>`,
           )
           .join("")}</tbody></table>`
       : '<p class="empty">Nenhuma meta registrada.</p>'
@@ -340,7 +349,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       ? `<table><thead><tr><th>Intervenção</th><th>Status</th><th>Prazo</th><th>Observações</th></tr></thead><tbody>${carePlanInterventions
           .map(
             (item) =>
-              `<tr><td>${escapeHtml(item.title)}</td><td>${escapeHtml(item.status)}</td><td>${escapeHtml(formatDatePt(item.targetDate))}</td><td>${escapeHtml(item.notes || "—")}</td></tr>`,
+              `<tr><td>${escapeHtml(item.title)}</td><td>${escapeHtml(carePlanStatusLabels[item.status] ?? item.status)}</td><td>${escapeHtml(formatDatePt(item.targetDate))}</td><td>${escapeHtml(item.notes || "—")}</td></tr>`,
           )
           .join("")}</tbody></table>`
       : '<p class="empty">Nenhuma intervenção registrada.</p>'
@@ -351,7 +360,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       ? chart.consultations
           .map((encounter) => {
             const noteHtml = safeRichHtml(encounter.richTextContentJson);
-            return `<article class="card"><h3>${escapeHtml(encounter.title || "Atendimento")} <span class="muted">${escapeHtml(formatDatePt(encounter.consultationDate))}</span></h3><p class="meta">Status: ${escapeHtml(encounter.status)} · Modalidade: ${escapeHtml(encounter.modality ?? "in_person")}</p>${encounter.reasonForEncounter ? `<p><strong>Motivo:</strong> ${escapeHtml(encounter.reasonForEncounter)}</p>` : ""}${noteHtml ? `<div class="richtext">${noteHtml}</div>` : ""}${encounter.assessment ? `<p><strong>Avaliação:</strong> ${escapeHtml(encounter.assessment)}</p>` : ""}${encounter.plan ? `<p><strong>Plano:</strong> ${escapeHtml(encounter.plan)}</p>` : ""}</article>`;
+            return `<article class="card"><h3>${escapeHtml(encounter.title || "Atendimento")} <span class="muted">${escapeHtml(formatDatePt(encounter.consultationDate))}</span></h3><p class="meta">Status: ${escapeHtml(encounterStatusLabels[encounter.status] ?? encounter.status)} · Modalidade: ${escapeHtml(encounterModalityLabels[encounter.modality ?? "in_person"] ?? encounter.modality ?? "Presencial")}</p>${encounter.reasonForEncounter ? `<p><strong>Motivo:</strong> ${escapeHtml(encounter.reasonForEncounter)}</p>` : ""}${noteHtml ? `<div class="richtext">${noteHtml}</div>` : ""}${encounter.assessment ? `<p><strong>Avaliação:</strong> ${escapeHtml(encounter.assessment)}</p>` : ""}${encounter.plan ? `<p><strong>Plano:</strong> ${escapeHtml(encounter.plan)}</p>` : ""}</article>`;
           })
           .join("")
       : '<p class="empty">Nenhum atendimento registrado.</p>'
@@ -362,7 +371,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       ? `<section><h2>Documentos de atendimento (${chart.encounterDocuments.length})</h2>${chart.encounterDocuments
           .map(
             (doc) =>
-              `<article class="card"><h3>${escapeHtml(doc.title)} <span class="muted">${escapeHtml(doc.kind)}</span></h3><p class="meta">Criado em ${escapeHtml(formatDatePt(doc.createdAt))}</p><div class="richtext">${safeRichHtml(doc.contentJson)}</div></article>`,
+              `<article class="card"><h3>${escapeHtml(doc.title)} <span class="muted">${escapeHtml(encounterDocumentKindLabels[doc.kind] ?? doc.kind)}</span></h3><p class="meta">Criado em ${escapeHtml(formatDatePt(doc.createdAt))}</p><div class="richtext">${safeRichHtml(doc.contentJson)}</div></article>`,
           )
           .join("")}</section>`
       : "";

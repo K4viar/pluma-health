@@ -119,12 +119,14 @@ const isPresent = (status: PrescriptionClinicalEvidence["pregnancy"]) =>
 
 function reproductiveAlerts(
   lines: readonly MedicationResolvedLine[],
+  proposed: readonly Medication[],
   evidence: PrescriptionClinicalEvidence,
 ) {
   const alerts: SafetyAlert[] = [];
-  const has = (id: string) =>
-    lines.some(({ ingredients }) => ingredients.some(({ ingredientId }) => ingredientId === id));
-  if (has("losartan")) {
+  const has = (id: string, names: readonly string[]) =>
+    lines.some(({ ingredients }) => ingredients.some(({ ingredientId }) => ingredientId === id)) ||
+    proposed.some((drug) => matchesDrugNames(valuesFor(drug), names));
+  if (has("losartan", ["losartana"])) {
     if (isPresent(evidence.pregnancy))
       alerts.push({
         code: "losartan_pregnancy",
@@ -149,7 +151,7 @@ function reproductiveAlerts(
         message: "Revise o estado de amamentação e a bula da losartana antes de emitir.",
       });
   }
-  if (has("metamizole")) {
+  if (has("metamizole", ["dipirona"])) {
     if (evidence.pregnancy !== "absent")
       alerts.push({
         code: "metamizole_pregnancy_review",
@@ -319,7 +321,7 @@ export function assessCatalogPrescription(
       ...enrichPrescribingContext(patient),
     }),
     ...duplicateIngredients(resolvedLines, activeLines),
-    ...reproductiveAlerts(resolvedLines, patient.clinicalEvidence),
+    ...reproductiveAlerts(resolvedLines, enriched, patient.clinicalEvidence),
     ...pediatricAlerts(resolvedLines, patient.clinicalEvidence),
     ...renalAlerts(metformin, patient),
   ];

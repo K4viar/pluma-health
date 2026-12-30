@@ -516,7 +516,119 @@ test("reception role positive matrix and strict clinical isolation across HTTP a
     expect({ path, status: res.status }).toEqual({ path, status: 403 });
   }
 
-  // Reception CAN delete/trash appointment
+  // Clinical groups stay isolated from reception in directory search
+  const groupRes = await api.send("/api/patient-groups", "POST", {
+    name: "Oncologia sigilosa",
+    description: "Grupo clínico restrito",
+    color: "#1f5f5b",
+    patientIds: [createdPatient.id],
+  });
+  expect(groupRes.status).toBe(201);
+  const groupId = Schema.decodeUnknownSync(
+    Schema.Struct({ group: Schema.Struct({ id: Schema.String }) }),
+  )(await groupRes.json()).group.id;
+  expect(
+    (
+      await api.send(
+        "/api/patient-directory/search",
+        "POST",
+        { search: "", order: "recent", groupId, offset: 0, limit: 20 },
+        reception.cookie,
+      )
+    ).status,
+  ).toBe(403);
+  const groupSearch = Schema.decodeUnknownSync(
+    Schema.Struct({ patients: Schema.Array(Schema.Unknown) }),
+  )(
+    await (
+      await api.send(
+        "/api/patient-directory/search",
+        "POST",
+        { search: "Oncologia", order: "recent", offset: 0, limit: 20 },
+        reception.cookie,
+      )
+    ).json(),
+  );
+  expect(groupSearch.patients).toHaveLength(0);
+
+  // Reception CANNOT delete appointments linked to a completed consultation
+  const linkedApptRes = await api.send(
+    "/api/appointments",
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      patientId: createdPatient.id,
+      patientName: createdPatient.fullName,
+      clinicianUserId: clinician.user.id,
+      startsAt: new Date(Date.now() + 4 * 3600_000).toISOString(),
+      durationMinutes: 30,
+      reason: "Consulta vinculada",
+      notes: "",
+    },
+    reception.cookie,
+  );
+  expect(linkedApptRes.status).toBe(201);
+  const linkedAppt = Schema.decodeUnknownSync(appointmentOutputSchema)(
+    await linkedApptRes.json(),
+  ).appointment;
+  // Close earlier in-progress encounter, start & complete a consultation on linkedAppt
+  const prevEnc = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (await api.send(`/api/consultations/${consultationId}`)).json(),
+  ).consultation;
+  const prevFilled = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (
+      await api.send(`/api/consultations/${consultationId}`, "PATCH", {
+        expectedUpdatedAt: prevEnc.updatedAt,
+        reasonForEncounter: "Motivo",
+        assessment: "Avaliação",
+        plan: "Conduta",
+      })
+    ).json(),
+  ).consultation;
+  expect(
+    (
+      await api.send(`/api/consultations/${consultationId}/complete`, "POST", {
+        expectedUpdatedAt: prevFilled.updatedAt,
+      })
+    ).status,
+  ).toBe(200);
+  const linkedEnc = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (
+      await api.send("/api/consultations/start", "POST", {
+        patientId: createdPatient.id,
+        appointmentId: linkedAppt.id,
+      })
+    ).json(),
+  ).consultation;
+  const linkedFilled = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (
+      await api.send(`/api/consultations/${linkedEnc.id}`, "PATCH", {
+        expectedUpdatedAt: linkedEnc.updatedAt,
+        reasonForEncounter: "Motivo",
+        assessment: "Avaliação",
+        plan: "Conduta",
+      })
+    ).json(),
+  ).consultation;
+  expect(
+    (
+      await api.send(`/api/consultations/${linkedEnc.id}/complete`, "POST", {
+        expectedUpdatedAt: linkedFilled.updatedAt,
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await api.send(
+        `/api/appointments/${linkedAppt.id}`,
+        "DELETE",
+        { reason: "Tentativa indevida em concluído" },
+        reception.cookie,
+      )
+    ).status,
+  ).toBe(409);
+
+  // Reception CAN delete/trash an unlinked scheduled appointment AND undo it via appointment trash
   expect(
     (
       await api.send(
@@ -527,10 +639,55 @@ test("reception role positive matrix and strict clinical isolation across HTTP a
       )
     ).status,
   ).toBe(200);
+  const trashedAppointments = await api.send(
+    "/api/trash?entityType=appointment",
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  expect(trashedAppointments.status).toBe(200);
+  const trashedItems = Schema.decodeUnknownSync(
+    Schema.Struct({ items: Schema.Array(Schema.Struct({ entityId: Schema.String })) }),
+  )(await trashedAppointments.json()).items;
+  expect(trashedItems.some((item) => item.entityId === appt.id)).toBe(true);
+  expect(
+    (
+      await api.send(
+        "/api/trash/restore",
+        "POST",
+        { entityType: "appointment", entityId: appt.id },
+        reception.cookie,
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await api.send(
+        "/api/trash/restore",
+        "POST",
+        { entityType: "consultation", entityId: consultationId },
+        reception.cookie,
+      )
+    ).status,
+  ).toBe(403);
 });
 
 test("dashboard worklist counts and document-delivery toggle undeliveredDocuments", async () => {
   const api = await ready();
+  expect(
+    (
+      await api.send("/api/auth/profile", "PATCH", {
+        professionalDocumentProfile: {
+          crmNumber: "123456",
+          crmUf: "SP",
+          rqe: { kind: "none_declared" },
+          phone: "11999990000",
+          email: null,
+          address: "Rua Clínica Sintética, 100",
+        },
+      })
+    ).status,
+  ).toBe(200);
   const patient = await api.patient();
   const startRes = await api.send("/api/consultations/start", "POST", {
     patientId: patient.id,
@@ -541,8 +698,8 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
     await startRes.json(),
   ).consultation;
 
-  // Issue an exam request through the canonical document review path
-  const prepareBody: PrepareDocumentReview = {
+  // Internal-only (clinical_record) documents are rejected by delivery and omitted from undeliveredDocuments
+  const internalPrepRes = await api.send("/api/document-reviews/prepare", "POST", {
     target: { operation: "create" },
     editorScope: {
       kind: "active",
@@ -552,6 +709,63 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
       expectedDraftRevision: null,
     },
     mode: "clinical_record",
+    content: {
+      kind: "examRequest",
+      purpose: {
+        kind: "exam_request",
+        diagnosisDisclosure: { kind: "absent" },
+        minimumNecessaryConfirmed: true,
+      },
+      requestedExams: ["Glicemia"],
+      clinicalIndication: "Registro interno sintético",
+      notes: "",
+      outsideEncounterReason: null,
+    },
+  } satisfies PrepareDocumentReview);
+  const internalPrepared = Schema.decodeUnknownSync(documentReviewResultSchema)(
+    await internalPrepRes.json(),
+  );
+  if (internalPrepared.status !== "reviewable" || !internalPrepared.reviewId)
+    throw new Error("Expected reviewable internal exam request.");
+  const internalConfirmed = Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
+    await (
+      await api.send("/api/document-reviews/confirm", "POST", {
+        kind: "examRequest",
+        reviewId: internalPrepared.reviewId,
+        requestId: crypto.randomUUID(),
+        approved: true,
+      } satisfies ConfirmDocumentReview)
+    ).json(),
+  );
+  expect(
+    (
+      await api.send("/api/document-delivery", "POST", {
+        documentType: "examRequest",
+        documentId: internalConfirmed.entity.id,
+        delivered: true,
+      })
+    ).status,
+  ).toBe(409);
+
+  // Issue a deliverable (paper) exam request through the canonical document review path
+  const prepareBody: PrepareDocumentReview = {
+    target: { operation: "create" },
+    editorScope: {
+      kind: "active",
+      patientId: patient.id,
+      consultationId: encounter.id,
+      expectedEncounterUpdatedAt: encounter.updatedAt,
+      expectedDraftRevision: null,
+    },
+    mode: "paper",
+    identityCheck: {
+      patient: {
+        expectedDemographicsHead: patient.revision.head,
+        photoIdentityChecked: true,
+        cpfChecked: true,
+      },
+      requester: { kind: "self" },
+    },
     content: {
       kind: "examRequest",
       purpose: {
@@ -614,7 +828,7 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
   expect(queueDash.worklist).toEqual({
     openEncounters: 1,
     undeliveredDocuments: 1,
-    pendingExams: 1,
+    pendingExams: 2,
     pendingReturns: 2,
   });
   const fullDash = Schema.decodeUnknownSync(dashboardOutputSchema)(
@@ -639,12 +853,16 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
   );
   expect(afterDelivered.worklist?.undeliveredDocuments).toBe(0);
 
-  // Marking examRequest delivered must NOT flag tracked items as priorIssue
+  // Marking examRequest delivered must NOT flag tracked items as priorIssue or expose bogus activation
   const trackingAfterDelivery = Schema.decodeUnknownSync(
-    Schema.Struct({ items: Schema.Array(Schema.Struct({ priorIssue: Schema.Boolean })) }),
+    Schema.Struct({
+      items: Schema.Array(Schema.Struct({ priorIssue: Schema.Boolean })),
+      activation: Schema.Record(Schema.String, Schema.String),
+    }),
   )(await (await api.send(`/api/patients/${patient.id}/exam-tracking`)).json());
   expect(trackingAfterDelivery.items.length).toBeGreaterThan(0);
   expect(trackingAfterDelivery.items.every((item) => !item.priorIssue)).toBe(true);
+  expect(Object.keys(trackingAfterDelivery.activation)).toHaveLength(0);
 
   // Toggle document delivery OFF -> undeliveredDocuments returns to 1
   const unmark = await api.send("/api/document-delivery", "POST", {

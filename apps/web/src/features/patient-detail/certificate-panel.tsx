@@ -426,13 +426,15 @@ export function CertificatePanel({
                       <FilePenLine size={16} /> Editar com revisão
                     </Button>
                   ) : null}
-                  <DocumentDeliveryToggle
-                    documentType="medicalCertificate"
-                    documentId={certificate.id}
-                    deliveredAt={certificate.deliveredAt}
-                    canWrite={canWrite}
-                    onUpdated={onSaved}
-                  />
+                  {certificate.issue?.mode !== "clinical_record" ? (
+                    <DocumentDeliveryToggle
+                      documentType="medicalCertificate"
+                      documentId={certificate.id}
+                      deliveredAt={certificate.deliveredAt}
+                      canWrite={canWrite}
+                      onUpdated={onSaved}
+                    />
+                  ) : null}
                   <a
                     className="no-print self-center text-sm font-medium text-clinical-primary hover:underline"
                     href={`/print/certificates/${certificate.id}`}

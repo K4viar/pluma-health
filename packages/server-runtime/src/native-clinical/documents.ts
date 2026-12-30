@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { documentView } from "./document-review";
-import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
+import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { Context, Effect, Schema } from "effect";
 import { prescriptionPreviewInputSchema } from "@pluma/contracts/prescription";
 import {
@@ -8,7 +8,6 @@ import {
   createPatientDocumentInputSchema,
 } from "@pluma/contracts/patient-document";
 import type { PatientDocument } from "@pluma/contracts/patient-document";
-import { listPatientVitals } from "@pluma/projections/longitudinal";
 import type {
   ExternalPrescriptionProviderPort,
   PrescriptionProviderDraft,
@@ -33,7 +32,11 @@ import {
   recordDocumentDeliveryOutputSchema,
   type RecordDocumentDeliveryOutput,
 } from "@pluma/contracts/clinical/document-delivery";
-import { resolvePrescriptionSafety } from "./prescription-safety";
+import {
+  requireUnconflictedClinicalStreams,
+  resolvePrescriptionSafety,
+  weightEvidence,
+} from "./prescription-safety";
 export class NativeDocuments {
   constructor(
     private readonly context: ClinicalContext,
@@ -69,16 +72,28 @@ export class NativeDocuments {
   }
   pediatricWeight(input: unknown) {
     const { patientId, consultationId } = Schema.decodeUnknownSync(PediatricWeightInput)(input);
-    this.context.link(patientId, consultationId);
-    const encounter = consultationId ? this.encounters.get(consultationId) : null;
-    const cutoff = Math.min(
-      Date.now(),
-      encounter ? clinicDayBoundary(encounter.consultationDate, "end") : Infinity,
-    );
-    const vital = listPatientVitals(this.context.vault, patientId).findLast(
-      ({ weightKg, takenAt }) => weightKg !== null && Date.parse(takenAt) <= cutoff,
-    );
-    return { weightKg: vital?.weightKg ?? null, measuredAt: vital?.takenAt ?? null };
+    return this.context.vault.readConsistently(() => {
+      this.context.link(patientId, consultationId);
+      const encounter = consultationId ? this.encounters.get(consultationId) : null;
+      const vitalRecords = this.context.listIncludingDeleted("vitalSigns", patientId);
+      requireUnconflictedClinicalStreams(this.context, [
+        patientId,
+        ...vitalRecords.map(({ streamId }) => streamId),
+      ]);
+      const cutoff = Math.min(
+        Date.now(),
+        encounter ? clinicDayBoundary(encounter.consultationDate, "end") : Infinity,
+      );
+      const weight = weightEvidence(
+        vitalRecords,
+        cutoff,
+        clinicDate(new Date(cutoff).toISOString()),
+      );
+      return {
+        weightKg: weight.valueKg,
+        measuredAt: weight.observation?.observedAt ?? null,
+      };
+    });
   }
   private alerts(
     patientId: string,
@@ -164,13 +179,6 @@ export class NativeDocuments {
         }),
     };
   }
-  updatePrescription(
-    _current: Prescription,
-    _data: UpdatePrescriptionInput,
-    _protocol: PrescriptionProposal | null,
-  ): Prescription {
-    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
-  }
   exams(patientId: string) {
     return this.context
       .list("examRequest", patientId)
@@ -209,10 +217,23 @@ export class NativeDocuments {
       documentId: data.documentId,
       delivered: data.delivered,
     };
+    const assertDeliverable = (record: {
+      streamId: string;
+      entity: { issue?: { mode: string } | undefined };
+    }) => {
+      if (this.context.vault.readStreamConflict(record.streamId))
+        throw new AppError("Conflito pendente de revisão neste registro.", 409);
+      if (record.entity.issue?.mode === "clinical_record")
+        throw new AppError(
+          "Registro clínico interno não pode ser marcado como entregue ao paciente.",
+          409,
+        );
+    };
     let savedDeliveredAt: string | null = null;
     switch (data.documentType) {
       case "prescription": {
         const record = this.context.require("prescription", data.documentId);
+        assertDeliverable(record);
         const saved = this.context.save(
           "prescription",
           data.documentId,
@@ -225,6 +246,7 @@ export class NativeDocuments {
       }
       case "examRequest": {
         const record = this.context.require("examRequest", data.documentId);
+        assertDeliverable(record);
         const saved = this.context.save(
           "examRequest",
           data.documentId,
@@ -237,6 +259,7 @@ export class NativeDocuments {
       }
       case "medicalCertificate": {
         const record = this.context.require("medicalCertificate", data.documentId);
+        assertDeliverable(record);
         const saved = this.context.save(
           "medicalCertificate",
           data.documentId,
@@ -249,6 +272,7 @@ export class NativeDocuments {
       }
       case "encounterDocument": {
         const record = this.context.require("encounterDocument", data.documentId);
+        assertDeliverable(record);
         if (!record.entity.certification)
           throw new AppError(
             "Somente documentos aprovados podem ser marcados como entregues.",

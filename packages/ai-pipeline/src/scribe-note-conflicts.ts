@@ -1,25 +1,17 @@
 import type { SourceConflict } from "@pluma/contracts/ai/scribe";
 import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
 import { normalize } from "./acoustic-clause";
+import {
+  allergyClaimsConflict,
+  canonicalizeClinicalSynonyms,
+  stripFoldedFieldPrefix,
+} from "./scribe-clinical-concepts";
 
 interface Claim {
   readonly fact: string;
   readonly scope: string;
   readonly denied: boolean;
   readonly value?: string;
-}
-
-const fieldPrefix =
-  /^(?:nota|observac(?:ao|oes)|alergias|medicac(?:ao|oes)|medicamentos?|sinais? vitais?|exame(?: fisico)?|avaliacao|conduta|plano|motivo|queixa(?: principal)?|historia(?: da doenca atual)?|antecedentes?|resultados?(?: laboratoriais?)?|laboratorio|correcao|retificacao|atualizacao|revisao|evolucao)(?: registrad[oa] pel[oa] medic[oa])?\s*:\s*/iu;
-
-function stripFieldPrefix(statement: string) {
-  let clean = statement
-    .trim()
-    .normalize("NFD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLocaleLowerCase("pt-BR");
-  while (fieldPrefix.test(clean)) clean = clean.replace(fieldPrefix, "").trim();
-  return clean;
 }
 
 const clinicalTerms =
@@ -37,16 +29,11 @@ function statements(text: string) {
 }
 
 function concept(term: string) {
-  if (/^(?:cans|asten)/u.test(term)) return "fadiga";
-  if (term === "falta de ar") return "dispneia";
-  if (term === "dor de cabeca") return "cefaleia";
-  if (term === "nauseas") return "nausea";
-  if (term === "sangramento" || term === "hemorragia") return "sangramento";
-  return term;
+  return canonicalizeClinicalSynonyms(term);
 }
 
 function claims(statement: string): Claim[] {
-  const clean = stripFieldPrefix(statement);
+  const clean = stripFoldedFieldPrefix(statement);
   const text = normalize(clean);
   if (statement.trimEnd().endsWith("?") || unasserted.test(text) || conditionalStart.test(text))
     return [];
@@ -168,6 +155,7 @@ function covers(general: Claim, specific: Claim) {
 function contradicts(a: Claim, b: Claim) {
   if (a.fact === b.fact && a.value !== undefined && b.value !== undefined)
     return a.value !== b.value;
+  if (allergyClaimsConflict(a, b)) return true;
   return a.denied !== b.denied && (a.denied ? covers(a, b) : covers(b, a));
 }
 
@@ -242,7 +230,7 @@ export function concordantScribeClaims(manual: string, competing: string) {
   const original = statements(manual).flatMap(claims);
   const other = statements(competing).flatMap(claims);
   return (
-    normalize(stripFieldPrefix(manual)) === normalize(stripFieldPrefix(competing)) ||
+    normalize(stripFoldedFieldPrefix(manual)) === normalize(stripFoldedFieldPrefix(competing)) ||
     (original.some((expected) =>
       other.some(
         (claim) =>

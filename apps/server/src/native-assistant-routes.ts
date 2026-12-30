@@ -226,32 +226,56 @@ export function registerNativeAssistantRoutes(
       const signal = AbortSignal.any([c.req.raw.signal, closed.signal]);
       let writes = Promise.resolve();
       let source: ClinicalAssistantStreamSource | undefined;
+      let pendingDelta = "";
+      let deltaScheduled = false;
+      const checkAndWrite = async (event: string, data: unknown) => {
+        if (signal.aborted) return;
+        if (event === "delta" || event === "done") {
+          // A queued SSE write may outlive authorization or the clinical evidence it quotes.
+          try {
+            if (!source) throw new AppError("Fontes da geração não conferidas.", 409);
+            await run(
+              c,
+              signal,
+              Effect.flatMap(ClinicalAssistantService, (service) =>
+                service.checkThread(actor, threadId, choiceAt, source),
+              ),
+            );
+          } catch (error) {
+            if (!signal.aborted)
+              await stream.writeSSE({
+                event: "error",
+                data: JSON.stringify({ error: streamError(error) }),
+              });
+            closed.abort();
+            return;
+          }
+        }
+        if (!signal.aborted) await stream.writeSSE({ event, data: JSON.stringify(data) });
+      };
+      const flushDelta = () => {
+        deltaScheduled = false;
+        const delta = pendingDelta;
+        pendingDelta = "";
+        if (!delta) return undefined;
+        return checkAndWrite("delta", { delta });
+      };
+      const emitDelta = (delta: string) => {
+        if (!delta || signal.aborted) return;
+        pendingDelta += delta;
+        if (deltaScheduled) return;
+        deltaScheduled = true;
+        writes = writes.then(flushDelta).catch(() => closed.abort());
+      };
       const emit = (event: string, data: unknown) => {
         writes = writes
           .then(async () => {
-            if (signal.aborted) return undefined;
-            if (event === "delta" || event === "done") {
-              // A queued SSE write may outlive authorization or the clinical evidence it quotes.
-              try {
-                if (!source) throw new AppError("Fontes da geração não conferidas.", 409);
-                await run(
-                  c,
-                  signal,
-                  Effect.flatMap(ClinicalAssistantService, (service) =>
-                    service.checkThread(actor, threadId, choiceAt, source),
-                  ),
-                );
-              } catch (error) {
-                if (!signal.aborted)
-                  await stream.writeSSE({
-                    event: "error",
-                    data: JSON.stringify({ error: streamError(error) }),
-                  });
-                closed.abort();
-                return undefined;
-              }
+            if (event === "done") await flushDelta();
+            else {
+              pendingDelta = "";
+              deltaScheduled = false;
             }
-            if (!signal.aborted) await stream.writeSSE({ event, data: JSON.stringify(data) });
+            await checkAndWrite(event, data);
             return undefined;
           })
           .catch(() => closed.abort());
@@ -277,7 +301,7 @@ export function registerNativeAssistantRoutes(
               onSource: (receiptSource) => {
                 source = receiptSource;
               },
-              onDelta: (delta) => emit("delta", { delta }),
+              onDelta: emitDelta,
             }),
           ),
         );

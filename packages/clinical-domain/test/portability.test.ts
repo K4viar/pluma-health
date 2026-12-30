@@ -138,6 +138,28 @@ function makeSampleChart(): ChartExport {
         revision: 1,
         sourceHead: "A".repeat(43),
       },
+      {
+        id: "44444444-4444-4444-8444-444444444445",
+        patientId,
+        consultationId: null,
+        analyte: "tsh",
+        value: { kind: "censored", operator: "<", threshold: 0.05 },
+        unit: "mIU/L",
+        measuredAt: "2026-12-11",
+        revision: 1,
+        sourceHead: "B".repeat(43),
+      },
+      {
+        id: "44444444-4444-4444-8444-444444444446",
+        patientId,
+        consultationId: null,
+        analyte: "Sorologia",
+        value: { kind: "qualitative", text: "Não reagente" },
+        unit: null,
+        measuredAt: "2026-12-12",
+        revision: 1,
+        sourceHead: "C".repeat(43),
+      },
     ],
     acceptedScores: [
       {
@@ -313,6 +335,13 @@ describe("chart-export-bundle", () => {
     expect(html).toContain("Influenza &lt;svg onload=alert(3)&gt;");
     expect(html).toContain("HAS materna");
     expect(html).toContain("CHA₂DS₂-VASc");
+    expect(html).toContain("Creatinina sérica");
+    expect(html).toContain("&lt;0,05");
+    expect(html).toContain("Não reagente");
+    expect(html).not.toContain('"kind":"censored"');
+    expect(html).not.toContain('"kind":"qualitative"');
+    expect(html).toContain("Concluído");
+    expect(html).toContain("Presencial");
     expect(html).toContain("receita-assinada.pdf");
     expect(html).toContain("anexos/88888888-8888-4888-8888-888888888888-receita.p7s");
     expect(html).toContain("extendedProfile.acquisition");
@@ -433,21 +462,52 @@ describe("patient-import", () => {
     expect(preview.rows[4]?.status).toBe("invalid");
     expect(preview.rows[4]?.errors.length).toBeGreaterThanOrEqual(2);
 
-    const previewWithMore = buildPatientImportPreview({
+    const previewWithUnrelated = buildPatientImportPreview({
       format: "csv",
       content: csv,
       existingPatients: [
         ...existing,
         {
           id: "22222222-2222-4222-8222-222222222222",
-          fullName: "Novo Paciente",
+          fullName: "Novo Paciente Sem Conflito",
           dateOfBirth: "1995-05-05",
           documentId: "11144477735",
         },
       ],
       hashSha256: sha256,
     });
-    expect(previewWithMore.previewDigest).not.toBe(preview.previewDigest);
+    expect(previewWithUnrelated.previewDigest).toBe(preview.previewDigest);
+
+    const previewWithCollision = buildPatientImportPreview({
+      format: "csv",
+      content: csv,
+      existingPatients: [
+        ...existing,
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          fullName: "Beatriz Costa",
+          dateOfBirth: "1992-04-10",
+          documentId: "11144477735",
+        },
+      ],
+      hashSha256: sha256,
+    });
+    expect(previewWithCollision.previewDigest).not.toBe(preview.previewDigest);
+
+    // Null-prototype row maps avoid prototype pollution/crashes and blank Excel rows are skipped
+    const trickyCsv = [
+      "__proto__;toString;nome;cpf;nascimento",
+      "x;y;Beatriz Costa;52998224725;10/04/1992",
+      ";;;;",
+    ].join("\n");
+    const trickyPreview = buildPatientImportPreview({
+      format: "csv",
+      content: trickyCsv,
+      existingPatients: [],
+      hashSha256: sha256,
+    });
+    expect(trickyPreview.totalRows).toBe(1);
+    expect(trickyPreview.counts.ready).toBe(1);
 
     // Rejects malformed trailing characters after quotes, duplicate CSV headers, and junk ISO suffixes
     expect(() => parseCsvTable('nome,cpf\n"Maria"EVIL,12345678909\n')).toThrow(

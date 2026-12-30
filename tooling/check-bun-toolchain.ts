@@ -59,23 +59,51 @@ function stripShellComments(command: string): string {
   );
 }
 
+function bunLintArgs(part: string): string[] | null {
+  const tokens = part
+    .replaceAll(/[()`{}]/gu, " ")
+    .split(/\s+/u)
+    .filter(Boolean);
+  for (let i = 0; i < tokens.length; i++) {
+    const exe = tokens[i]!.split(/[/\\]/u).at(-1)?.toLowerCase();
+    if (exe !== "bun" && exe !== "bun.exe") continue;
+    let cursor = i + 1;
+    while (cursor < tokens.length) {
+      const token = tokens[cursor]!;
+      if (token === "--cwd") {
+        cursor += 2;
+        continue;
+      }
+      if (/^--?[a-zA-Z0-9][\w-]*(?:=[^\s]+)?$/u.test(token)) {
+        cursor += 1;
+        continue;
+      }
+      break;
+    }
+    if (tokens[cursor]?.toLowerCase() === "lint") return tokens.slice(cursor + 1);
+  }
+  return null;
+}
+
 export function commandErrors(command: string): string[] {
   const errors = [];
   const shell = stripShellComments(command.replace(/\\\r?\n/gu, " "));
   if (tool.test(shell)) errors.push("retired formatter/linter command");
   for (const part of shell.split(/&&|\|\||[;\n|]/u)) {
-    if (
-      !/(?:^|[\s/\\])bun(?:\.exe)?(?:\s+--?(?:cwd\s+[^\s]+|[\w-]+(?:=[^\s]+)?))*\s+lint(?:\s|$)/iu.test(
-        part,
-      )
-    )
-      continue;
-    if (/(?:^|\s)--no-config-lookup(?:\s|$)/u.test(part))
+    const args = bunLintArgs(part);
+    if (!args) continue;
+    if (args.includes("--no-config-lookup"))
       errors.push("do not discard native default rule coverage");
-    const caps = [...part.matchAll(/(?:^|\s)--(?:threads|concurrency)(?:[=\s]|$)/gu)];
-    if (caps.length !== 1 || !/(?:^|\s)--threads=[1-4](?:\s|$)/u.test(part))
+    const caps = args.filter(
+      (token) =>
+        token === "--threads" ||
+        token.startsWith("--threads=") ||
+        token === "--concurrency" ||
+        token.startsWith("--concurrency="),
+    );
+    if (caps.length !== 1 || !/^--threads=[1-4]$/u.test(caps[0]!))
       errors.push("native lint must have one explicit --threads=1..4");
-    if (!/(?:^|\s)--no-script(?:\s|$)/u.test(part))
+    if (!args.includes("--no-script"))
       errors.push("use --no-script for native lint, or bun run lint for the full gate");
   }
   return errors;

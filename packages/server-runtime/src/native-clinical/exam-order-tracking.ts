@@ -40,17 +40,18 @@ export function trackExamIssue(
   order: ClinicalRecord<"examRequest">,
   enable?: { requestId: string; expectedSourceHead: string },
 ) {
-  const { entity, revision } = order;
+  const { entity } = order;
+  const source = ctx.clinicalSourceFact(order);
   if (entity.requestedExams.length > 256) invalid("Divida o pedido em até 256 exames por emissão.");
   // Independent first writes have no common stream ancestor. Only the device owning
   // this exact historical revision can start its missing tracking streams.
-  const canStart = !enable || ctx.vault.factDeviceId(revision.factId) === ctx.vault.deviceId;
+  const canStart = !enable || ctx.vault.factDeviceId(source.factId) === ctx.vault.deviceId;
   entity.requestedExams.forEach((label, occurrence) => {
-    const id = examOccurrenceId(entity.id, revision.head, occurrence);
+    const id = examOccurrenceId(entity.id, source.head, occurrence);
     const previous = ctx.find("examOrderItem", id);
     if (previous) {
       if (
-        previous.entity.issuedSourceHead !== revision.head ||
+        previous.entity.issuedSourceHead !== source.head ||
         previous.entity.orderId !== entity.id ||
         previous.entity.occurrence !== occurrence
       )
@@ -67,7 +68,7 @@ export function trackExamIssue(
       patientId: entity.patientId,
       consultationId: entity.consultationId,
       orderId: entity.id,
-      issuedSourceHead: revision.head,
+      issuedSourceHead: source.head,
       occurrence,
       label,
       createdAt: now,
@@ -84,7 +85,12 @@ export function trackExamIssue(
       "examOrderItem",
       id,
       item,
-      { orderId: entity.id, head: revision.head, occurrence, enable: enable ?? null },
+      {
+        orderId: entity.id,
+        head: enable ? enable.expectedSourceHead : source.head,
+        occurrence,
+        enable: enable ?? null,
+      },
       {
         reason: "Acompanhamento de exame iniciado",
         ...(enable && occurrence === 0 ? { requestId: enable.requestId } : {}),
@@ -95,11 +101,20 @@ export function trackExamIssue(
 
 function viewReader(ctx: ClinicalContext) {
   const orderCache = new Map<string, ClinicalRecord<"examRequest"> | null>();
+  const orderClinicalHead = new Map<string, string>();
   const evidenceCache = new Map<string, string | null>();
   const conflicts = new Map<string, boolean>();
   const conflicted = (id: string) => {
     if (!conflicts.has(id)) conflicts.set(id, Boolean(ctx.vault.readStreamConflict(id)));
     return conflicts.get(id) === true;
+  };
+  const clinicalHead = (order: ClinicalRecord<"examRequest">) => {
+    let head = orderClinicalHead.get(order.streamId);
+    if (head === undefined) {
+      head = ctx.clinicalSourceHead(order);
+      orderClinicalHead.set(order.streamId, head);
+    }
+    return head;
   };
   return (record: ClinicalRecord<"examOrderItem">): ExamOrderItemView => {
     const item = record.entity;
@@ -147,7 +162,7 @@ function viewReader(ctx: ClinicalContext) {
     return {
       ...item,
       sourceHead: record.revision.head,
-      priorIssue: order ? ctx.clinicalSourceHead(order) !== item.issuedSourceHead : true,
+      priorIssue: order ? clinicalHead(order) !== item.issuedSourceHead : true,
       trackingStatus,
       conflict,
       open:
@@ -242,19 +257,20 @@ export class NativeExamTracking {
     const tracked = new Set(items.map((item) => item.issuedSourceHead));
     const historical = ctx
       .list("examRequest", patientId)
-      .filter((r) => !tracked.has(r.revision.head));
+      .map((order) => ({ order, source: ctx.clinicalSourceFact(order) }))
+      .filter(({ source }) => !tracked.has(source.head));
     const patientConflict =
       historical.length > 0 && Boolean(ctx.vault.readStreamConflict(patientId));
     return {
       items,
       activation: Object.fromEntries(
         historical.map(
-          (r) =>
+          ({ order: r, source }) =>
             [
               r.revision.head,
               patientConflict || ctx.vault.readStreamConflict(r.streamId)
                 ? "conflict"
-                : ctx.vault.factDeviceId(r.revision.factId) === ctx.vault.deviceId
+                : ctx.vault.factDeviceId(source.factId) === ctx.vault.deviceId
                   ? "ready"
                   : "original_device",
             ] as const,

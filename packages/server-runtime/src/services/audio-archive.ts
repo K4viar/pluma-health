@@ -3,7 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import type { ArchiveAudioFormat } from "@pluma/contracts/patient-document";
 import opus from "@audio/encode-opus";
 import flac from "@audio/encode-flac";
-import { pcmWave } from "./local-transcription";
+import { pcmWave, wavHeader } from "./local-transcription";
 
 const maxArchivePcmBytes = 120 * 60 * 32000;
 const yieldEveryChunks = 16;
@@ -185,6 +185,29 @@ function validateAndCount(chunks: readonly Uint8Array[]): number {
   return total;
 }
 
+async function bufferPcmChunks(
+  chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
+): Promise<{ buffered: Uint8Array[]; owned: Uint8Array[] }> {
+  const buffered: Uint8Array[] = [];
+  const owned: Uint8Array[] = [];
+  if (isAsyncIterable(chunks)) {
+    for await (const chunk of chunks) {
+      const copy = Uint8Array.from(chunk);
+      buffered.push(copy);
+      owned.push(copy);
+    }
+  } else if (Array.isArray(chunks)) {
+    for (const chunk of chunks as readonly Uint8Array[]) buffered.push(chunk);
+  } else {
+    for (const chunk of chunks) {
+      const copy = Uint8Array.from(chunk);
+      buffered.push(copy);
+      owned.push(copy);
+    }
+  }
+  return { buffered, owned };
+}
+
 export async function encodeArchivedAudio(
   chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
   format: ArchiveAudioFormat,
@@ -215,9 +238,8 @@ export async function encodeArchivedAudio(
       wave = pcmWave(validated(chunks), expectedPcmBytes);
       pcmBytes = expectedPcmBytes;
     } else if (expectedPcmBytes !== undefined && isAsyncIterable(chunks)) {
-      const header = pcmWave([], expectedPcmBytes);
       const output = new Uint8Array(44 + expectedPcmBytes);
-      output.set(header.subarray(0, 44), 0);
+      output.set(wavHeader(expectedPcmBytes), 0);
       let actual = 0;
       try {
         for await (const chunk of chunks) {
@@ -236,14 +258,7 @@ export async function encodeArchivedAudio(
       wave = output;
       pcmBytes = expectedPcmBytes;
     } else {
-      const buffered: Uint8Array[] = [];
-      if (isAsyncIterable(chunks)) {
-        for await (const chunk of chunks) buffered.push(Uint8Array.from(chunk));
-      } else if (Array.isArray(chunks)) {
-        for (const chunk of chunks as readonly Uint8Array[]) buffered.push(chunk);
-      } else {
-        for (const chunk of chunks) buffered.push(Uint8Array.from(chunk));
-      }
+      const { buffered, owned } = await bufferPcmChunks(chunks);
       signal?.throwIfAborted();
       try {
         pcmBytes = validateAndCount(buffered);
@@ -252,9 +267,7 @@ export async function encodeArchivedAudio(
         }
         wave = pcmWave(buffered, pcmBytes);
       } finally {
-        if (!Array.isArray(chunks)) {
-          for (const chunk of buffered) chunk.fill(0);
-        }
+        for (const chunk of owned) chunk.fill(0);
       }
     }
     pcmHash.update(wave.subarray(44));
@@ -264,24 +277,10 @@ export async function encodeArchivedAudio(
   } else {
     let flacSource: Iterable<Uint8Array> | AsyncIterable<Uint8Array> = chunks;
     let flacFrames = expectedPcmBytes !== undefined ? expectedPcmBytes / 2 : 0;
-    const ownedFlacBuffers: Uint8Array[] = [];
+    let ownedFlacBuffers: Uint8Array[] = [];
     if (format === "flac" && expectedPcmBytes === undefined) {
-      const buffered: Uint8Array[] = [];
-      if (isAsyncIterable(chunks)) {
-        for await (const chunk of chunks) {
-          const copy = Uint8Array.from(chunk);
-          buffered.push(copy);
-          ownedFlacBuffers.push(copy);
-        }
-      } else if (Array.isArray(chunks)) {
-        for (const chunk of chunks as readonly Uint8Array[]) buffered.push(chunk);
-      } else {
-        for (const chunk of chunks) {
-          const copy = Uint8Array.from(chunk);
-          buffered.push(copy);
-          ownedFlacBuffers.push(copy);
-        }
-      }
+      const { buffered, owned } = await bufferPcmChunks(chunks);
+      ownedFlacBuffers = owned;
       flacFrames = validateAndCount(buffered) / 2;
       flacSource = buffered;
     }

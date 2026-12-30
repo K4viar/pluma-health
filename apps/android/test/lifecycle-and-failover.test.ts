@@ -430,4 +430,36 @@ describe("Android lifecycle, revocation, disconnect, and failover (battery consu
       await fixture.close();
     }
   }, 20_000);
+
+  test("JSON 503 subsystem errors do not trigger transport disconnect while proxy HTML 503 does", async () => {
+    const { makeHub } = await import("../src/hub");
+    let responseKind: "json" | "html" = "json";
+    const hub = makeHub("https://clinic.example.invalid", false, {
+      fetch: async () =>
+        responseKind === "json"
+          ? new Response(JSON.stringify({ error: "ENGINE_OVERLOADED" }), {
+              status: 503,
+              headers: { "content-type": "application/json; charset=utf-8" },
+            })
+          : new Response("<html>503 Service Unavailable</html>", {
+              status: 503,
+              headers: { "content-type": "text/html" },
+            }),
+    });
+    let disconnects = 0;
+    const stop = hub.observeTransportError(() => {
+      disconnects += 1;
+    });
+    try {
+      await hub.http.fetch("https://clinic.example.invalid/api/medcalc/evaluate");
+      expect(disconnects).toBe(0);
+
+      responseKind = "html";
+      await hub.http.fetch("https://clinic.example.invalid/api/medcalc/evaluate");
+      expect(disconnects).toBe(1);
+    } finally {
+      stop();
+      hub.dispose();
+    }
+  });
 });

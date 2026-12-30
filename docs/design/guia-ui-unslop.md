@@ -11,15 +11,6 @@ que finge ser informação. Este guia transforma cada ponto em regra operável:
 o que fazer, como reconhecer a violação no código e na tela, quais são as
 exceções legítimas e como verificar.
 
-**Proveniência das imagens.** As imagens comparativas vivem em `imagens/` (10 comparativas + `frames-video/`). As imagens comparativas de cada seção são
-_recriações fiéis_ dos exemplos do vídeo (mesmas telas fictícias, mesmos textos,
-estados ruim e bom lado a lado), geradas por `gerar-imagens.py` — o download do
-vídeo pelo player do X não funcionou, então não foi possível extrair todos os
-frames. Os frames reais que conseguimos capturar estão em
-`imagens/frames-video/` e citados no apêndice. Onde o vídeo só mostra um dos
-estados (ponto 9), isso está dito explicitamente e o contraste é ilustrativo
-nosso, não do autor. Os timestamps são aproximados (±1s).
-
 **O que é do vídeo e o que é nosso.** Os 10 títulos, os exemplos e a direção de
 cada correção são do vídeo. As seções "como reconhecer", "exceções", "no Pluma
 Health" e os checklists são extrapolação nossa para o contexto de um prontuário
@@ -38,8 +29,7 @@ clínico — trate como regra do projeto, não como citação do autor.
    Se uma regra deste guia esconder um alerta que precisa ser visto (alergia,
    interação, valor crítico), a exceção está prevista na própria regra — use-a
    e documente no PR por que ela se aplica.
-5. **Onde este guia mora:** `docs/design/guia-ui-unslop.md` (com a pasta
-   `imagens/` ao lado), referenciado na tabela "Docs by area" do `AGENTS.md`.
+5. **Onde este guia mora:** `docs/design/guia-ui-unslop.md`, referenciado na tabela "Docs by area" do `AGENTS.md`.
    Agentes devem lê-lo antes de criar ou alterar qualquer interface.
 
 ## Princípio por trás dos 10 pontos
@@ -56,8 +46,6 @@ essa é uma decisão de produto já registrada, e este guia é a régua dela.
 ---
 
 ## #1 — No colored left borders (sem bordas esquerdas coloridas)
-
-![Comparativo do ponto 1](imagens/01-sem-bordas-coloridas.png)
 
 _Vídeo: ~0:02–0:07. Lista de pedidos da "Marlow Bakery": cada linha com borda
 esquerda de uma cor (azul, laranja, verde, roxo, vermelho); depois, a mesma
@@ -108,11 +96,8 @@ perde, a cor era decorativa e deve sair (ou virar texto).
 
 ## #2 — Delete extra text (apagar texto extra)
 
-![Comparativo do ponto 2](imagens/02-apagar-texto-extra.png)
-
 _Vídeo: ~0:07–0:11. Formulário "Export transactions" com parágrafo de ajuda
-embaixo de cada campo; depois, só rótulos e campos. Frame real do estado bom:
-`imagens/frames-video/02-bom-delete-extra-text.png`._
+embaixo de cada campo; depois, só rótulos e campos._
 
 **Regra.** Todo texto de ajuda, subtítulo, descrição de seção e nota de rodapé
 precisa justificar a própria existência. Rótulo bom se explica sozinho; texto
@@ -163,8 +148,6 @@ para cortar 30% do texto sem perder nenhuma instrução necessária, corte.
 ---
 
 ## #3 — Never nest modals (nunca aninhar modais)
-
-![Comparativo do ponto 3](imagens/03-nunca-aninhar-modais.png)
 
 _Vídeo: ~0:11–0:19. Modal "Create group" com um segundo modal "Discard this
 group?" por cima; depois, um único modal "New event" com a escolha de
@@ -218,12 +201,9 @@ mesmo tempo, é violação.
 
 ## #4 — Write plain copy (copy simples e direto)
 
-![Comparativo do ponto 4](imagens/04-copy-simples.png)
-
 _Vídeo: ~0:19–0:23. Tela "Cove" com manchete de marketing vaga e CTA "Begin
 your journey"; depois, tela "Files" com rótulos e botões literais ("Upload
-files", "Back up now", "Delete forever"). Frame real do estado bom:
-`imagens/frames-video/04-bom-write-plain-copy.png`._
+files", "Back up now", "Delete forever")._
 
 **Regra.** Título, botão e rótulo dizem literalmente o que a coisa é e o que
 acontece ao clicar. Sem metáfora, sem floreio, sem verbo vago. Se o usuário
@@ -275,11 +255,8 @@ resto: dá para reconstruir o que a tela faz? Se não, reescreva.
 
 ## #5 — Critique it, then delete more (criticar e apagar mais)
 
-![Comparativo do ponto 5](imagens/05-criticar-e-apagar-mais.png)
-
 _Vídeo: ~0:23–0:28. Tela "Bookings" com cartões de estatística, filtros, selos
-e metadados; os supérfluos somem e sobra nome/cabana/data. Frame real do
-estado bom: `imagens/frames-video/05-bom-critique-then-delete.png`._
+e metadados; os supérfluos somem e sobra nome/cabana/data._
 
 **Regra.** Depois que a tela "funciona", faça uma segunda passada cujo único
 objetivo é remover. A primeira versão sempre carrega estatística, filtro,
@@ -333,11 +310,8 @@ seja mais agressivo, ou justifique por escrito por que a tela já está mínima.
 
 ## #6 — Badges are for exceptions (badges só para exceções)
 
-![Comparativo do ponto 6](imagens/06-badges-so-excecoes.png)
-
 _Vídeo: ~0:28–0:34. Lista "Shipments" com badge colorido em todas as linhas
-(Delivered/On time/Delayed); depois, só o "Delayed" mantém selo. Frame real
-do estado ruim: `imagens/frames-video/06-ruim-badges.png`._
+(Delivered/On time/Delayed); depois, só o "Delayed" mantém selo._
 
 **Regra.** Badge/pílula colorida marca o que foge do normal e exige atenção.
 Se toda linha tem badge, nenhum badge se destaca e o usuário precisa ler
@@ -388,8 +362,6 @@ ler? Se precisa ler os selos um a um, há selo demais.
 ---
 
 ## #7 — No layout shift (sem deslocamento de layout)
-
-![Comparativo do ponto 7](imagens/07-sem-layout-shift.png)
 
 _Vídeo: ~0:34–0:40. Cartão do hotel "Casa Marea": sem espaço reservado, a
 foto carrega e empurra título, datas e botão; com placeholder na proporção
@@ -445,8 +417,6 @@ medição.
 
 ## #8 — Make the full row clickable (linha inteira clicável)
 
-![Comparativo do ponto 8](imagens/08-linha-inteira-clicavel.png)
-
 _Vídeo: ~0:40–0:46. Lista "Patients" da "Linden Clinic" em que só um linkzinho
 "View" à direita é clicável; depois, a linha inteira é o alvo, destacada no
 hover de ponta a ponta, com chevron indicando navegação._
@@ -499,12 +469,9 @@ delimitadas)? Teclado: Tab chega na linha e Enter abre?
 
 ## #9 — Study real apps (estudar apps reais)
 
-![Comparativo do ponto 9](imagens/09-estudar-apps-reais.png)
-
 _Vídeo: ~0:46–0:52. Este ponto só mostra o estado bom: um checkout completo e
 realista da loja "Petal Post" (contato, entrega, pagamento, resumo com total
-no botão "Pay $54.00"). O painel esquerdo da imagem é contraste ilustrativo
-nosso, não está no vídeo._
+no botão "Pay $54.00")._
 
 **Regra.** Antes de inventar um fluxo ou layout, estude como apps reais e
 maduros resolvem o mesmo problema e copie a estrutura. Convenção conhecida
@@ -557,8 +524,6 @@ estudo — ou o desvio vem justificado.
 ---
 
 ## #10 — Use one skeleton (um skeleton só)
-
-![Comparativo do ponto 10](imagens/10-um-skeleton-so.png)
 
 _Vídeo: ~0:52–0:57. Lista "Messages" mostrando flash de "No messages yet"
 enquanto carrega; depois, a lista carregada, com a transição feita por um
@@ -655,23 +620,6 @@ mais rende:
    com rede limitada.
 5. **#9** como critério contínuo: cada correção estrutural cita a referência
    real que está seguindo.
-
-## Apêndice — frames reais capturados do vídeo
-
-Capturas da página do post com o vídeo pausado (recorte do player; incluem
-título do ponto e a tela fictícia). Servem como prova visual da fonte; as
-imagens comparativas das seções são recriações mais legíveis dos mesmos
-exemplos.
-
-| Frame                                                  | Ponto         | Estado                       |
-| ------------------------------------------------------ | ------------- | ---------------------------- |
-| `imagens/frames-video/00-recapitulacao-final.png`      | recapitulação | lista dos 10 títulos (~0:58) |
-| `imagens/frames-video/02-bom-delete-extra-text.png`    | #2            | bom (0:10)                   |
-| `imagens/frames-video/04-bom-write-plain-copy.png`     | #4            | bom (0:22)                   |
-| `imagens/frames-video/05-bom-critique-then-delete.png` | #5            | bom (0:27)                   |
-| `imagens/frames-video/06-ruim-badges.png`              | #6            | ruim (0:30)                  |
-
-![Frame real: recapitulação final](imagens/frames-video/00-recapitulacao-final.png)
 
 ## Fonte e crédito
 

@@ -11,10 +11,12 @@ import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-cal
 import { requireEncounterAi } from "../native-clinical/encounters";
 import { patientPii } from "./patient-pii";
 import { clinicalNoteEvidence, richTextToPlainText } from "@pluma/shared/rich-text";
+import { foldPtBr } from "@pluma/shared/text";
 import {
   ModelRegistry,
   localTextRedactor,
   ClinicalAssistantPipeline,
+  reviewedTurnText,
   type AssistantContext,
   type SemanticSource,
   semanticTranscriptSource,
@@ -71,8 +73,7 @@ interface SendOptions {
   signal?: AbortSignal;
 }
 
-const normalize = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const normalize = foldPtBr;
 
 function tokens(text: string) {
   return [...new Set(normalize(text).match(/[\p{L}\d]{3,}/gu))]
@@ -204,7 +205,7 @@ function chartContext(
         "transcript",
         turn.turnId,
         `Trecho da transcrição (${turn.speaker}, ${turn.recordedAt})`,
-        turn.text,
+        reviewedTurnText(turn),
       );
     if (semantic) semanticSources.push(...turns.map(semanticTranscriptSource));
   }

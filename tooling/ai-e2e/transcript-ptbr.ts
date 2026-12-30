@@ -250,8 +250,9 @@ export function evaluateTranscriptReplay(raw: unknown) {
         const outcomes = paths.map((path) => {
           const indexes = path.flatMap((edge) =>
             edge.actual !== null &&
-            edge.boundary >= start &&
-            (edge.boundary < end || (end === a.length && edge.boundary === end))
+            (edge.expected !== null
+              ? edge.expected >= start && edge.expected < end
+              : edge.boundary > start && edge.boundary < end)
               ? [edge.actual]
               : [],
           );

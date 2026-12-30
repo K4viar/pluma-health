@@ -7,9 +7,13 @@ import {
   type PatientImportApplyInput,
   type PatientImportApplyOutput,
   type PatientImportFieldKey,
+  type PatientImportFormat,
+  type PatientImportMapping,
   type PatientImportPreviewInput,
   type PatientImportPreviewOutput,
+  type PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
+import { formatCsvDocument } from "@pluma/shared/csv";
 import { requestJson, type Fetch, type RunHttpEffect } from "../rpc/http";
 
 export const patientImportFieldKeys: readonly PatientImportFieldKey[] = [
@@ -39,6 +43,94 @@ export const requiredPatientImportFields = new Set<PatientImportFieldKey>([
   "cpf",
   "birthDate",
 ]);
+
+export const patientImportOutcomeLabels: Record<
+  PatientImportApplyOutput["results"][number]["outcome"],
+  string
+> = {
+  created: "Criado",
+  replayed: "Reaproveitado",
+  skipped: "Ignorado",
+  failed: "Falha",
+};
+
+export function emptyPatientImportMapping(): PatientImportMapping {
+  return {
+    fullName: "",
+    cpf: "",
+    birthDate: "",
+    sex: "",
+    phone: "",
+    email: "",
+    address: "",
+    notes: "",
+  };
+}
+
+export function detectPatientImportFormat(fileName: string, mimeType = ""): PatientImportFormat {
+  return fileName.toLowerCase().endsWith(".json") || mimeType.toLowerCase().includes("json")
+    ? "json"
+    : "csv";
+}
+
+export function unresolvedPatientImportHomonyms(
+  preview: PatientImportPreviewOutput | null,
+  resolutions: Readonly<Record<number, PatientImportResolutionAction>>,
+) {
+  return (
+    preview?.rows.filter((row) => row.status === "homonym_warning" && !resolutions[row.rowIndex]) ??
+    []
+  );
+}
+
+export function setPatientImportResolution(
+  previous: Readonly<Record<number, PatientImportResolutionAction>>,
+  rowIndex: number,
+  value: string,
+): Record<number, PatientImportResolutionAction> {
+  const updated = { ...previous };
+  if (value === "create" || value === "skip") updated[rowIndex] = value;
+  else delete updated[rowIndex];
+  return updated;
+}
+
+export function buildPatientImportApplyInput(input: {
+  batchRequestId: string;
+  format: PatientImportFormat;
+  content: string;
+  mapping: PatientImportMapping;
+  preview: PatientImportPreviewOutput;
+  resolutions: Readonly<Record<number, PatientImportResolutionAction>>;
+}): PatientImportApplyInput {
+  return {
+    batchRequestId: input.batchRequestId,
+    format: input.format,
+    content: input.content,
+    mapping: input.mapping,
+    expectedPreviewDigest: input.preview.previewDigest,
+    resolutions: Object.entries(input.resolutions).map(([rowIndex, action]) => ({
+      rowIndex: Number(rowIndex),
+      action,
+    })),
+  };
+}
+
+export function buildPatientImportErrorCsv(
+  preview: PatientImportPreviewOutput,
+  result: PatientImportApplyOutput,
+): string {
+  const rows = result.results
+    .filter((item) => item.outcome === "failed")
+    .map((item) => {
+      const previewRow = preview.rows.find((row) => row.rowIndex === item.rowIndex);
+      return [
+        String(item.rowIndex + 1),
+        previewRow?.sourceSummary ?? "",
+        item.reason ?? "Falha ao importar",
+      ];
+    });
+  return formatCsvDocument(["Linha", "Resumo", "Erro"], rows, true);
+}
 
 function resolveBaseUrl(baseUrl: string | (() => string)): string {
   return typeof baseUrl === "function" ? baseUrl() : baseUrl;

@@ -14,10 +14,11 @@ import type {
   PatientImportPreviewRow,
 } from "@pluma/contracts/patient-import";
 import { AppError } from "@pluma/shared/errors";
+import { foldPtBr, stripDiacritics } from "@pluma/shared/text";
 
 export const maxPatientImportRows = 500;
 
-export const patientImportFieldKeys: readonly PatientImportFieldKey[] = [
+const patientImportFieldKeys: readonly PatientImportFieldKey[] = [
   "fullName",
   "cpf",
   "birthDate",
@@ -27,17 +28,6 @@ export const patientImportFieldKeys: readonly PatientImportFieldKey[] = [
   "address",
   "notes",
 ];
-
-export const patientImportFieldLabels: Record<PatientImportFieldKey, string> = {
-  fullName: "Nome completo",
-  cpf: "CPF",
-  birthDate: "Data de nascimento",
-  sex: "Sexo",
-  phone: "Telefone",
-  email: "E-mail",
-  address: "Endereço",
-  notes: "Observações",
-};
 
 const fieldAliases: Record<PatientImportFieldKey, readonly string[]> = {
   fullName: ["nome", "nomecompleto", "paciente", "fullname", "name", "patientname"],
@@ -60,21 +50,13 @@ const fieldAliases: Record<PatientImportFieldKey, readonly string[]> = {
 };
 
 function normalizeHeaderKey(value: string): string {
-  return value
-    .trim()
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
+  return stripDiacritics(value.trim())
     .toLowerCase()
     .replace(/[^a-z0-9]+/gu, "");
 }
 
 export function normalizePersonName(value: string): string {
-  return value
-    .trim()
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("pt-BR")
-    .replace(/\s+/gu, " ");
+  return foldPtBr(value.trim()).replace(/\s+/gu, " ");
 }
 
 export function maskCpf(raw: string): string {
@@ -130,7 +112,7 @@ export function parseCsvTable(
     cell = "";
     cellWasQuoted = false;
     afterQuote = false;
-    const isEmpty = row.length === 1 && row[0]?.trim() === "";
+    const isEmpty = row.every((c) => c.trim() === "");
     if (!isEmpty) {
       parsedRows.push(row);
       if (parsedRows.length > maxRows + 1) {
@@ -244,12 +226,12 @@ export function parsePatientImportSource(
   if (format === "csv") {
     const { headers, rows } = parseCsvTable(content, maxRows);
     const records = rows.map((cells) => {
-      const record: Record<string, string> = {};
+      const entries: [string, string][] = [];
       for (let i = 0; i < headers.length; i++) {
         const key = headers[i];
-        if (key) record[key] = cells[i] ?? "";
+        if (key) entries.push([key, cells[i] ?? ""]);
       }
-      return record;
+      return Object.fromEntries(entries);
     });
     return { headers: headers.filter(Boolean), records };
   }
@@ -291,12 +273,12 @@ export function parsePatientImportSource(
     if (!isPlainRecord(item)) {
       throw new AppError(`Linha ${idx + 1} do JSON não é um objeto válido.`, 400);
     }
-    const record: Record<string, string> = {};
+    const entries: [string, string][] = [];
     for (const [key, value] of Object.entries(item)) {
       headerSet.add(key);
-      record[key] = scalarToString(value);
+      entries.push([key, scalarToString(value)]);
     }
-    return record;
+    return Object.fromEntries(entries);
   });
   return { headers: [...headerSet], records };
 }
@@ -428,12 +410,10 @@ export function buildPatientImportPreview(input: {
 
   const byCpf = new Map<string, ExistingPatientIdentity[]>();
   const byName = new Map<string, ExistingPatientIdentity[]>();
-  const existingSnapshot: [string, string, string, string][] = [];
 
   for (const patient of input.existingPatients) {
     const cpf = normalizeCpf(patient.documentId);
     const normName = normalizePersonName(patient.fullName);
-    existingSnapshot.push([patient.id, cpf, normName, patient.dateOfBirth]);
     if (cpf) {
       const list = byCpf.get(cpf);
       if (list) list.push(patient);
@@ -445,7 +425,6 @@ export function buildPatientImportPreview(input: {
       else byName.set(normName, [patient]);
     }
   }
-  existingSnapshot.sort((a, b) => a[0].localeCompare(b[0]));
 
   const seenBatchCpf = new Map<string, number>();
   const counts = { ready: 0, duplicateCpf: 0, homonymWarning: 0, invalid: 0 };
@@ -453,7 +432,7 @@ export function buildPatientImportPreview(input: {
   const rows: PatientImportPreviewRow[] = records.map((record, rowIndex) => {
     const read = (field: PatientImportFieldKey): string => {
       const col = appliedMapping[field];
-      return col ? (record[col] ?? "").trim() : "";
+      return col && Object.hasOwn(record, col) ? (record[col] ?? "").trim() : "";
     };
 
     const rawName = read("fullName");
@@ -588,7 +567,6 @@ export function buildPatientImportPreview(input: {
       format: input.format,
       appliedMapping,
       rows,
-      existingSnapshot,
     }),
   );
 

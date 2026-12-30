@@ -3,6 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
+import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
+import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import { readVaultSession } from "@pluma/server-runtime/native-auth";
+import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
 import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api";
 import { assistantThreadSchema, patientOverviewSummarySchema } from "@pluma/contracts/ai/assistant";
@@ -817,3 +821,102 @@ test("queued clinical output validates original sources before each frame withou
     await api.close();
   }
 }, 60000);
+
+test("clinical assistant reads clinician-corrected transcript wording instead of raw ASR text", async () => {
+  const seenPrompts: string[] = [];
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      seenPrompts.push(JSON.stringify(prompt));
+      return {
+        content: [{ type: "text", text: "Registro confirmado." }],
+        finishReason,
+        usage,
+        warnings: [],
+      };
+    },
+  });
+  const api = await createNativeHttpFixture({ models: { models: { scribe: model } } });
+  try {
+    const patient = await api.patient();
+    const consultation = await readConsultation(
+      await api.send("/api/consultations/start", "POST", {
+        patientId: patient.id,
+        aiPreference: "informed",
+      }),
+    );
+    await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (lifecycle) =>
+        lifecycle.withVault((vault) =>
+          Effect.sync(() => {
+            const { id, name, role } = readVaultSession(
+              vault,
+              new Headers({ Cookie: api.cookie }),
+            )!.user;
+            vault.append(
+              prepareTranscriptFinal(
+                { id, name, role },
+                {
+                  factType: "transcript_final",
+                  turnId: crypto.randomUUID(),
+                  streamId: crypto.randomUUID(),
+                  encounterId: consultation.id,
+                  patientId: patient.id,
+                  sequence: 0,
+                  text: "Paciente usa dipirona 600 mg.",
+                  speaker: "unknown",
+                  segment: { id: "1-1", speakerId: "1", revision: 1 },
+                  startedAtMs: 0,
+                  endedAtMs: 1200,
+                  diarizationReconciled: false,
+                  recordedAt: new Date().toISOString(),
+                  uncertainties: [
+                    {
+                      id: "u1",
+                      kind: "substitution",
+                      surfaceText: "dipirona",
+                      startChar: 13,
+                      endChar: 21,
+                      startMs: 300,
+                      endMs: 700,
+                      alternatives: [
+                        { text: "ibuprofeno", supportCount: 1, beamSize: 4, deltaScore: 0.05 },
+                      ],
+                      wordConfidence: 0.65,
+                      triggerReasons: ["tight_beam_tie"],
+                    },
+                  ],
+                },
+                crypto.randomUUID(),
+              ),
+              nativeVaultReducer,
+            );
+          }),
+        ),
+      ),
+    );
+    const resolved = await api.send(
+      `/api/encounters/${consultation.id}/uncertainties/u1`,
+      "PATCH",
+      {
+        status: "edited_manual",
+        chosenText: "ibuprofeno",
+        reviewTimeMs: 400,
+      },
+    );
+    expect(resolved.status).toBe(200);
+    const created = await api.send(threads, "POST", {
+      title: "Revisão de transcrição",
+      consultationId: consultation.id,
+    });
+    expect(created.status).toBe(201);
+    const thread = decodeThread(await created.json());
+    const reply = await api.send(`${threads}/${thread.id}/messages`, "POST", {
+      content: "Qual medicamento foi relatado?",
+    });
+    expect(reply.status).toBe(201);
+    expect(seenPrompts.some((p) => p.includes("ibuprofeno 600 mg"))).toBe(true);
+    expect(seenPrompts.some((p) => p.includes("dipirona 600 mg"))).toBe(false);
+  } finally {
+    await api.close();
+  }
+}, 20_000);

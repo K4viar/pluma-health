@@ -26,6 +26,7 @@ import { getCalculator } from "@pluma/medcalc-core";
 import { getProtocol } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
+import { foldPtBr } from "@pluma/shared/text";
 import type { ClinicalContext } from "./context";
 import { builtinDocumentTemplates } from "./template-catalog";
 
@@ -49,8 +50,7 @@ type PromptFilters = Pick<TemplateFilters, "search" | "sort" | "trashed"> & {
 };
 type Owned = { scope: LibraryScope; ownerUserId: string | null };
 
-const fold = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const fold = foldPtBr;
 
 function ordered<T extends { updatedAt: string; usageCount: number; id: string }>(
   rows: T[],
@@ -460,10 +460,6 @@ export class NativeLibrary {
       data,
       { reason: "Prompt atualizado" },
     );
-  }
-
-  promotePromptToOrg(id: string) {
-    return this.updatePrompt(id, { scope: "organization" });
   }
 
   trashPrompt(id: string, reason = "Prompt enviado para a lixeira"): void {

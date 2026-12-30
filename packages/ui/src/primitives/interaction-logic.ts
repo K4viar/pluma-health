@@ -167,8 +167,3 @@ export function staggerDelayMs(
 ): number {
   return Math.min(Math.max(index, 0) * stepMs, 250);
 }
-
-/** Pulse to confirm (#6): one pulse per change, never on first render. */
-export function shouldPulse(previous: number | null, next: number): boolean {
-  return previous !== null && previous !== next;
-}

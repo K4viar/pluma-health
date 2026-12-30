@@ -7,6 +7,7 @@ import {
 import type { AuditEvent, AuditEntityType } from "@pluma/contracts/audit";
 import { auditTypeLabel } from "@pluma/shared/audit-labels";
 import { formatCsvDocument } from "@pluma/shared/csv";
+import { foldPtBr } from "@pluma/shared/text";
 import {
   appSettingsSchema,
   updateSettingsInputSchema,
@@ -42,9 +43,7 @@ const readAuditEventTypes = new Set([
 ]);
 const maxAuditCsvRows = 10_000;
 
-function normalizeAuditSearch(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
-}
+const normalizeAuditSearch = foldPtBr;
 
 const auditEntityLabels: Partial<Record<AuditEvent["entityType"], string>> = {
   user: "usuário",
@@ -224,24 +223,25 @@ export class NativeAdministration {
     const openEncounters = activeConsultations.filter(
       ({ entity }) => entity.status === "in_progress",
     ).length;
+    const deliverable = (entity: {
+      patientId: string;
+      deliveredAt?: string | null | undefined;
+      issue?: { mode: string } | undefined;
+    }) =>
+      isActivePatient(entity.patientId) &&
+      entity.issue?.mode !== "clinical_record" &&
+      !entity.deliveredAt;
     const undeliveredDocuments =
-      this.context
-        .list("prescription")
-        .filter(({ entity }) => isActivePatient(entity.patientId) && !entity.deliveredAt).length +
-      this.context
-        .list("examRequest")
-        .filter(({ entity }) => isActivePatient(entity.patientId) && !entity.deliveredAt).length +
-      this.context
-        .list("medicalCertificate")
-        .filter(({ entity }) => isActivePatient(entity.patientId) && !entity.deliveredAt).length +
+      this.context.list("prescription").filter(({ entity }) => deliverable(entity)).length +
+      this.context.list("examRequest").filter(({ entity }) => deliverable(entity)).length +
+      this.context.list("medicalCertificate").filter(({ entity }) => deliverable(entity)).length +
       this.context
         .list("encounterDocument")
         .filter(
           ({ entity }) =>
-            isActivePatient(entity.patientId) &&
+            deliverable(entity) &&
             activeConsultationIds.has(entity.consultationId) &&
-            Boolean(entity.certification) &&
-            !entity.deliveredAt,
+            Boolean(entity.certification),
         ).length;
     const pendingExams = examTrackingPending(this.context).filter(
       (item) => item.status === "open" && isActivePatient(item.patientId),

@@ -623,8 +623,11 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
             const dispatch = <T>(work: (repo: NativeClinicalRepository) => T) =>
               withSpeechAuthority("dispatch", work);
             const verifyDispatch = dispatch(() => undefined);
+            const verifySettle = withSpeechAuthority("settle", () => undefined);
             const beforeSend = (signal: AbortSignal) =>
               Effect.runPromise(verifyDispatch, { signal });
+            const beforeFinish = (signal: AbortSignal) =>
+              Effect.runPromise(verifySettle, { signal });
             const changed = yield* Queue.sliding<void>(1);
             const capture = { changed, nextSequence: 0, finished: false };
             const nextFrame = (
@@ -685,6 +688,7 @@ const makeEncounterAudio = (options: LiveAudioOptions) =>
                   frames: pcm,
                   localProvider: provider,
                   beforeSend,
+                  beforeFinish,
                 });
             const work = Stream.runForEach(source, (event) =>
               Effect.gen(function* () {

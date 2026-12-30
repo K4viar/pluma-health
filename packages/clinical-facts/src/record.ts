@@ -619,68 +619,48 @@ export function readClinicalRecordPayload(value: unknown) {
   return { ...payload, entity: parseClinicalEntity(payload.kind, payload.entity) };
 }
 
-const equivalentPrescription = Schema.toEquivalence(prescriptionSchema);
-const equivalentExamRequest = Schema.toEquivalence(examRequestSchema);
-const equivalentMedicalCertificate = Schema.toEquivalence(medicalCertificateSchema);
+type DeliveryValidator = (priorValue: unknown, nextValue: unknown) => boolean;
 const equivalentEncounterDocument = Schema.toEquivalence(encounterDocumentSchema);
+function deliveryValidator<
+  A extends { deliveredAt?: string | null | undefined; certification?: unknown },
+>(
+  schema: Schema.Decoder<A> & Schema.Top,
+  requireCertification = false,
+  equivalent = Schema.toEquivalence(schema),
+): DeliveryValidator {
+  return (priorValue, nextValue) => {
+    const prior = Schema.decodeUnknownSync(schema)(priorValue);
+    const next = Schema.decodeUnknownSync(schema)(nextValue);
+    if (requireCertification && !prior.certification) return false;
+    const expected = { ...prior };
+    if (next.deliveredAt === undefined) Reflect.deleteProperty(expected, "deliveredAt");
+    else expected.deliveredAt = next.deliveredAt;
+    return equivalent(expected, next);
+  };
+}
+const deliveryValidators: Readonly<Record<string, DeliveryValidator>> = {
+  "PrescriptionDeliveryUpdated.v1": deliveryValidator(prescriptionSchema),
+  "ExamRequestDeliveryUpdated.v1": deliveryValidator(examRequestSchema),
+  "MedicalCertificateDeliveryUpdated.v1": deliveryValidator(medicalCertificateSchema),
+  "EncounterDocumentDeliveryUpdated.v1": deliveryValidator(
+    encounterDocumentSchema,
+    true,
+    equivalentEncounterDocument,
+  ),
+};
 function validateDeliveryUpdate(
   entity: ClinicalEntity,
   previous: ClinicalRecord | null,
   type: string,
   tombstone: boolean,
 ): boolean {
-  if (
-    type !== "PrescriptionDeliveryUpdated.v1" &&
-    type !== "ExamRequestDeliveryUpdated.v1" &&
-    type !== "MedicalCertificateDeliveryUpdated.v1" &&
-    type !== "EncounterDocumentDeliveryUpdated.v1"
-  )
-    return false;
+  const validate = deliveryValidators[type];
+  if (!validate) return false;
   if (!previous || previous.deleted || tombstone) throw new ClinicalFactError("invalid-fact");
   if ("sourceHead" in entity && entity.sourceHead !== undefined)
     throw new ClinicalFactError("invalid-fact");
-  switch (type) {
-    case "PrescriptionDeliveryUpdated.v1": {
-      const prior = Schema.decodeUnknownSync(prescriptionSchema)(previous.entity);
-      const next = Schema.decodeUnknownSync(prescriptionSchema)(entity);
-      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
-      const expected =
-        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
-      if (!equivalentPrescription(expected, next)) throw new ClinicalFactError("invalid-fact");
-      return true;
-    }
-    case "ExamRequestDeliveryUpdated.v1": {
-      const prior = Schema.decodeUnknownSync(examRequestSchema)(previous.entity);
-      const next = Schema.decodeUnknownSync(examRequestSchema)(entity);
-      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
-      const expected =
-        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
-      if (!equivalentExamRequest(expected, next)) throw new ClinicalFactError("invalid-fact");
-      return true;
-    }
-    case "MedicalCertificateDeliveryUpdated.v1": {
-      const prior = Schema.decodeUnknownSync(medicalCertificateSchema)(previous.entity);
-      const next = Schema.decodeUnknownSync(medicalCertificateSchema)(entity);
-      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
-      const expected =
-        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
-      if (!equivalentMedicalCertificate(expected, next))
-        throw new ClinicalFactError("invalid-fact");
-      return true;
-    }
-    case "EncounterDocumentDeliveryUpdated.v1": {
-      const prior = Schema.decodeUnknownSync(encounterDocumentSchema)(previous.entity);
-      const next = Schema.decodeUnknownSync(encounterDocumentSchema)(entity);
-      const { deliveredAt: _priorDeliveredAt, ...rest } = prior;
-      const expected =
-        next.deliveredAt === undefined ? rest : { ...rest, deliveredAt: next.deliveredAt };
-      if (!prior.certification || !equivalentEncounterDocument(expected, next))
-        throw new ClinicalFactError("invalid-fact");
-      return true;
-    }
-    default:
-      return false;
-  }
+  if (!validate(previous.entity, entity)) throw new ClinicalFactError("invalid-fact");
+  return true;
 }
 
 function validateDocumentApproval(

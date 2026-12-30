@@ -314,3 +314,26 @@ test("bare PCR without a CRP concentration unit is not mapped to C-reactive prot
   ]);
   expect(reviewSummary.counts.ambiguous_result).toBe(2);
 });
+
+test("resets table columns across pages and avoids ReDoS on space-padded OCR lines", () => {
+  const started = performance.now();
+  const padded = `Creatinina:${" ".repeat(900)}1,1`;
+  const { rows } = extractReportLabs(
+    {
+      pages: [
+        page(
+          "Coleta: 05/01/2025\nExame | Resultado | Anterior\nUreia | 40 mg/dL | 35 mg/dL\n" +
+            padded,
+          1,
+        ),
+        page("Coleta: 05/01/2025\nPotássio: 4,2 mEq/L", 2),
+      ],
+    },
+    "synthetic-multipage",
+  );
+  expect(performance.now() - started).toBeLessThan(200);
+  expect(rows.map((r) => [r.analyte, r.value])).toEqual([
+    ["urea", 40],
+    ["potassium", 4.2],
+  ]);
+});

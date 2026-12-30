@@ -182,7 +182,7 @@ function configureDesktopWindow(window: BrowserWindow): void {
         if (window.isFullScreenable()) window.setFullScreen(!window.isFullScreen());
         break;
       case "quit":
-        app.quit();
+        window.close();
         break;
       case "revokeRemoteExecution":
         remoteExecution?.revoke();

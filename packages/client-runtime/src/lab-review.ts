@@ -36,24 +36,35 @@ export function labCollectionDateLabel(date: string) {
       });
 }
 
-const interval = /^(\d+(?:[.,]\d+)?)\s*(?:a|[-–—]|at[eé])\s*(\d+(?:[.,]\d+)?)\s*(.*)$/iu;
-const limit =
-  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de)\s*(\d+(?:[.,]\d+)?)\s*(.*)$/iu;
+const interval =
+  /^(\d+(?:[.,]\d+)?)[ \t]*(?:a|[-–—]|at[eé])[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:(\S.*))?$/iu;
+const strictLimit =
+  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de)[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:(\S.*))?$/iu;
+const extendedLimit =
+  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de|inferior a|menor que|superior a|maior que)[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:(\S.*))?$/iu;
 
 function referenceNumber(text: string) {
   return Number(text.replace(",", "."));
 }
 
-/** Compare only a complete, unambiguous printed interval in the result's units. */
-export function labOutsideReferenceRange(
-  value: unknown,
+export interface ParsedLabReferenceRange {
+  readonly low: number | null;
+  readonly high: number | null;
+  readonly lowInclusive: boolean;
+  readonly highInclusive: boolean;
+}
+
+export function parseLabReferenceBounds(
   referenceRange: string | null | undefined,
-  resultUnit: string | null,
-): boolean | null {
-  if (!referenceRange || typeof value !== "number" || !Number.isFinite(value)) return null;
+  resultUnit: string | null | undefined,
+  options?: { readonly allowRelativeWords?: boolean },
+): ParsedLabReferenceRange | null {
+  if (!referenceRange) return null;
   const text = referenceRange.trim();
+  if (!text || /[;:\r\n]/u.test(text)) return null;
   const range = interval.exec(text);
-  const match = range ?? limit.exec(text);
+  const limitPattern = options?.allowRelativeWords ? extendedLimit : strictLimit;
+  const match = range ?? limitPattern.exec(text);
   if (!match) return null;
   const [, first, last, suffix] = match;
   if (!first || !last) return null;
@@ -63,26 +74,46 @@ export function labOutsideReferenceRange(
   if (!Number.isFinite(bound)) return null;
   if (range) {
     const low = referenceNumber(first);
-    if (low > bound) return null;
-    return value < low || value > bound;
+    if (!Number.isFinite(low) || low > bound) return null;
+    return { low, high: bound, lowInclusive: true, highInclusive: true };
   }
   switch (first.toLocaleLowerCase("pt-BR")) {
     case "<":
     case "abaixo de":
-      return value >= bound;
+    case "inferior a":
+    case "menor que":
+      return { low: null, high: bound, lowInclusive: true, highInclusive: false };
     case ">":
     case "acima de":
-      return value <= bound;
+    case "superior a":
+    case "maior que":
+      return { low: bound, high: null, lowInclusive: false, highInclusive: true };
     case "<=":
     case "≤":
     case "até":
     case "ate":
     case "máximo de":
     case "maximo de":
-      return value > bound;
+      return { low: null, high: bound, lowInclusive: true, highInclusive: true };
     default:
-      return value < bound;
+      return { low: bound, high: null, lowInclusive: true, highInclusive: true };
   }
+}
+
+/** Compare only a complete, unambiguous printed interval in the result's units. */
+export function labOutsideReferenceRange(
+  value: unknown,
+  referenceRange: string | null | undefined,
+  resultUnit: string | null,
+): boolean | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const bounds = parseLabReferenceBounds(referenceRange, resultUnit);
+  if (!bounds) return null;
+  if (bounds.low !== null && (bounds.lowInclusive ? value < bounds.low : value <= bounds.low))
+    return true;
+  if (bounds.high !== null && (bounds.highInclusive ? value > bounds.high : value >= bounds.high))
+    return true;
+  return false;
 }
 
 export function reviewRows(proposal: typeof LabExtractionProposal.Type) {

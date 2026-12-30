@@ -22,8 +22,6 @@ const controlledSource =
 const retentionSource =
   "https://anvisalegis.datalegis.net/action/UrlPublicasAction.php?acao=abrirAtoPublico&cod_menu=9434&cod_modulo=310&num_ato=00000360&seq_ato=000&sgl_orgao=DC%2FANVISA%2FMS&sgl_tipo=INM&vlr_ano=2025";
 
-export const electronicPrescriptionModels =
-  "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados/sncr/receituario-eletronico";
 export const physicalPrescriptionModels =
   "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/controlados/sncr/receituario-fisico";
 

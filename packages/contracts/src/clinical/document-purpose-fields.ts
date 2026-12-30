@@ -143,19 +143,6 @@ export const certificatePurposeDraftSchema = Schema.Union([
   })),
   certificatePurposeSchema.members[4],
 ]);
-export const richDocumentPurposeDraftSchema = Schema.Union([
-  richDocumentPurposeSchema.members[0],
-  richDocumentPurposeSchema.members[1].mapFields((fields) => ({
-    ...fields,
-    followUpStart: rawDateText,
-  })),
-  richDocumentPurposeSchema.members[2].mapFields((fields) => ({
-    ...fields,
-    followUpStart: rawDateText,
-  })),
-  richDocumentPurposeSchema.members[3],
-  richDocumentPurposeSchema.members[4],
-]);
 export const documentPurposeSchema = Schema.Union([
   prescriptionPurposeSchema,
   examRequestPurposeSchema,

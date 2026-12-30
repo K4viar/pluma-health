@@ -46,6 +46,11 @@ test("full native lint is capped even within CI shell chains", () => {
   expect(commandErrors("bun lint --no-script --threads=4 --concurrency=12")).not.toHaveLength(0);
   expect(commandErrors("npx prettier --check .")).not.toHaveLength(0);
   expect(commandErrors("bun run lint:compiler")).toEqual([]);
+  expect(commandErrors("(bun lint --no-script)")).not.toHaveLength(0);
+
+  const started = performance.now();
+  expect(commandErrors("bun " + "--a ".repeat(40) + "x")).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(100);
 });
 
 test("external config and reintroduced packages cannot silently change native rule coverage", () => {

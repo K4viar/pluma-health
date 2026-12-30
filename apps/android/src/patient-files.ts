@@ -107,6 +107,52 @@ export async function chooseLabReport(hub: FileAccess) {
   return { mediaType, contentBase64 };
 }
 
+const maxPatientImportBytes = 2 * 1024 * 1024;
+const patientImportMimeTypes = [
+  "text/csv",
+  "text/comma-separated-values",
+  "application/csv",
+  "application/json",
+  "text/plain",
+];
+
+function decodeBase64Utf8(contentBase64: string): string {
+  const binary = globalThis.atob(contentBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(
+      "O arquivo precisa estar codificado em UTF-8. Salve uma cópia nessa codificação e tente novamente.",
+    );
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+export async function choosePatientImportFile(hub: FileAccess) {
+  const epoch = hub.http.accessEpoch();
+  checkAccess(hub, epoch);
+  const deadline = hub.fileTransferDeadline();
+  checkDeadline(deadline);
+  const result = await nativeFiles.chooseInput(
+    patientImportMimeTypes,
+    maxPatientImportBytes,
+    deadline,
+  );
+  checkAccess(hub, epoch);
+  checkDeadline(deadline);
+  if (result === null) return null;
+  const file = Schema.decodeUnknownSync(selectedFileSchema)(result);
+  if (file.sizeBytes > maxPatientImportBytes)
+    throw new Error("O arquivo excede o limite de 2 MB para importação.");
+  const contentText = decodeBase64Utf8(file.contentBase64);
+  if (!contentText.trim() || contentText.length > maxPatientImportBytes)
+    throw new Error("O arquivo de importação está vazio ou excede o limite de 2 MB.");
+  return { fileName: file.fileName, mimeType: file.mimeType, contentText };
+}
+
 export async function chooseKnowledgeFile(hub: FileAccess) {
   const epoch = hub.http.accessEpoch();
   checkAccess(hub, epoch);

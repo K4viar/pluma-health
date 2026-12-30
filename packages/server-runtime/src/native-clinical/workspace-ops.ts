@@ -14,6 +14,8 @@ import { Record as EffectRecord, Schema } from "effect";
 import type { ClinicalRecord, ClinicalEntity } from "@pluma/clinical-facts/record";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import { NativePatientSchema } from "@pluma/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { foldPtBr } from "@pluma/shared/text";
 import type {
   ApiKeyRecord,
   CreateApiKeyInput,
@@ -66,12 +68,7 @@ function addMissingFields(
   if (missing.email) totals.email++;
 }
 
-function searchable(text: string) {
-  return text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("pt-BR");
-}
+const searchable = foldPtBr;
 
 function timeOrder(a: { createdAt: string }, b: { createdAt: string }) {
   return b.createdAt.localeCompare(a.createdAt);
@@ -172,6 +169,8 @@ export class NativeWorkspaceOps {
   constructor(readonly context: ClinicalContext) {}
 
   listGroups() {
+    if (!roleHasPermission(this.context.actor.role, "records:read"))
+      throw new AppError("Permissão insuficiente.", 403);
     return this.context
       .list("patientGroup")
       .map(({ entity }) => entity)
@@ -416,13 +415,13 @@ export class NativeWorkspaceOps {
     offset: number;
     limit: number;
   }) {
+    const canReadClinical = roleHasPermission(this.context.actor.role, "records:read");
+    if (input.groupId && !canReadClinical) throw new AppError("Permissão insuficiente.", 403);
     const term = searchable(input.search.trim());
     // Group records are only needed to resolve a group filter or a
     // group-name search match; the plain directory page skips decrypting
-    // them. The patient population itself is still fully hydrated and
-    // validated before filtering/pagination (no plaintext index or
-    // cross-session cache), which is the measured dominant cost.
-    const groups = input.groupId || term ? this.listGroups() : [];
+    // them. Clinical groups stay hidden from roles without clinical read access.
+    const groups = canReadClinical && (input.groupId || term) ? this.listGroups() : [];
     const group = groups.find((groupLocal) => groupLocal.id === input.groupId);
     const groupMatches = new Set(
       groups
@@ -638,6 +637,17 @@ export class NativeWorkspaceOps {
     if (record.deleted) return;
     if (record.entity.status === "in_progress")
       throw new AppError("Conclua o atendimento antes de enviar o agendamento à lixeira.", 409);
+    if (record.entity.status === "completed")
+      throw new AppError("Não é possível enviar à lixeira um agendamento já concluído.", 409);
+    if (
+      listClinicalRecordsIncludingDeleted(this.context.vault, "consultation").some(
+        ({ entity }) => entity.appointmentId === id,
+      )
+    )
+      throw new AppError(
+        "Não é possível enviar à lixeira um agendamento vinculado a um atendimento.",
+        409,
+      );
     this.context.save(
       "appointment",
       id,
@@ -761,7 +771,11 @@ export class NativeWorkspaceOps {
   }
 
   listTrash(filter: { entityType?: TrashEntityType; search?: string } = {}): TrashItemSummary[] {
-    this.context.writePermission();
+    const canWriteClinical = roleHasPermission(this.context.actor.role, "clinical:write");
+    if (!canWriteClinical) {
+      if (filter.entityType !== "appointment") throw new AppError("Permissão insuficiente.", 403);
+      this.context.writePermission("appointment");
+    }
     const kinds = EffectRecord.keys(restoreEvents);
     const summarize = (record: ClinicalRecord<TombstoneKind>): TrashItemSummary => {
       const { entity } = record;

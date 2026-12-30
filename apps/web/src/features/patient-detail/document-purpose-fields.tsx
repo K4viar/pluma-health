@@ -1,6 +1,10 @@
 import { Schema } from "effect";
 import {
-  absentDiagnosisDisclosure,
+  selectDiagnosisDisclosureKind,
+  updateCertificatePurposeField,
+  updateRichPurposeField,
+} from "@pluma/client-runtime/document-review-ui";
+import {
   renewDiagnosisDisclosure,
   emptyCertificatePurpose,
   type CertificatePurpose,
@@ -59,19 +63,15 @@ export function DiagnosisDisclosureFields({
   onChange: (value: DiagnosisDisclosure) => void;
   requestOnly?: boolean;
 }) {
-  const choose = (choice: string) => {
-    if (choice === "requested")
-      onChange({
-        kind: "requested",
-        requester: "patient",
-        writtenConsentRecorded: false,
-        diagnosisText: "",
-        code: null,
-      });
-    else if (!requestOnly && (choice === "legal_duty" || choice === "just_cause"))
-      onChange({ kind: choice, basis: "", diagnosisText: "", code: null });
-    else onChange(absentDiagnosisDisclosure);
-  };
+  const choose = (choice: string) =>
+    onChange(
+      selectDiagnosisDisclosureKind(
+        choice === "requested" || choice === "legal_duty" || choice === "just_cause"
+          ? choice
+          : "absent",
+        requestOnly,
+      ),
+    );
   return (
     <fieldset className="grid gap-2 rounded-md border border-clinical-border p-3">
       <legend className="px-1 text-sm font-semibold">Divulgação de diagnóstico/CID</legend>
@@ -300,22 +300,21 @@ export function CertificatePurposeFields({
             label="Data inicial"
             value={purpose.startDate}
             onChange={(startDate) =>
-              onChange({
-                ...purpose,
-                startDate,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-              })
+              onChange(
+                updateCertificatePurposeField(purpose, { kind: "startDate", value: startDate }),
+              )
             }
           />
           <DaysField
             value={purpose.durationDays}
             label="Dias"
             onChange={(durationDays) =>
-              onChange({
-                ...purpose,
-                durationDays,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-              })
+              onChange(
+                updateCertificatePurposeField(purpose, {
+                  kind: "durationDays",
+                  value: durationDays,
+                }),
+              )
             }
           />
           <DiagnosisDisclosureFields
@@ -353,24 +352,18 @@ export function CertificatePurposeFields({
             maxLength={500}
             value={purpose.finality}
             onChange={(finality) =>
-              onChange({
-                ...purpose,
-                finality,
-                minimumNecessaryConfirmed: false,
-                ordinaryHealthStatementConfirmed: false,
-              })
+              onChange(
+                updateCertificatePurposeField(purpose, { kind: "finality", value: finality }),
+              )
             }
           />
           <TextField
             label="Condição de saúde avaliada"
             value={purpose.assessment}
             onChange={(assessment) =>
-              onChange({
-                ...purpose,
-                assessment,
-                minimumNecessaryConfirmed: false,
-                ordinaryHealthStatementConfirmed: false,
-              })
+              onChange(
+                updateCertificatePurposeField(purpose, { kind: "assessment", value: assessment }),
+              )
             }
           />
           <PurposeCheck
@@ -414,12 +407,7 @@ export function RichPurposeFields({
             maxLength={500}
             value={purpose.destination}
             onChange={(destination) =>
-              onChange({
-                ...purpose,
-                destination,
-                minimumNecessaryConfirmed: false,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-              })
+              onChange(updateRichPurposeField(purpose, { kind: "destination", value: destination }))
             }
           />
           <TextField
@@ -472,12 +460,7 @@ export function RichPurposeFields({
             maxLength={500}
             value={purpose.addressee}
             onChange={(addressee) =>
-              onChange({
-                ...purpose,
-                addressee,
-                minimumNecessaryConfirmed: false,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-              })
+              onChange(updateRichPurposeField(purpose, { kind: "addressee", value: addressee }))
             }
           />
           <TextField
@@ -485,13 +468,7 @@ export function RichPurposeFields({
             maxLength={500}
             value={purpose.finality}
             onChange={(finality) =>
-              onChange({
-                ...purpose,
-                finality,
-                minimumNecessaryConfirmed: false,
-                notExpertAssessmentConfirmed: false,
-                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
-              })
+              onChange(updateRichPurposeField(purpose, { kind: "finality", value: finality }))
             }
           />
           <DateField

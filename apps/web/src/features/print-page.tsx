@@ -461,15 +461,6 @@ export function PrintPatientHeader({
   );
 }
 
-export function PrintSignature({ footer }: { footer: string | undefined }) {
-  return (
-    <footer className="mt-8 break-inside-avoid border-t border-clinical-border pt-3 text-xs text-clinical-muted">
-      {footer && <p className="whitespace-pre-wrap">{footer}</p>}
-      <p>Assinatura simbólica, sem certificação ICP-Brasil. Confira o documento antes de usar.</p>
-    </footer>
-  );
-}
-
 export function PrescriptionPrint({
   prescription,
 }: {

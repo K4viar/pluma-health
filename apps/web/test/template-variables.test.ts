@@ -8,7 +8,7 @@ import {
   buildClinicalEditorVariables,
   buildClinicalVariableMap,
   resolveTemplateVariables,
-} from "../src/lib/template-variables";
+} from "@pluma/client-runtime/template-sections";
 
 const patient: Patient = {
   id: "3c76142e-1d61-4d20-9619-b7148fd26db6",
@@ -194,4 +194,20 @@ test("preserves unresolved placeholders and treats replacement values as literal
     ],
   });
   expect(resolveTemplateVariables({ type: "doc" }, {})).toEqual({ type: "doc" });
+
+  const started = performance.now();
+  const adversarial = "{{" + " ".repeat(2000);
+  expect(
+    resolveTemplateVariables(
+      {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: adversarial }] }],
+      },
+      { "paciente.nome": "Joana" },
+    ),
+  ).toEqual({
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: adversarial }] }],
+  });
+  expect(performance.now() - started).toBeLessThan(100);
 });

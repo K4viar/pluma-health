@@ -7,7 +7,6 @@ import {
   labUnitCompatible,
 } from "@pluma/contracts/clinical/lab-measurement";
 import type { PrepareAiPrescriptionReview } from "@pluma/contracts/clinical/document-review";
-import type { Prescription } from "@pluma/contracts/prescription";
 import {
   ScribeDecisions,
   listScribeReviews,
@@ -43,7 +42,6 @@ import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { RealtimeEnvelope } from "@pluma/contracts/realtime/protocol";
 import {
   encounterProposalGenerationSeconds,
-  type ApprovePrescriptionInput,
   type ApproveScoreInput,
   type ScribeProposalInput,
 } from "@pluma/contracts/realtime/encounter-api";
@@ -1328,12 +1326,6 @@ const makeEncounterAi = Effect.gen(function* () {
           );
         });
       }),
-    approvePrescriptionProposal: (
-      _actor: NativeActor,
-      _id: string,
-      _command: typeof ApprovePrescriptionInput.Type,
-    ): Effect.Effect<Prescription, AppError> =>
-      Effect.fail(new AppError("Revise e confirme o documento antes de registrar.", 409)),
     clear: Effect.sync(() => {
       proposals.clear();
       scribeDecisions.clear();

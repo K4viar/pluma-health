@@ -228,6 +228,7 @@ export function recognizeNemotronFrames(
     strictCompletion?: boolean;
     onConnected?: () => void;
     beforeSend?: (signal: AbortSignal) => Promise<void>;
+    beforeFinish?: (signal: AbortSignal) => Promise<void>;
   } = {},
 ) {
   return Stream.callback<RecognizedTurn, AiPipelineError>(
@@ -343,11 +344,13 @@ export function recognizeNemotronFrames(
         );
         if (open._tag === "None" || !open.value) yield* failure();
         options.onConnected?.();
-        const send = (value: string | Uint8Array) =>
+        const send = (
+          value: string | Uint8Array,
+          verify: ((signal: AbortSignal) => Promise<void>) | undefined = options.beforeSend,
+        ) =>
           Effect.gen(function* () {
             while (socket.readyState === WebSocket.OPEN && socket.bufferedAmount > 262144)
               yield* Effect.sleep("20 millis");
-            const verify = options.beforeSend;
             if (verify) yield* Effect.tryPromise({ try: verify, catch: () => failure() });
             yield* Effect.try({
               try: () => {
@@ -358,14 +361,19 @@ export function recognizeNemotronFrames(
             });
           });
         yield* Stream.runForEach(frames, (frame) =>
-          send(frame).pipe(Effect.ensuring(Effect.sync(() => frame.fill(0)))),
+          send(frame, options.beforeSend).pipe(Effect.ensuring(Effect.sync(() => frame.fill(0)))),
         ).pipe(
           Effect.andThen(
             Effect.sync(() => {
               finishSent = true;
             }),
           ),
-          Effect.andThen(send(JSON.stringify({ type: "finish", notifyDrain: true }))),
+          Effect.andThen(
+            send(
+              JSON.stringify({ type: "finish", notifyDrain: true }),
+              options.beforeFinish ?? options.beforeSend,
+            ),
+          ),
           Effect.tapError(() => Effect.sync(fail)),
           Effect.forkScoped,
         );
@@ -471,7 +479,7 @@ export const makeNemotronBackend = (
       });
     }
     return {
-      recognize: ({ frames, beforeSend }) =>
+      recognize: ({ frames, beforeSend, beforeFinish }) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const { port, token, child } = yield* Effect.acquireRelease(
@@ -485,6 +493,7 @@ export const makeNemotronBackend = (
             return recognizeNemotronFrames(port, token, frames, {
               ...deviceOptions,
               ...(beforeSend && { beforeSend }),
+              ...(beforeFinish && { beforeFinish }),
             }).pipe(
               Stream.tapError(() =>
                 Effect.promise(() => child.exited).pipe(Effect.timeoutOption("1 second")),

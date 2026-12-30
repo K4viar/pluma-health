@@ -321,6 +321,7 @@ export function createScribeClaimReview(draft: ScribeDraftProposal) {
 }
 
 export {
+  collectPendingScribeReceiptIds,
   finishNoteReceipts,
   insertScribeDecision,
   noteReceiptIds,

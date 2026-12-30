@@ -791,7 +791,7 @@ export const ScribeServiceLive = Layer.effect(
                 claim?.status === "supported" ||
                 claim?.status === "documented" ||
                 (claim?.status === "held" &&
-                  (item.fallback || sourceTurns.some((turn) => turn.uncertainties?.length)))
+                  (item.fallback || claim.reason === "acoustic_uncertainty"))
               )
                 accepted.push(text);
             }
