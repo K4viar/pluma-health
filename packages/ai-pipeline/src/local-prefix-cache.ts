@@ -54,22 +54,92 @@ export function documentPrefixHint(body: JsonObject): StrataPrefix | undefined {
   const context = parsedObject(user.content);
   if (
     !context ||
-    !object(context.textos) ||
     !object(context.contextoLocal) ||
     !Array.isArray(context.historico) ||
     !Array.isArray(context.anexos) ||
     typeof context.solicitacao !== "string" ||
-    (context.etapa !== "rascunho" && context.etapa !== "revisao") ||
-    !Object.values(context.textos).every((text) => typeof text === "string")
+    (context.etapa !== "rascunho" && context.etapa !== "revisao")
   )
     return undefined;
-  // Verify the exact bytes of the leading JSON member instead of looking for a
+  // Verify the exact bytes of the leading JSON member(s) instead of looking for a
   // delimiter that could itself occur inside an attachment or physician prompt.
-  const prefix = JSON.stringify({ textos: context.textos }).slice(0, -1);
-  if (prefix.length < 4096 || !user.content.startsWith(prefix + ',"contextoLocal":'))
+  if (
+    object(context.textos) &&
+    Object.values(context.textos).every((text) => typeof text === "string")
+  ) {
+    const textsPrefix = JSON.stringify({ textos: context.textos }).slice(0, -1);
+    if (textsPrefix.length >= 4096 && user.content.startsWith(textsPrefix + ',"contextoLocal":')) {
+      // The Strata API uses Unicode code points (Python str), not UTF-16 code units.
+      return { message: 1, chars: Array.from(textsPrefix).length };
+    }
+  }
+  const localEnvelope =
+    object(context.textos) &&
+    Object.values(context.textos).every((text) => typeof text === "string")
+      ? { textos: context.textos, contextoLocal: context.contextoLocal }
+      : { contextoLocal: context.contextoLocal };
+  const localPrefix = JSON.stringify(localEnvelope).slice(0, -1);
+  if (localPrefix.length < 2048 || !user.content.startsWith(localPrefix + ',"historico":'))
     return undefined;
-  // The Strata API uses Unicode code points (Python str), not UTF-16 code units.
+  return { message: 1, chars: Array.from(localPrefix).length };
+}
+
+/** Pin the shared semantic-field envelope ({estilo, documento, campos, fontes})
+ * across draft and verification passes without altering any prompt bytes. */
+export function semanticPrefixHint(body: JsonObject): StrataPrefix | undefined {
+  const messages = body.messages;
+  if (!Array.isArray(messages) || messages.length !== 2 || body.tools !== undefined)
+    return undefined;
+  const [system, user] = messages;
+  if (
+    !object(system) ||
+    system.role !== "system" ||
+    !object(user) ||
+    user.role !== "user" ||
+    typeof user.content !== "string"
+  )
+    return undefined;
+  const parsed = parsedObject(user.content);
+  if (
+    !parsed ||
+    typeof parsed.estilo !== "string" ||
+    typeof parsed.documento !== "string" ||
+    !Array.isArray(parsed.campos) ||
+    !Array.isArray(parsed.fontes) ||
+    (parsed.etapa !== "rascunho" && parsed.etapa !== "verificacao")
+  )
+    return undefined;
+  const prefix = JSON.stringify({
+    estilo: parsed.estilo,
+    documento: parsed.documento,
+    campos: parsed.campos,
+    fontes: parsed.fontes,
+  }).slice(0, -1);
+  if (prefix.length < 2048 || !user.content.startsWith(prefix + ',"etapa":')) return undefined;
   return { message: 1, chars: Array.from(prefix).length };
+}
+
+/** Pin the shared clinical context across Stage 1 (groups) and Stage 2 (protocols)
+ * of prescription routing without altering any prompt bytes. */
+export function rxPrefixHint(body: JsonObject): StrataPrefix | undefined {
+  const messages = body.messages;
+  if (!Array.isArray(messages) || messages.length !== 2 || body.tools !== undefined)
+    return undefined;
+  const [system, user] = messages;
+  if (
+    !object(system) ||
+    system.role !== "system" ||
+    typeof system.content !== "string" ||
+    !system.content.startsWith("Roteador de protocolos de prescrição clínica.") ||
+    !object(user) ||
+    user.role !== "user" ||
+    typeof user.content !== "string"
+  )
+    return undefined;
+  const text = user.content;
+  const start = text.lastIndexOf("\nTarefa: ");
+  if (start < 512 || text.indexOf("\nCatálogo: ", start) < 0) return undefined;
+  return { message: 1, chars: Array.from(text.slice(0, start)).length };
 }
 
 /** Pin the source snapshot before the individual calculator descriptor.
@@ -91,7 +161,7 @@ export function scorePrefixHint(body: JsonObject): StrataPrefix | undefined {
     return undefined;
   const text = user.content;
   const start = text.lastIndexOf("\ncalculatorId: ");
-  if (start < 4096) return undefined;
+  if (start < 2048) return undefined;
   const suffix = text.slice(start);
   const match = /^\ncalculatorId: ("[^"\n]+")\nCalculadora: [^\n]+\nEsquema: ([\s\S]+)$/u.exec(
     suffix,
@@ -165,6 +235,18 @@ export function incrementalEvidencePrefixHint(body: JsonObject): StrataPrefix | 
   return ordinary;
 }
 
+export interface LocalPrefixCapabilityEntry {
+  supported?: boolean | undefined;
+  expiresAt: number;
+  pending?: Promise<boolean> | undefined;
+}
+
+export type LocalPrefixCapabilityCache = Map<string, LocalPrefixCapabilityEntry>;
+
+export function makeLocalPrefixCapabilityCache(): LocalPrefixCapabilityCache {
+  return new Map();
+}
+
 /** Add backend-specific, in-memory KV checkpoint metadata to supported loopback
  * Strata requests. Never send the hint to arbitrary remote or local providers. */
 export function createLocalPrefixFetch(
@@ -174,6 +256,7 @@ export function createLocalPrefixFetch(
   affinity?: { readonly admission: PrefixAdmission; readonly scope: string },
   incrementalEvidence = false,
   pinEnabled = true,
+  capabilityCache?: LocalPrefixCapabilityCache,
 ) {
   const base = URL.parse(config.baseUrl);
   const eligible =
@@ -185,10 +268,18 @@ export function createLocalPrefixFetch(
     !base.password &&
     !base.search &&
     !base.hash;
-  let supported: boolean | undefined;
-  let probeExpires = 0;
-  let pendingProbe: Promise<boolean> | undefined;
-  const check = async () => {
+  const cacheKey = eligible ? `${base.origin}\0${config.model}` : "";
+  const localEntry: LocalPrefixCapabilityEntry = { expiresAt: 0 };
+  const entry = (): LocalPrefixCapabilityEntry => {
+    if (!capabilityCache || !cacheKey) return localEntry;
+    let found = capabilityCache.get(cacheKey);
+    if (!found) {
+      found = { expiresAt: 0 };
+      capabilityCache.set(cacheKey, found);
+    }
+    return found;
+  };
+  const check = async (state: LocalPrefixCapabilityEntry) => {
     try {
       const response = await fetcher(new URL("/health", base!), {
         ...(config.apiKey && { headers: { Authorization: "Bearer " + config.apiKey } }),
@@ -198,37 +289,42 @@ export function createLocalPrefixFetch(
       });
       if (!response.ok) {
         await response.body?.cancel();
+        state.supported = false;
+        state.expiresAt = Date.now() + 5_000;
         return false;
       }
       const health: unknown = await response.json();
-      supported =
+      state.supported =
         object(health) &&
         health.service === "strata" &&
-        health.family === "inkling2" &&
+        (health.family === "inkling2" || health.family === "qwen4") &&
         health.model === config.model;
-      probeExpires = Date.now() + (supported ? 30_000 : 5_000);
-      return supported;
+      state.expiresAt = Date.now() + (state.supported ? 30_000 : 5_000);
+      return state.supported;
     } catch {
       // Capability probes are opportunistic: inference still works without a pin.
+      state.supported = false;
+      state.expiresAt = Date.now() + 5_000;
       return false;
     }
   };
   const probe = async (signal?: AbortSignal | null) => {
     signal?.throwIfAborted();
     if (!eligible) return false;
-    if (supported !== undefined && Date.now() < probeExpires) return supported;
-    // Share only the non-clinical capability check within this transport.
+    const state = entry();
+    if (state.supported !== undefined && Date.now() < state.expiresAt) return state.supported;
+    // Share only the non-clinical capability check within this transport or shared cache.
     // Cancellation of one caller must not cancel another's capability probe.
-    pendingProbe ??= check().finally(() => {
-      pendingProbe = undefined;
+    state.pending ??= check(state).finally(() => {
+      state.pending = undefined;
     });
-    if (!signal) return pendingProbe;
+    if (!signal) return state.pending;
     const aborted = Promise.withResolvers<never>();
     const onAbort = () => aborted.reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     try {
       if (signal.aborted) onAbort();
-      return await Promise.race([pendingProbe, aborted.promise]);
+      return await Promise.race([state.pending, aborted.promise]);
     } finally {
       signal.removeEventListener("abort", onAbort);
     }
@@ -256,7 +352,9 @@ export function createLocalPrefixFetch(
           body &&
           ((incrementalEvidence ? incrementalEvidencePrefixHint(body) : undefined) ??
             documentPrefixHint(body) ??
+            semanticPrefixHint(body) ??
             scorePrefixHint(body) ??
+            rxPrefixHint(body) ??
             assistantPrefixHint(body));
         if (body && (hint || affinity) && (await probe(init.signal))) {
           const forwarded = hint

@@ -1,12 +1,15 @@
 import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { toJsonSchema } from "@pluma/contracts/schema-export";
 import {
+  dynamicTool,
   generateText,
+  InvalidToolInputError,
   jsonSchema,
   NoObjectGeneratedError,
+  NoSuchToolError,
   Output,
-  dynamicTool,
   stepCountIs,
+  ToolChoiceViolationError,
   type JSONSchema7,
   type ModelMessage,
 } from "ai";
@@ -16,6 +19,9 @@ export class AiPipelineError extends Schema.TaggedError<AiPipelineError>()("AiPi
   message: Schema.String,
   code: Schema.optional(Schema.Literal("score_router_unconfigured")),
 }) {}
+
+const compactJsonRule =
+  "\nResponda JSON compacto em uma linha, sem recuos ou espaços extras entre elementos; preserve integralmente o conteúdo dos textos e omita campos opcionais ausentes.";
 
 export function requestObject<A, I>(
   model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
@@ -44,6 +50,7 @@ export function requestObject<A, I>(
       },
     }),
   });
+  const effectiveSystem = system + compactJsonRule;
   return Effect.tryPromise({
     try: async (effectSignal) => {
       const abortSignal = options?.signal
@@ -54,9 +61,9 @@ export function requestObject<A, I>(
         generateText({
           model,
           system: repair
-            ? system +
+            ? effectiveSystem +
               "\nA resposta anterior não respeitou o formato. Retorne apenas o objeto JSON conforme o esquema. Omita dados não confirmados; não invente identificadores."
-            : system,
+            : effectiveSystem,
           ...(typeof prompt === "string" ? { prompt } : { messages: prompt }),
           output,
           abortSignal,
@@ -91,8 +98,17 @@ type CalculatorToolDescriptor = {
   inputSchema?: JSONSchema7;
 };
 
-// One model turn, one allowlisted read-only calculator tool, and at most one invocation.
-// Results are never inferred from model prose, and typed tool failures propagate intact.
+const missingToolOutputError = new Error("A ferramenta não retornou resultado.");
+
+const isRepairableToolError = (error: unknown) =>
+  error === missingToolOutputError ||
+  InvalidToolInputError.isInstance(error) ||
+  NoSuchToolError.isInstance(error) ||
+  ToolChoiceViolationError.isInstance(error);
+
+// One model turn (plus at most one bounded schema-repair retry), one allowlisted read-only
+// calculator tool, and at most one invocation. Results are never inferred from model prose,
+// and typed tool failures propagate intact.
 export function requestCalculatorTool<A, I, R, E>(
   model: Exclude<Parameters<typeof generateText>[0]["model"], string>,
   schema: Schema.Codec<A, I>,
@@ -107,58 +123,84 @@ export function requestCalculatorTool<A, I, R, E>(
 ): Effect.Effect<R, AiPipelineError | ZdrPolicyViolationError | E> {
   return Effect.suspend(() => {
     let toolFailure: { readonly error: E } | undefined;
+    let toolDefect: { readonly error: unknown } | undefined;
     return Effect.tryPromise({
       try: async (abortSignal) => {
-        let output: R | undefined;
-        let invoked = false;
         const decode = Schema.decodeUnknownResult(schema, { onExcessProperty: "ignore" });
-        await generateText({
-          model,
-          system:
+        const run = async (repair: boolean) => {
+          let output: R | undefined;
+          let validatedInput: { readonly value: A } | undefined;
+          let invoked = false;
+          const baseSystem =
             system +
-            `\nChame ${descriptor.name} uma vez, mesmo com dados ausentes. Não calcule o resultado.`,
-          prompt,
-          abortSignal,
-          maxOutputTokens: 3500,
-          maxRetries: 0,
-          telemetry: { isEnabled: false },
-          tools: {
-            [descriptor.name]: dynamicTool({
-              description: descriptor.description,
-              inputSchema: jsonSchema(descriptor.inputSchema ?? toJsonSchema(schema), {
-                validate(value) {
-                  const parsed = decode(value);
-                  return parsed._tag === "Success"
-                    ? { success: true, value: parsed.success }
-                    : { success: false, error: new Error("Entrada inválida.") };
+            `\nChame ${descriptor.name} uma vez, mesmo com dados ausentes. Não calcule o resultado.`;
+          await generateText({
+            model,
+            system: repair
+              ? baseSystem +
+                `\nA chamada anterior falhou na validação do esquema. Chame ${descriptor.name} exatamente uma vez com JSON válido conforme o esquema. Omita campos ausentes; em ExplicitlyDenied omita value ou use false.`
+              : baseSystem,
+            prompt,
+            abortSignal,
+            maxOutputTokens: 3500,
+            maxRetries: 0,
+            telemetry: { isEnabled: false },
+            tools: {
+              [descriptor.name]: dynamicTool({
+                description: descriptor.description,
+                inputSchema: jsonSchema<A>(descriptor.inputSchema ?? toJsonSchema(schema), {
+                  validate(value) {
+                    const parsed = decode(value);
+                    if (parsed._tag === "Success") {
+                      validatedInput = { value: parsed.success };
+                      return { success: true, value: parsed.success };
+                    }
+                    return { success: false, error: new Error("Entrada inválida.") };
+                  },
+                }),
+                execute: async (_input, options) => {
+                  if (invoked) throw new Error("Somente uma execução por proposta.");
+                  if (!validatedInput) throw new Error("Entrada inválida.");
+                  invoked = true;
+                  const exit = await Effect.runPromiseExit(execute(validatedInput.value), {
+                    signal: options.abortSignal ?? abortSignal,
+                  });
+                  if (Exit.isFailure(exit)) {
+                    const failed = Cause.findError(exit.cause);
+                    if (failed._tag === "Success") {
+                      toolFailure = { error: failed.success };
+                      throw failed.success;
+                    }
+                    const defect = Cause.squash(exit.cause);
+                    toolDefect = { error: defect };
+                    throw defect;
+                  }
+                  output = exit.value;
+                  return output;
                 },
               }),
-              execute: async (input, options) => {
-                if (invoked) throw new Error("Somente uma execução por proposta.");
-                invoked = true;
-                const exit = await Effect.runPromiseExit(
-                  execute(Schema.decodeUnknownSync(schema, { onExcessProperty: "ignore" })(input)),
-                  { signal: options.abortSignal ?? abortSignal },
-                );
-                if (Exit.isFailure(exit)) {
-                  const failed = Cause.findError(exit.cause);
-                  if (failed._tag === "Success") {
-                    toolFailure = { error: failed.success };
-                    throw failed.success;
-                  }
-                  throw Cause.squash(exit.cause);
-                }
-                output = exit.value;
-                return output;
-              },
-            }),
-          },
-          toolChoice: { type: "tool", toolName: descriptor.name },
-          stopWhen: stepCountIs(1),
-        });
-        if (toolFailure) throw toolFailure.error;
-        if (output === undefined) throw new Error("A ferramenta não retornou resultado.");
-        return output;
+            },
+            toolChoice: { type: "tool", toolName: descriptor.name },
+            stopWhen: stepCountIs(1),
+          });
+          if (toolFailure) throw toolFailure.error;
+          if (toolDefect) throw toolDefect.error;
+          if (output === undefined) throw missingToolOutputError;
+          return output;
+        };
+        try {
+          return await run(false);
+        } catch (error) {
+          abortSignal.throwIfAborted();
+          if (
+            toolFailure ||
+            toolDefect ||
+            error instanceof ZdrPolicyViolationError ||
+            !isRepairableToolError(error)
+          )
+            throw error;
+          return await run(true);
+        }
       },
       catch: (error): AiPipelineError | ZdrPolicyViolationError | E => {
         if (toolFailure) return toolFailure.error;

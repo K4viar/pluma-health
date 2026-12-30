@@ -11,13 +11,21 @@ import { AppError } from "@pluma/shared/errors";
 import type { ClinicalContext } from "./context";
 import {
   clinicalReviewStatus,
-  latestUnambiguousHeightCm,
+  heightEvidence,
   requireUnconflictedClinicalStreams,
   reviewedActiveSafetyLabels,
   weightEvidence,
   type ClinicalReviewKey,
 } from "./prescription-safety";
 import { prescribingLists, safetyChart } from "./safety-chart";
+
+function patientAgeYears(consultationDate: string, dateOfBirth: string) {
+  return (
+    Number(consultationDate.slice(0, 4)) -
+    Number(dateOfBirth.slice(0, 4)) -
+    Number(consultationDate.slice(5) < dateOfBirth.slice(5))
+  );
+}
 
 export function encounterClinicalChart(context: ClinicalContext, id: string, active = true) {
   if (active) context.writePermission();
@@ -42,6 +50,8 @@ export function encounterClinicalChart(context: ClinicalContext, id: string, act
     const chart = safetyChart(context, patient.id, { summaryRecord: summary, safetyRecords });
     const cutoff = Math.min(Date.now(), clinicDayBoundary(encounter.consultationDate, "end"));
     const reviewDay = encounter.consultationDate;
+    const weight = weightEvidence(vitalRecords, cutoff, clinicDate(new Date(cutoff).toISOString()));
+    const height = heightEvidence(vitalRecords, cutoff);
     return {
       encounter,
       patient,
@@ -54,11 +64,15 @@ export function encounterClinicalChart(context: ClinicalContext, id: string, act
         .filter(({ deleted, entity }) => !deleted && Date.parse(entity.takenAt) <= cutoff)
         .map(({ entity }) => entity)
         .toSorted(
-          (a, b) => a.takenAt.localeCompare(b.takenAt) || a.createdAt.localeCompare(b.createdAt),
+          (a, b) =>
+            Date.parse(a.takenAt) - Date.parse(b.takenAt) ||
+            a.createdAt.localeCompare(b.createdAt) ||
+            a.id.localeCompare(b.id),
         ),
-      weightKg: weightEvidence(vitalRecords, cutoff, clinicDate(new Date(cutoff).toISOString()))
-        .valueKg,
-      heightCm: latestUnambiguousHeightCm(vitalRecords, cutoff),
+      weight,
+      height,
+      weightKg: weight.valueKg,
+      heightCm: height.valueCm,
     };
   });
 }
@@ -74,10 +88,7 @@ export function rxPatient({
 }: ReturnType<typeof encounterClinicalChart>): RxPatientContext {
   const renal = renalMeasurements(labs, (lab) => lab.latest);
   const date = encounter.consultationDate;
-  const ageYears =
-    Number(date.slice(0, 4)) -
-    Number(patient.dateOfBirth.slice(0, 4)) -
-    Number(date.slice(5) < patient.dateOfBirth.slice(5));
+  const ageYears = patientAgeYears(date, patient.dateOfBirth);
   const sex = patient.sexGender;
   const reviewed = (key: ClinicalReviewKey) => {
     const status = clinicalReviewStatus(encounter, safetyLabels, date, key);
@@ -111,6 +122,70 @@ export function rxPatient({
     }),
     ...(renal.absoluteGfrMlMin !== undefined && { absoluteGfrMlMin: renal.absoluteGfrMlMin }),
     ...prescribing,
+  };
+}
+
+export function patientRegistrationEvidence(chart: ReturnType<typeof encounterClinicalChart>) {
+  const date = chart.encounter.consultationDate;
+  const ageYears = patientAgeYears(date, chart.patient.dateOfBirth);
+  const sex = chart.patient.sexGender;
+  const lines: string[] = [];
+  if (ageYears >= 0) lines.push(`Idade: ${ageYears} anos`);
+  if (sex === "female") lines.push("Sexo: feminino");
+  else if (sex === "male") lines.push("Sexo: masculino");
+  const statusLine = (key: ClinicalReviewKey, label: string) => {
+    const status = clinicalReviewStatus(chart.encounter, chart.safetyLabels, date, key);
+    if (status === "present") lines.push(`${label}: sim`);
+    else if (status === "absent") lines.push(`${label}: não`);
+  };
+  statusLine("pregnancy", "Gestante");
+  statusLine("lactation", "Lactante");
+  statusLine("unstableCreatinine", "Creatinina instável");
+  statusLine("kidneyReplacementTherapy", "Terapia renal substitutiva");
+
+  const currentVital = chart.vitals.findLast(
+    (entry) => entry.consultationId === chart.encounter.id,
+  );
+  const priorAnthropometrics: {
+    readonly id: string;
+    readonly takenAt: string;
+    readonly text: string;
+  }[] = [];
+  if (
+    chart.weight.valueKg !== null &&
+    chart.weight.observation !== null &&
+    chart.weight.observation.sourceId !== currentVital?.id
+  ) {
+    priorAnthropometrics.push({
+      id: chart.weight.observation.sourceId,
+      takenAt: chart.weight.observation.observedAt,
+      text: `Peso: ${chart.weight.valueKg} kg`,
+    });
+  }
+  if (
+    chart.height.valueCm !== null &&
+    chart.height.observation !== null &&
+    chart.height.observation.sourceId !== currentVital?.id
+  ) {
+    const sameEntry = priorAnthropometrics.find(
+      (entry) => entry.id === chart.height.observation?.sourceId,
+    );
+    if (sameEntry) {
+      priorAnthropometrics[priorAnthropometrics.indexOf(sameEntry)] = {
+        ...sameEntry,
+        text: `${sameEntry.text}\nAltura: ${chart.height.valueCm} cm`,
+      };
+    } else {
+      priorAnthropometrics.push({
+        id: chart.height.observation.sourceId,
+        takenAt: chart.height.observation.observedAt,
+        text: `Altura: ${chart.height.valueCm} cm`,
+      });
+    }
+  }
+  return {
+    demographicsText: lines.join("\n"),
+    priorAnthropometrics,
   };
 }
 

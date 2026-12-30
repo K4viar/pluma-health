@@ -330,3 +330,184 @@ test("typed fields render verified measurements and reject status masquerading a
   expect(result[1]).toMatchObject({ status: "missing", text: "" });
   expect(result[2]).toMatchObject({ status: "filled", text: "Não realizado" });
 });
+
+test("semantic draft and verification share an exact prefix and tolerate null typedValue without weakening fail-closed checks", async () => {
+  const model = modelFor(
+    {
+      fields: [
+        { id: 1, status: "filled", text: "50 mg", sources: [1] },
+        { id: 2, status: "filled", text: "Retorno em 14 dias.", sources: [1] },
+        { id: 3, status: "missing", text: "", sources: [] },
+      ],
+    },
+    {
+      fields: [
+        {
+          ...field(1, "Losartana 50 mg.", [1]),
+          observedKind: "measurement",
+          typedValue: null,
+        },
+        {
+          ...field(2, "Retorno em 14 dias.", [1]),
+          observedKind: null,
+          typedValue: {},
+        },
+        {
+          ...field(3, "", [], "missing"),
+          observedKind: "absent",
+          typedValue: null,
+        },
+      ],
+    },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, {
+      fields: [
+        { ...fields[0]!, kind: "measurement" },
+        fields[1]!,
+        { ...fields[2]!, kind: "status" },
+      ],
+      sources: [manual, audio],
+    }),
+  );
+  // Typed measurement with null typedValue still fails closed to missing, while untyped & missing
+  // fields with null/{} typedValue no longer crash the whole verification pass.
+  expect(result[0]).toMatchObject({ status: "missing", text: "" });
+  expect(result[1]).toMatchObject({ status: "filled", text: "Retorno em 14 dias." });
+  expect(result[2]).toMatchObject({ status: "missing", text: "" });
+  const [draftCall, verifyCall] = model.doGenerateCalls;
+  expect(draftCall?.prompt[0]).toEqual(verifyCall?.prompt[0]);
+  expect(draftCall?.responseFormat).toEqual(verifyCall?.responseFormat);
+  const draftUser =
+    draftCall?.prompt[1]?.role === "user" && draftCall.prompt[1].content[0]?.type === "text"
+      ? draftCall.prompt[1].content[0].text
+      : "";
+  const verifyUser =
+    verifyCall?.prompt[1]?.role === "user" && verifyCall.prompt[1].content[0]?.type === "text"
+      ? verifyCall.prompt[1].content[0].text
+      : "";
+  const draftPrefix = draftUser.slice(0, draftUser.indexOf(',"etapa":'));
+  expect(draftPrefix.length).toBeGreaterThan(100);
+  expect(verifyUser.startsWith(draftPrefix + ',"etapa":"verificacao",')).toBe(true);
+});
+
+test("semantic verification defaults omitted conflicts/uncertainties, retries malformed non-empty typedValue, and survives draft failure", async () => {
+  const omittedOptionals = modelFor(
+    { fields: [{ id: 1, status: "filled", text: "Losartana 50 mg.", sources: [1] }] },
+    {
+      fields: [
+        {
+          id: 1,
+          status: "filled",
+          text: "Losartana 50 mg.",
+          sources: [1],
+          fulfillment: "complete",
+          reason: "OK",
+        },
+        {
+          id: 2,
+          status: "filled",
+          text: "Retorno em 14 dias.",
+          sources: [1],
+          fulfillment: "complete",
+          reason: "OK",
+        },
+        {
+          id: 3,
+          status: "missing",
+          text: "",
+          sources: [],
+          fulfillment: "absent",
+          reason: "Ausente",
+        },
+      ],
+    },
+  );
+  const omittedResult = await Effect.runPromise(
+    generateSemanticFields(omittedOptionals, { fields, sources: [manual, audio] }),
+  );
+  expect(
+    omittedResult.map((r) => [r.status, r.text, r.conflicts.length, r.uncertainties.length]),
+  ).toEqual([
+    ["filled", "Losartana 50 mg.", 0, 0],
+    ["filled", "Retorno em 14 dias.", 0, 0],
+    ["missing", "", 0, 0],
+  ]);
+
+  let calls = 0;
+  const malformedAndDraftFail = new MockLanguageModelV4({
+    doGenerate: async () => {
+      const reply = [
+        // Draft fails twice (initial + schema repair) -> falls back to { fields: [] }
+        "invalid draft json",
+        "still invalid draft json",
+        // First verification call returns non-empty malformed typedValue -> must fail decode and trigger repair!
+        JSON.stringify({
+          fields: [
+            {
+              ...field(1, "Losartana 50 mg.", [1]),
+              observedKind: "measurement",
+              typedValue: { kind: "measurement", measurements: "not-an-array" },
+            },
+            field(2, "Retorno em 14 dias.", [1]),
+            field(3, "", [], "missing"),
+          ],
+        }),
+        // Repaired verification call succeeds with valid typedValue and omitted empty arrays
+        JSON.stringify({
+          fields: [
+            {
+              id: 1,
+              status: "filled",
+              text: "50 mg",
+              sources: [1],
+              fulfillment: "complete",
+              reason: "Medida verificada",
+              observedKind: "measurement",
+              typedValue: { kind: "measurement", measurements: [{ value: 50, unit: "mg" }] },
+            },
+            {
+              id: 2,
+              status: "filled",
+              text: "Retorno em 14 dias.",
+              sources: [1],
+              fulfillment: "complete",
+              reason: "Prazo verificado",
+            },
+            {
+              id: 3,
+              status: "missing",
+              text: "",
+              sources: [],
+              fulfillment: "absent",
+              reason: "Não documentado",
+            },
+          ],
+        }),
+      ][calls++];
+      return {
+        content: [{ type: "text", text: reply ?? "{}" }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 10, text: 10, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+  const repairedResult = await Effect.runPromise(
+    generateSemanticFields(malformedAndDraftFail, {
+      fields: [{ ...fields[0]!, kind: "measurement" }, fields[1]!, fields[2]!],
+      sources: [manual, audio],
+    }),
+  );
+  expect(malformedAndDraftFail.doGenerateCalls).toHaveLength(4);
+  expect(repairedResult[0]).toMatchObject({
+    status: "filled",
+    text: "50 mg",
+    value: { kind: "measurement", measurements: [{ value: 50, unit: "mg" }] },
+  });
+  expect(repairedResult[1]).toMatchObject({ status: "filled", text: "Retorno em 14 dias." });
+  expect(repairedResult[2]).toMatchObject({ status: "missing", text: "" });
+});

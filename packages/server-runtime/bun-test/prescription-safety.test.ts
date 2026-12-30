@@ -871,6 +871,59 @@ test("protocol dosing context matches safety rules on negated LRA, future onsetD
       weightKg: null,
       measuredAt: null,
     });
+
+    // Registration evidence omits conflicting reviews, rejects same-timestamp weight/height
+    // conflicts, sorts mixed timezone offsets chronologically, and reflects newer standalone vitals.
+    const { patientRegistrationEvidence } =
+      await import("../src/native-clinical/prescription-context");
+    const conflictPatient = register(vault, "11144477735", "1990-04-10");
+    const conflictVisit = vault.transaction(() =>
+      repo(vault).encounters.start({ patientId: conflictPatient }),
+    );
+    vault.transaction(() => {
+      repo(vault).encounters.update(conflictVisit.id, {
+        expectedUpdatedAt: conflictVisit.updatedAt,
+        consultationDate: "2025-05-10",
+        clinicalReviewDate: "2025-05-10",
+        clinicalReview: { pregnancy: "absent" },
+      });
+      repo(vault).structured.createSafety({
+        patientId: conflictPatient,
+        category: "problem",
+        label: "Gestação confirmada",
+        onsetDate: "2025-05-01",
+      });
+      // Two conflicting heights at the exact same instant
+      repo(vault).structured.createVitals({
+        patientId: conflictPatient,
+        consultationId: conflictVisit.id,
+        takenAt: "2025-05-10T12:00:00Z",
+        weightKg: 80,
+        heightCm: 160,
+      });
+      repo(vault).structured.createVitals({
+        patientId: conflictPatient,
+        consultationId: conflictVisit.id,
+        takenAt: "2025-05-10T12:00:00.000Z",
+        heightCm: 180,
+      });
+      // Newer standalone weight using -03:00 offset (10:00-03:00 == 13:00Z > 12:00Z)
+      repo(vault).structured.createVitals({
+        patientId: conflictPatient,
+        takenAt: "2025-05-10T10:00:00-03:00",
+        weightKg: 62,
+      });
+    });
+    const conflictChart = encounterClinicalChart(ctx, conflictVisit.id);
+    const reg = patientRegistrationEvidence(conflictChart);
+    expect(reg.demographicsText).not.toContain("Gestante");
+    expect(reg.priorAnthropometrics).toEqual([
+      expect.objectContaining({
+        takenAt: "2025-05-10T10:00:00-03:00",
+        text: "Peso: 62 kg",
+      }),
+    ]);
+    expect(reg.priorAnthropometrics.map((entry) => entry.text).join("\n")).not.toContain("Altura");
   } finally {
     vault.close();
     rmSync(dir, { force: true, recursive: true });

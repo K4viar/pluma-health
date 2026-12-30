@@ -16,7 +16,13 @@ import { Context, Effect, Layer } from "effect";
 import { AiPipelineError } from "./model-output";
 import type { DecisionModel } from "./decision-model";
 import { openRouterZdrTransform } from "./cache-routing";
-import { createLocalPrefixFetch } from "./local-prefix-cache";
+import {
+  createLocalPrefixFetch,
+  makeLocalPrefixCapabilityCache,
+  type LocalPrefixCapabilityCache,
+} from "./local-prefix-cache";
+
+export { makeLocalPrefixCapabilityCache, type LocalPrefixCapabilityCache };
 import { leaseStream, type PrefixAdmission } from "./prefix-admission";
 import {
   assertZdrPolicy,
@@ -205,6 +211,7 @@ export interface ModelRegistryOptions {
   readonly resolveApiKey?: (ref: string) => string | undefined;
   readonly cacheSessionId?: (provider: CloudZdrProvider) => string;
   readonly localPrefixEnabled?: (provider: LocalProvider) => boolean;
+  readonly localPrefixCapabilityCache?: LocalPrefixCapabilityCache;
   readonly localPrefixAdmission?: (
     provider: LocalProvider,
   ) => { readonly admission: PrefixAdmission; readonly scope: string } | undefined;
@@ -296,6 +303,7 @@ function localModel(
   incrementalEvidence = false,
   pinEnabled = false,
   guard?: ModelDispatchGuard,
+  capabilityCache?: LocalPrefixCapabilityCache,
 ): InjectedModel {
   const base = createCompatibleTextModel(
     {
@@ -307,12 +315,14 @@ function localModel(
         config,
         encounterProposalTimeoutSeconds * 1000,
         async (input, init) => {
-          await guard?.(role, init?.signal);
+          const target = URL.parse(input instanceof Request ? input.url : String(input));
+          if (target?.pathname !== "/health") await guard?.(role, init?.signal);
           return fetch(input, { ...init, redirect: "error", proxy: false });
         },
         localPrefixAdmission?.(config),
         incrementalEvidence,
         pinEnabled,
+        capabilityCache,
       ),
     },
     config.model,
@@ -348,6 +358,7 @@ export function makeModelRegistry(
               false,
               false,
               options.beforeDispatch,
+              options.localPrefixCapabilityCache,
             )
           : undefined));
   const observedDeidentifierModel =
@@ -515,6 +526,7 @@ export function makeModelRegistry(
               options.experimentalIncrementalEvidencePrefix === true,
               options.localPrefixEnabled?.(configured) === true,
               options.beforeDispatch,
+              options.localPrefixCapabilityCache,
             )
           : undefined);
       if (model) {

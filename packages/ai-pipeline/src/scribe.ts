@@ -44,6 +44,7 @@ export interface ScribeInput {
   readonly encounterId: EncounterId;
   readonly patientId: PatientId;
   readonly manualSections: Readonly<Record<string, string>>;
+  readonly manualSources?: readonly SemanticSource[];
   readonly structuredChartSections: Readonly<Record<string, string>>;
   readonly structuredSources?: readonly SemanticSource[];
   readonly transcriptTurns: readonly ScribeTranscriptTurn[];
@@ -265,11 +266,12 @@ export const ScribeServiceLive = Layer.effect(
               }),
             );
             const sources: SemanticSource[] = [
-              ...Object.entries(manualSections).map(([title, text]): SemanticSource => ({
-                title,
-                text,
-                ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
-              })),
+              ...(input.manualSources ??
+                Object.entries(manualSections).map(([title, text]): SemanticSource => ({
+                  title,
+                  text,
+                  ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
+                }))),
               ...recorded,
               ...rawTurns.map(semanticTranscriptSource),
             ];

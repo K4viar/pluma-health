@@ -139,8 +139,39 @@ const uncertainNote =
   /\b(?:duvida|talvez|possivel|suspeita|avaliar se|considerar|investigar|confirmar se)\b/u;
 const functionWord =
   /^(?:a|o|as|os|um|uma|e|em|de|do|da|dos|das|por|com|para|que|se|ao|isso|mais|mesmo)$/u;
+const genericDoseAnchor =
+  /^(?:dose|doses|valor|valores|comprimido|comprimidos|capsula|capsulas|gota|gotas|vezes|dia|dias|hora|horas|noite|manha|tarde|atual|atualizada|confirmada|confirmado|mantida|mantido|manter|mantem|manteve|prescrita|prescrito|prescricao|posologia|esquema|terapia|tratamento|receita|uso|usar|usando|utiliza|utilizando|utilizar|toma|tomar|tomando|iniciar|iniciado|aumentar|reduzir|passar|continuar|continua|seguir|segue|trocar|trocado|substituir|ajustar|ajustada|ajustado|administrar|administrado|aplicar|aplicado|ingerir|ingerido|fazer|feito|receber|recebendo|sodica|sodico|potassica|potassico|oral|sublingual|venosa|endovenosa|intravenosa|intramuscular|subcutanea|topica|nasal|inalatoria|retal|diaria|diario|inicial|unica|unico|maxima|maximo|minima|minimo|total|solucao|ampola|ampolas|frasco|frascos|xarope|suspensao|injetavel|revestido|revestidos|liberacao|prolongada|lenta|rapida|simples|composto|composta|sache|saches|adesivo|adesivos|pomada|creme|colirio|spray|jato|jatos|inalacao|meio|meia|cada|cerca|aproximadamente|pelo|menos|mais|outro|outra|novo|nova|anterior|medicacao|medicamento|farmaco|droga|drogas|remedio|para|com|de|em)$/u;
 const historical =
-  /\b(?:previo|previa|antigamente|anteriormente|suspenso|suspensa|suspendeu|suspender|planeja|planejado)\b/u;
+  /\b(?:previo|previa|previamente|antigamente|anteriormente|usava|tomava|suspenso|suspensa|suspendeu|suspender|planeja|planejado)\b/u;
+const clauseContextReset =
+  /\b(?:hoje|atual|atualmente|agora|mantem|em uso|iniciou|mas|porem|entretanto|todavia|paciente)\b/u;
+
+function anchorBeforeQuantity(text: string, quantityTerm: string): string | undefined {
+  const tokens = text.split(" ").filter(Boolean);
+  const qtyTokens = quantityTerm.split(" ").filter(Boolean);
+  if (!qtyTokens.length) return undefined;
+  for (let i = 1; i <= tokens.length - qtyTokens.length; i++) {
+    let matches = true;
+    for (let j = 0; j < qtyTokens.length; j++) {
+      if (tokens[i + j] !== qtyTokens[j]) {
+        matches = false;
+        break;
+      }
+    }
+    if (!matches) continue;
+    const prev = tokens[i - 1]!;
+    if (
+      prev.length >= 4 &&
+      !numeric.test(prev) &&
+      !unit.test(prev) &&
+      !functionWord.test(prev) &&
+      !genericDoseAnchor.test(prev)
+    ) {
+      return prev;
+    }
+  }
+  return undefined;
+}
 
 function clauses(text: string) {
   return text
@@ -149,9 +180,123 @@ function clauses(text: string) {
     .filter(Boolean);
 }
 
+function subclauses(text: string) {
+  return text
+    .split(/(?<!\d),(?!\d)/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function localAcousticSubclause(
+  turn: AcousticTurn,
+  span: AcousticUncertainty,
+  replacement?: string,
+) {
+  return localAcousticSubclauseWithPrefix(turn, span, replacement).subclause;
+}
+
+function localAcousticSubclauseWithPrefix(
+  turn: AcousticTurn,
+  span: AcousticUncertainty,
+  replacement?: string,
+) {
+  const clause = clauseBounds(turn, span);
+  const at = location(turn, span);
+  if (!clause || !at) return { prefix: "", subclause: acousticClause(turn, span, replacement) };
+  const chars = Array.from(turn.text);
+  const raw = chars.slice(clause[0], clause[1]).join("");
+  const relStart = at[0] - clause[0];
+  const relEnd = at[1] - clause[0];
+  const rawChars = Array.from(raw);
+  let start = 0;
+  let end = rawChars.length;
+  for (let i = relStart - 1; i >= 0; i--) {
+    if (
+      rawChars[i] === "," &&
+      !(/\d/u.test(rawChars[i - 1] ?? "") && /\d/u.test(rawChars[i + 1] ?? ""))
+    ) {
+      start = i + 1;
+      break;
+    }
+  }
+  for (let i = relEnd; i < rawChars.length; i++) {
+    if (
+      rawChars[i] === "," &&
+      !(/\d/u.test(rawChars[i - 1] ?? "") && /\d/u.test(rawChars[i + 1] ?? ""))
+    ) {
+      end = i;
+      break;
+    }
+  }
+  const prefix = rawChars.slice(0, start).join("").trim();
+  const subclause =
+    replacement === undefined
+      ? rawChars.slice(start, end).join("").trim()
+      : [
+          rawChars.slice(start, relStart).join(""),
+          replacement,
+          rawChars.slice(relEnd, end).join(""),
+        ]
+          .join("")
+          .trim();
+  return { prefix, subclause };
+}
+
+function noteSubclausesWithContext(note: string) {
+  const items: {
+    readonly raw: string;
+    readonly part: string;
+    readonly nonPatient: boolean;
+    readonly historical: boolean;
+    readonly uncertain: boolean;
+    readonly negative: boolean;
+  }[] = [];
+  for (const clause of clauses(note)) {
+    let clauseNonPatient = false;
+    let clauseHistorical = false;
+    let clauseUncertain = false;
+    let clauseNegative = false;
+    for (const raw of subclauses(clause)) {
+      const part = claim(raw);
+      if (!part) continue;
+      if (clauseContextReset.test(part)) {
+        clauseNonPatient = false;
+        clauseHistorical = false;
+        clauseUncertain = false;
+        clauseNegative = false;
+      }
+      clauseNonPatient = clauseNonPatient || nonPatient.test(part);
+      clauseHistorical = clauseHistorical || historical.test(part);
+      clauseUncertain = clauseUncertain || uncertainNote.test(part);
+      clauseNegative = clauseNegative || negative.test(part);
+      items.push({
+        raw,
+        part,
+        nonPatient: clauseNonPatient,
+        historical: clauseHistorical,
+        uncertain: clauseUncertain,
+        negative: clauseNegative,
+      });
+    }
+  }
+  return items;
+}
+
+function hasConcentrationRatioAfterUnit(raw: string, unitToken: string): boolean {
+  return new RegExp(`\\b${RegExp.escape(unitToken)}\\s*/`, "iu").test(raw);
+}
+
 function verifyNote(turn: AcousticTurn, span: AcousticUncertainty, notes: readonly string[]) {
   const source = claim(acousticClause(turn, span));
   if (!source) return undefined;
+  const localSpan = localAcousticSubclauseWithPrefix(turn, span);
+  const localSource = claim(localSpan.subclause);
+  const localPrefix = claim(localSpan.prefix);
+  const localResets = clauseContextReset.test(localSource);
+  const localNonPatient =
+    nonPatient.test(localSource) || (!localResets && nonPatient.test(localPrefix));
+  const localHistorical =
+    historical.test(localSource) || (!localResets && historical.test(localPrefix));
   const matches = new Map<string, string>();
   const contradictory = new Set<string>();
   const candidates = new Set(choices(span));
@@ -174,6 +319,9 @@ function verifyNote(turn: AcousticTurn, span: AcousticUncertainty, notes: readon
     const term = claim(candidate);
     if (functionWord.test(term)) continue;
     const corrected = claim(acousticClause(turn, span, candidate));
+    const localCorrected = claim(localAcousticSubclause(turn, span, candidate));
+    const localCorrectedNegative =
+      negative.test(localCorrected) || (!localResets && negative.test(localPrefix));
     const doseInSource = dose.exec(source)?.[0];
     const quantity = numeric.test(term) || unit.test(term);
     const otherWords = claim(acousticClause(turn, span, "")).split(" ");
@@ -186,11 +334,53 @@ function verifyNote(turn: AcousticTurn, span: AcousticUncertainty, notes: readon
     )
       continue;
     const expectedUnit =
+      localCorrected.split(" ").find((word) => unit.test(word)) ??
       corrected.split(" ").find((word) => unit.test(word)) ??
       source.split(" ").find((word) => unit.test(word));
+    const anchor = quantity ? anchorBeforeQuantity(localCorrected, term) : undefined;
+    const sourceIsConcentration =
+      expectedUnit !== undefined &&
+      hasConcentrationRatioAfterUnit(localSpan.subclause, expectedUnit);
+    const requiredPhrase =
+      anchor !== undefined
+        ? expectedUnit !== undefined && !contains(term, expectedUnit)
+          ? `${anchor} ${term} ${expectedUnit}`
+          : `${anchor} ${term}`
+        : undefined;
     for (const note of notes) {
       const words = claim(note);
       const exactClaim = corrected !== term && contains(words, corrected);
+      const matchingNotePart =
+        quantity && anchor !== undefined && requiredPhrase !== undefined
+          ? noteSubclausesWithContext(note).find(
+              ({ raw, part }) =>
+                contains(part, requiredPhrase) &&
+                (expectedUnit === undefined ||
+                  hasConcentrationRatioAfterUnit(raw, expectedUnit) === sourceIsConcentration) &&
+                !Array.from(candidates).some((other) => {
+                  const otherTerm = claim(other);
+                  if (otherTerm === term) return false;
+                  const otherPhrase =
+                    expectedUnit !== undefined && !contains(otherTerm, expectedUnit)
+                      ? `${anchor} ${otherTerm} ${expectedUnit}`
+                      : `${anchor} ${otherTerm}`;
+                  return contains(part, otherPhrase);
+                }),
+            )
+          : undefined;
+      const sameAnchorQuantity =
+        matchingNotePart !== undefined &&
+        matchingNotePart.nonPatient === localNonPatient &&
+        matchingNotePart.historical === localHistorical &&
+        !matchingNotePart.uncertain;
+      if (sameAnchorQuantity) {
+        if (matchingNotePart.negative !== localCorrectedNegative) {
+          contradictory.add(candidate);
+          continue;
+        }
+        matches.set(candidate, note);
+        continue;
+      }
       if (
         (!contains(words, term) && !exactClaim) ||
         (quantity && expectedUnit !== undefined && !contains(words, expectedUnit)) ||
