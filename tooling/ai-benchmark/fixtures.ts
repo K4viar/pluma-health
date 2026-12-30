@@ -14,6 +14,7 @@ import {
   ScorePipelineLive,
   extractReportLabs,
   refineLabLabels,
+  type DecisionModel,
   type DeidentifierDetector,
   type InjectedModel,
   type ModelRegistry,
@@ -34,12 +35,14 @@ export type BenchmarkContext = {
   routing?: { readonly strategy: "hierarchical" | "direct"; readonly limit: number | null };
   registry: Layer.Layer<ModelRegistry>;
   model: InjectedModel;
+  decisionModel?: DecisionModel;
   detector?: DeidentifierDetector;
 };
 export type Environment = {
   id: string;
   group: string;
   description: string;
+  caseGroup?: string;
   run(ctx: BenchmarkContext): Promise<Evaluation>;
 };
 
