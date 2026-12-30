@@ -1,5 +1,6 @@
 import {
   makeModelRegistry,
+  makeLocalPrefixCapabilityCache,
   localEndpoint,
   type ModelDispatchGuard,
   ModelRegistry,
@@ -319,6 +320,7 @@ export function makeAiSettingsLayer(
       };
 
       const affinity = makePromptCacheAffinity();
+      const localPrefixCapabilityCache = makeLocalPrefixCapabilityCache();
       const admission =
         process.env.PLUMA_INKLING_AFFINITY_QUEUE === "1" && localAiOptions?.managedResources
           ? makePrefixAdmission({
@@ -359,6 +361,7 @@ export function makeAiSettingsLayer(
           });
         return makeModelRegistry(input, {
           ...resolvedOptions,
+          localPrefixCapabilityCache,
           ...(beforeDispatch && { beforeDispatch }),
           ...(cacheScope && { cacheSessionId: (provider) => affinity(cacheScope, provider) }),
           ...(cacheScope &&

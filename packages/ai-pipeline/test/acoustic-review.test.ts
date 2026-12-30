@@ -588,3 +588,113 @@ test("Scribe does not emit manually contradicted claims into draft sections even
   const held = result.grounding?.claims.find((claim) => claim.text === "Nega alergias.");
   expect(held).toMatchObject({ status: "held", reason: "manual_precedence" });
 });
+
+test("concise manual medication note resolves verbose transcript dose errors and guards wrong-drug, wrong-unit, and comma-scoped contexts", () => {
+  const turn = {
+    turnId: TranscriptTurnId.make("t-apix"),
+    text: "A anticoagulação confirmada é apixabana 50 mg duas vezes ao dia, com varfarina suspensa.",
+    startedAtMs: 0,
+    uncertainties: [span("amb-dose", "50 mg", "5 mg", 40)],
+  };
+  const resolved = validateAcousticReview({
+    turns: [turn],
+    manualNotes: ["Apixabana 5 mg duas vezes ao dia."],
+    targets: [],
+  });
+  expect(resolved.noteChoices).toEqual({ "amb-dose": "5 mg" });
+
+  // Historical, third-party, comma-listed, generic-anchor, wrong-unit, or concentration contexts
+  // must NOT auto-resolve open acoustic spans.
+  for (const [label, testTurn, manualNote] of [
+    [
+      "historical clause",
+      {
+        turnId: TranscriptTurnId.make("t-hist"),
+        text: "Antes usava apixabana 50 mg, hoje iniciou varfarina.",
+        uncertainties: [span("amb-hist", "50 mg", "5 mg", 22)],
+      },
+      "Apixabana 5 mg duas vezes ao dia.",
+    ],
+    [
+      "comma-listed historical transcript",
+      {
+        turnId: TranscriptTurnId.make("t-hist-list"),
+        text: "Antes usava losartana 50 mg, apixabana 50 mg.",
+        uncertainties: [span("amb-hist-list", "50 mg", "5 mg", 39)],
+      },
+      "Apixabana 5 mg duas vezes ao dia.",
+    ],
+    [
+      "family clause",
+      {
+        turnId: TranscriptTurnId.make("t-fam"),
+        text: "Mãe usa apixabana 50 mg, paciente nega uso.",
+        uncertainties: [span("amb-fam", "50 mg", "5 mg", 18)],
+      },
+      "Apixabana 5 mg duas vezes ao dia.",
+    ],
+    [
+      "comma-listed family manual note",
+      {
+        turnId: TranscriptTurnId.make("t-fam-list"),
+        text: "Paciente usa apixabana 50 mg.",
+        uncertainties: [span("amb-fam-list", "50 mg", "5 mg", 23)],
+      },
+      "Mãe usa losartana 50 mg, apixabana 5 mg.",
+    ],
+    [
+      "comma-listed suspended manual note",
+      {
+        turnId: TranscriptTurnId.make("t-susp-list"),
+        text: "Paciente usa apixabana 50 mg.",
+        uncertainties: [span("amb-susp-list", "50 mg", "5 mg", 23)],
+      },
+      "Suspendeu varfarina 5 mg, apixabana 5 mg.",
+    ],
+    [
+      "generic verb anchor across different drugs",
+      {
+        turnId: TranscriptTurnId.make("t-verb"),
+        text: "Mantém 50 mg de losartana.",
+        uncertainties: [span("amb-verb", "50 mg", "5 mg", 7)],
+      },
+      "Mantém 5 mg de apixabana.",
+    ],
+    [
+      "generic salt anchor across different drugs",
+      {
+        turnId: TranscriptTurnId.make("t-salt"),
+        text: "Levotiroxina sódica 50 mcg pela manhã.",
+        uncertainties: [span("amb-salt", "50 mcg", "500 mg", 20)],
+      },
+      "Dipirona sódica 500 mg se dor.",
+    ],
+    [
+      "wrong unit satisfied by another drug in same subclause",
+      {
+        turnId: TranscriptTurnId.make("t-unit"),
+        text: "Levotiroxina 50 mcg pela manhã.",
+        uncertainties: [span("amb-unit", "50", "5", 13)],
+      },
+      "Levotiroxina 5 mg e vitamina B12 1000 mcg.",
+    ],
+    [
+      "concentration ratio vs absolute dose",
+      {
+        turnId: TranscriptTurnId.make("t-conc"),
+        text: "Usou dipirona 500 mg/mL em casa.",
+        uncertainties: [span("amb-conc", "500 mg", "1000 mg", 14)],
+      },
+      "Dipirona 1000 mg a cada 6 horas.",
+    ],
+  ] as const) {
+    expect(
+      validateAcousticReview({
+        turns: [testTurn],
+        manualNotes: [manualNote],
+        targets: [],
+      }).noteChoices,
+      label,
+    ).toEqual({});
+  }
+});

@@ -14,6 +14,7 @@ import {
   ScorePipelineLive,
   extractReportLabs,
   refineLabLabels,
+  type DecisionModel,
   type DeidentifierDetector,
   type InjectedModel,
   type ModelRegistry,
@@ -34,12 +35,14 @@ export type BenchmarkContext = {
   routing?: { readonly strategy: "hierarchical" | "direct"; readonly limit: number | null };
   registry: Layer.Layer<ModelRegistry>;
   model: InjectedModel;
+  decisionModel?: DecisionModel;
   detector?: DeidentifierDetector;
 };
 export type Environment = {
   id: string;
   group: string;
   description: string;
+  caseGroup?: string;
   run(ctx: BenchmarkContext): Promise<Evaluation>;
 };
 
@@ -206,23 +209,28 @@ export function noisy(c: Case, clean = false) {
 }
 const txt = (text: string): JsonValue => ({ type: "text", text, marks: [{ type: "bold" }] });
 const para = (content: JsonValue[]): JsonValue => ({ type: "paragraph", content });
-export function makeTemplate(c: Case) {
-  const fields = c.fields.map((f, i) => ({
-    id: `12345678-1234-4123-8123-${String(Number(c.id) * 100 + i).padStart(12, "0")}`,
-    label: f.label,
-    instruction: f.instruction,
-  }));
-  const slot = (f: (typeof fields)[number]): JsonValue => ({
+
+export function buildTemplateDoc<
+  F extends { readonly id: string; readonly label: string; readonly instruction: string },
+>(options: {
+  readonly title: string;
+  readonly headingMarks?: readonly JsonValue[];
+  readonly patientLine: string;
+  readonly footer: string;
+  readonly layout: "paragraph" | "table" | "list" | "inline";
+  readonly fields: readonly F[];
+}) {
+  const slot = (f: F): JsonValue => ({
     type: "clinicalTemplateField",
-    attrs: f,
+    attrs: { id: f.id, label: f.label, instruction: f.instruction },
     marks: [{ type: "clinicalTypography", attrs: { fontSize: 14, fontFamily: "Arial" } }],
   });
   const blocks: JsonValue[] =
-    c.layout === "table"
+    options.layout === "table"
       ? [
           {
             type: "table",
-            content: fields.map((f) => ({
+            content: options.fields.map((f) => ({
               type: "tableRow",
               content: [
                 {
@@ -239,28 +247,28 @@ export function makeTemplate(c: Case) {
             })),
           },
         ]
-      : c.layout === "list"
+      : options.layout === "list"
         ? [
             {
               type: "bulletList",
-              content: fields.map((f) => ({
+              content: options.fields.map((f) => ({
                 type: "listItem",
                 content: [para([txt(f.label + ": "), slot(f)])],
               })),
             },
           ]
-        : c.layout === "inline"
+        : options.layout === "inline"
           ? [
               para(
-                fields.flatMap((f, i) => [
+                options.fields.flatMap((f, i) => [
                   ...(i ? [{ type: "text", text: " | " }] : []),
                   txt(f.label + ": "),
                   slot(f),
                 ]),
               ),
             ]
-          : fields.map((f) => para([txt(f.label + ": "), slot(f)]));
-  const source = protectClinicalTemplate<RichTextContent>({
+          : options.fields.map((f) => para([txt(f.label + ": "), slot(f)]));
+  const doc = protectClinicalTemplate<RichTextContent>({
     type: "doc",
     content: [
       {
@@ -269,20 +277,33 @@ export function makeTemplate(c: Case) {
         content: [
           {
             type: "text",
-            text: c.kind.toUpperCase(),
-            marks: [{ type: "clinicalTypography", attrs: { fontSize: 18, fontFamily: "Georgia" } }],
+            text: options.title.toUpperCase(),
+            ...(options.headingMarks && { marks: [...options.headingMarks] }),
           },
         ],
       },
-      para([{ type: "text", text: `Paciente: Paciente Sintético ${c.id} — Documento sintético.` }]),
+      para([{ type: "text", text: options.patientLine }]),
       ...blocks,
-      para([{ type: "text", text: "Rodapé fixo. CRM TESTE — não alterar." }]),
+      para([{ type: "text", text: options.footer }]),
     ],
   });
-  return {
+  return { fields: options.fields, doc };
+}
+
+export function makeTemplate(c: Case) {
+  const fields = c.fields.map((f, i) => ({
+    id: `12345678-1234-4123-8123-${String(Number(c.id) * 100 + i).padStart(12, "0")}`,
+    label: f.label,
+    instruction: f.instruction,
+  }));
+  return buildTemplateDoc({
+    title: c.kind,
+    headingMarks: [{ type: "clinicalTypography", attrs: { fontSize: 18, fontFamily: "Georgia" } }],
+    patientLine: `Paciente: Paciente Sintético ${c.id} — Documento sintético.`,
+    footer: "Rodapé fixo. CRM TESTE — não alterar.",
+    layout: c.layout,
     fields,
-    doc: source,
-  };
+  });
 }
 export function grade(f: Field, value: string) {
   const missing = !value.trim();

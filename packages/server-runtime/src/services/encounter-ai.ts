@@ -72,6 +72,7 @@ import { requireEncounterAi } from "../native-clinical/encounters";
 
 import {
   encounterClinicalChart,
+  patientRegistrationEvidence,
   rxPatient,
   prescriptionAmendmentPatientFromContext,
 } from "../native-clinical/prescription-context";
@@ -160,7 +161,21 @@ function encounterEvidence(
     conduta: draft?.plan ?? encounter.plan,
     ...(note && { nota: note }),
   };
-  const vital = chart.vitals.findLast((entry) => entry.consultationId === encounter.id);
+  const rawVital = chart.vitals.findLast((entry) => entry.consultationId === encounter.id);
+  const vital = rawVital
+    ? {
+        ...rawVital,
+        ...(rawVital.weightKg != null &&
+          (chart.weight.status === "inconclusive" ||
+            (chart.weight.observation !== null &&
+              chart.weight.observation.sourceId !== rawVital.id)) && { weightKg: null }),
+        ...(rawVital.heightCm != null &&
+          (chart.height.status === "inconclusive" ||
+            (chart.height.observation !== null &&
+              chart.height.observation.sourceId !== rawVital.id)) && { heightCm: null }),
+      }
+    : undefined;
+  const registration = patientRegistrationEvidence(chart);
   const noteRevision = {
     aiChoiceAt: encounter.aiPreferenceRecordedAt ?? null,
     updatedAt: encounter.updatedAt,
@@ -172,6 +187,7 @@ function encounterEvidence(
       .update(
         stableJsonStringify([
           patient.id,
+          registration,
           manualSections,
           summaryRecord?.revision.factId,
           chart.labs,
@@ -214,6 +230,7 @@ function encounterEvidence(
     summary: summaryRecord?.entity,
     manualSections,
     vital,
+    registration,
     noteRevision,
     clinicalEvidenceDigest,
     openAcousticIds,
@@ -237,6 +254,7 @@ function collect(
     summary,
     manualSections,
     vital,
+    registration,
     noteRevision,
     clinicalEvidenceDigest,
     openAcousticIds,
@@ -293,6 +311,15 @@ function collect(
       sourceId: id,
       text: Object.values(protectedTemplate ? semanticManualSections : manualSections).join("\n"),
     },
+    ...(registration.demographicsText
+      ? [
+          {
+            sourceKind: "structured_chart" as const,
+            sourceId: `${patient.id}:registration`,
+            text: registration.demographicsText,
+          },
+        ]
+      : []),
     {
       sourceKind: "structured_chart",
       sourceId: patient.id,
@@ -312,6 +339,12 @@ function collect(
           },
         ]
       : []),
+    ...registration.priorAnthropometrics.map((entry) => ({
+      sourceKind: "vital_sign" as const,
+      sourceId: entry.id,
+      text: entry.text,
+      observedAt: entry.takenAt,
+    })),
     ...turns.map(({ turnId, text, startedAtMs, uncertainties, speaker, recordedAt }) => ({
       sourceKind: "audio_transcript" as const,
       sourceId: turnId,
@@ -356,7 +389,9 @@ function collect(
             ? "Resultado laboratorial"
             : source.sourceKind === "vital_sign"
               ? "Sinais vitais"
-              : "Resumo clínico",
+              : source.sourceId.endsWith(":registration")
+                ? "Cadastro do paciente"
+                : "Resumo clínico",
         text: source.text,
         ref: {
           sourceKind: source.sourceKind,
@@ -995,12 +1030,12 @@ const makeEncounterAi = Effect.gen(function* () {
                   shared,
                 ),
               );
-        const scoreOutcome =
+        const scoreRun =
           selectionOutcome?._tag === "Success"
             ? yield* Effect.result(
                 Effect.gen(function* () {
                   const selectedIds = selectionOutcome.success.output;
-                  if (!selectedIds?.length) return [];
+                  if (!selectedIds?.length) return { output: [], digestChanged: false };
                   const { input, output } = yield* fromSources(
                     actor,
                     id,
@@ -1030,10 +1065,25 @@ const makeEncounterAi = Effect.gen(function* () {
                       { kind: "score", proposal },
                     );
                   }
-                  return output;
+                  return {
+                    output,
+                    digestChanged:
+                      shared !== undefined &&
+                      input.clinicalEvidenceDigest !== shared.input.clinicalEvidenceDigest,
+                  };
                 }),
               )
             : undefined;
+        const scoreOutcome =
+          scoreRun?._tag === "Success"
+            ? ({ _tag: "Success", success: scoreRun.success.output } as const)
+            : scoreRun;
+        if (scoreRun?._tag === "Success" && scoreRun.success.digestChanged && roles.rx) {
+          sharedOutcome = yield* Effect.result(
+            collectSources(actor, id, undefined, expectedChoiceAt),
+          );
+          shared = sharedOutcome._tag === "Success" ? sharedOutcome.success : undefined;
+        }
         const rxOutcome = yield* !roles.rx
           ? Effect.result(Effect.succeed([]))
           : sharedOutcome?._tag === "Failure"
@@ -1243,9 +1293,10 @@ const makeEncounterAi = Effect.gen(function* () {
           const stored = lookup(repo, id, command.proposalId);
           if (!session || stored.sessionId !== session)
             throw new AppError("Proposta de outra sessão. Gere novamente.", 409);
-          const saved = find(repo, id, command.proposalId);
+          const saved = stored.proposal;
           if (!("protocolId" in saved) || saved.patientId !== patient.patientId)
             throw new AppError("Proposta de prescrição indisponível.", 404);
+          rejectBlocked(saved);
           return { saved, patient, vaultId: vaultAccessId(repo.context.vault) };
         });
         const reevaluated = yield* engine.evaluateProtocol({

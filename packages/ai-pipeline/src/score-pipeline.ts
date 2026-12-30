@@ -13,6 +13,7 @@ import {
 import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
 import type { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { jsonValueSchema } from "@pluma/contracts/shared";
+import { toJsonSchema } from "@pluma/contracts/schema-export";
 import {
   calculateEffect,
   calculatorRegistry,
@@ -90,26 +91,46 @@ const quote = {
   pendingReview: modelAudioReviewFields.pendingReview,
 };
 const plainQuote = { field: quote.field, sourceIndex: quote.sourceIndex, excerpt: quote.excerpt };
+const optionalDeniedValue = Schema.optional(Schema.NullOr(Schema.Literal(false)));
+const missingEntry = Schema.Struct({
+  field: Schema.NonEmptyString,
+  state: Schema.Literal("Missing"),
+  sourceIndex: Schema.optional(Schema.NullOr(Schema.Int)),
+  excerpt: Schema.optional(Schema.NullOr(Schema.String)),
+  value: Schema.optional(Schema.Unknown),
+});
 const plainExtraction = Schema.Struct({
   fields: Schema.Array(
     Schema.Union([
       Schema.Struct({ ...plainQuote, state: Schema.Literal("Confirmed"), value: jsonValueSchema }),
-      Schema.Struct({ ...plainQuote, state: Schema.Literal("ExplicitlyDenied") }),
+      Schema.Struct({
+        ...plainQuote,
+        state: Schema.Literal("ExplicitlyDenied"),
+        value: optionalDeniedValue,
+      }),
+      missingEntry,
     ]),
   ),
 });
-const extraction = Schema.Struct({
+const strictExtraction = Schema.Struct({
   ...modelAudioReviewFields,
   fields: Schema.Array(
     Schema.Union([
       Schema.Struct({ ...quote, state: Schema.Literal("Confirmed"), value: jsonValueSchema }),
-      Schema.Struct({ ...quote, state: Schema.Literal("ExplicitlyDenied") }),
+      Schema.Struct({
+        ...quote,
+        state: Schema.Literal("ExplicitlyDenied"),
+        value: optionalDeniedValue,
+      }),
+      missingEntry,
     ]),
   ),
 });
+const strictExtractionJsonSchema = toJsonSchema(strictExtraction);
+const extraction = strictExtraction;
 // The tool only needs the selected instrument's permitted fields and values.
 // Branch-dependent requirements and evidence are still enforced locally;
-// all field entries remain optional at extraction time.
+// Missing rows and null values on ExplicitlyDenied are tolerated and ignored downstream.
 function compactExtractionSchema(fieldIds: readonly string[]): JSONSchema7 {
   return {
     type: "object",
@@ -121,21 +142,31 @@ function compactExtractionSchema(fieldIds: readonly string[]): JSONSchema7 {
         items: {
           type: "object",
           additionalProperties: false,
-          required: ["field", "sourceIndex", "excerpt", "state"],
+          required: ["field", "state"],
           properties: {
             field: { type: "string", enum: [...fieldIds] },
-            sourceIndex: { type: "integer", minimum: 0 },
-            excerpt: { type: "string", minLength: 1 },
-            state: { enum: ["Confirmed", "ExplicitlyDenied"] },
+            sourceIndex: { type: ["integer", "null"], minimum: 0 },
+            excerpt: { type: ["string", "null"] },
+            state: { enum: ["Confirmed", "ExplicitlyDenied", "Missing"] },
             value: {
               description:
-                "Valor documentado conforme o esquema da calculadora; omitido para ExplicitlyDenied.",
-              type: ["number", "string", "boolean", "object", "array"],
+                "Valor documentado conforme o esquema da calculadora; omitido ou null para ExplicitlyDenied/Missing.",
+              type: ["number", "string", "boolean", "object", "array", "null"],
             },
           },
           anyOf: [
-            { properties: { state: { const: "Confirmed" } }, required: ["value"] },
-            { properties: { state: { const: "ExplicitlyDenied" } } },
+            {
+              properties: { state: { const: "Confirmed" } },
+              required: ["field", "sourceIndex", "excerpt", "state", "value"],
+            },
+            {
+              properties: { state: { const: "ExplicitlyDenied" } },
+              required: ["field", "sourceIndex", "excerpt", "state"],
+            },
+            {
+              properties: { state: { const: "Missing" } },
+              required: ["field", "state"],
+            },
           ],
         },
       },
@@ -443,6 +474,163 @@ export class ScorePipeline extends Context.Service<
   }
 >()("@pluma/ai-pipeline/ScorePipeline") {}
 
+const sameJsonValue = Schema.toEquivalence(jsonValueSchema);
+
+type ObservedScoreField = Exclude<TriStateField, { state: "Missing" }>;
+
+function reconcileModelCandidates(
+  candidates: typeof extraction.Type,
+  reviewedSources: readonly ScoreSource[],
+  sources: readonly ScoreSource[],
+  spec: NonNullable<Awaited<ReturnType<typeof getLeanCalculatorSpec>>>,
+  evidenceRules: ReturnType<typeof scoreEvidenceRules>,
+  evidenceIndex: ReturnType<typeof createScoreEvidenceTextIndex>,
+) {
+  const verifiedByField = new Map<
+    string,
+    {
+      readonly source: ScoreSource;
+      readonly value: typeof jsonValueSchema.Type;
+      readonly observation: ObservedScoreField;
+    }[]
+  >();
+  const ineligibleCandidateFields = new Set<string>();
+  const hybridOptions = { mode: "hybrid" as const, allRules: evidenceRules };
+
+  for (const candidate of candidates.fields
+    .filter(
+      (item): item is Exclude<(typeof candidates.fields)[number], { readonly state: "Missing" }> =>
+        item.state !== "Missing",
+    )
+    .toSorted((a, b) => a.sourceIndex - b.sourceIndex)) {
+    const { field, sourceIndex, excerpt } = candidate;
+    const presented = reviewedSources[sourceIndex];
+    const scoreValue = candidate.state === "Confirmed" ? candidate.value : false;
+    const source =
+      presented?.sourceKind === "audio_transcript" &&
+      presented.uncertainties?.some((span) => span.status === "resolved_by_note")
+        ? (sources.find(
+            (item) =>
+              (item.sourceKind === "manual_note" || item.sourceKind === "clinician_input") &&
+              supportsScoreEvidence(
+                spec,
+                field,
+                evidenceRules.get(field) ?? [],
+                scoreValue,
+                excerpt,
+                item.text,
+                evidenceIndex,
+                hybridOptions,
+              ),
+          ) ?? presented)
+        : presented;
+    if (
+      !evidenceRules.has(field) ||
+      !source ||
+      (candidate.state === "Confirmed" && candidate.value === false)
+    )
+      continue;
+    if (source.exactScoreEvidence === false) {
+      ineligibleCandidateFields.add(field);
+      continue;
+    }
+    if (
+      source.sourceKind === "audio_transcript" &&
+      source.uncertainties?.some((span) => span.status === "resolved_by_note") &&
+      !reviewedTurnText({
+        ...source,
+        uncertainties: source.uncertainties.filter((span) => span.status !== "resolved_by_note"),
+      }).includes(excerpt)
+    )
+      continue;
+    const supportingClause = supportedScoreExcerpt(
+      spec,
+      field,
+      evidenceRules.get(field) ?? [],
+      scoreValue,
+      excerpt,
+      source.sourceKind === "audio_transcript" ? reviewedTurnText(source) : source.text,
+      evidenceIndex,
+      hybridOptions,
+    );
+    if (!supportingClause) continue;
+    const evidence = scoreEvidenceRef(source, supportingClause);
+    const observation: ObservedScoreField =
+      candidate.state === "Confirmed"
+        ? { state: candidate.state, value: candidate.value, evidence }
+        : { state: candidate.state, evidence };
+    const entries = verifiedByField.get(field) ?? [];
+    entries.push({ source, value: scoreValue, observation });
+    verifiedByField.set(field, entries);
+  }
+
+  const knownFields = new Map<string, ObservedScoreField>();
+  const conflictingCandidatePriority = new Map<string, number>();
+  for (const [field, entries] of verifiedByField) {
+    const bestPriority = Math.min(
+      ...entries.map(({ source }) => sourcePriority[source.sourceKind]),
+    );
+    const top = entries.filter(({ source }) => sourcePriority[source.sourceKind] === bestPriority);
+    const first = top[0]!;
+    if (top.every(({ value }) => sameJsonValue(value, first.value))) {
+      knownFields.set(field, first.observation);
+    } else {
+      conflictingCandidatePriority.set(field, bestPriority);
+    }
+  }
+  return { knownFields, conflictingCandidatePriority, ineligibleCandidateFields };
+}
+
+function resolveExclusiveFieldConflicts(
+  proposalSchema: ReturnType<typeof scoreProposalInputSchema>,
+  knownFields: Map<string, ObservedScoreField>,
+  pendingReview: readonly import("@pluma/contracts/realtime/audio-stream").PendingReviewItem[],
+) {
+  const conflictingExclusiveFields = new Set<string>();
+  const supersededExclusiveFields = new Map<string, string>();
+  const rawValues = Object.fromEntries(
+    [...knownFields].map(([field, observation]) => [
+      field,
+      observation.state === "Confirmed" ? observation.value : false,
+    ]),
+  );
+  const initialConflicts = conflictingInputs(proposalSchema, rawValues);
+  if (initialConflicts.length) {
+    const priorities = initialConflicts.map((field) => ({
+      field,
+      priority: sourcePriority[knownFields.get(field)?.evidence.sourceKind ?? "audio_transcript"],
+    }));
+    const bestPriority = Math.min(...priorities.map((item) => item.priority));
+    const winners = priorities.filter((item) => item.priority === bestPriority);
+    const toRemove =
+      winners.length === 1
+        ? initialConflicts.filter((field) => field !== winners[0]!.field)
+        : initialConflicts;
+    for (const field of toRemove) {
+      const discarded = knownFields.get(field);
+      knownFields.delete(field);
+      if (winners.length !== 1) {
+        conflictingExclusiveFields.add(field);
+      } else {
+        supersededExclusiveFields.set(
+          field,
+          `Medida alternativa (${discarded?.evidence.excerpt ?? field}) desconsiderada em favor da alternativa de maior prioridade (${winners[0]!.field}).`,
+        );
+      }
+    }
+  }
+  const activePendingReview = pendingReview.filter(
+    (item) =>
+      !item.targetPath.startsWith("fields.") ||
+      !supersededExclusiveFields.has(item.targetPath.slice("fields.".length)),
+  );
+  return {
+    conflictingExclusiveFields,
+    supersededExclusiveFields,
+    pendingReview: activePendingReview,
+  };
+}
+
 const prepareSources = (sources: readonly ScoreSource[]) =>
   sources
     .filter(
@@ -570,69 +758,15 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
               }
               const execute = (candidates: typeof extraction.Type) =>
                 Effect.gen(function* () {
-                  const knownFields = new Map<
-                    string,
-                    Exclude<TriStateField, { state: "Missing" }>
-                  >();
-                  for (const candidate of [...candidates.fields].toSorted(
-                    (a, b) => a.sourceIndex - b.sourceIndex,
-                  )) {
-                    const { field, sourceIndex, excerpt } = candidate;
-                    const presented = reviewedSources[sourceIndex];
-                    const scoreValue = candidate.state === "Confirmed" ? candidate.value : false;
-                    const source =
-                      presented?.sourceKind === "audio_transcript" &&
-                      presented.uncertainties?.some((span) => span.status === "resolved_by_note")
-                        ? (sources.find(
-                            (item) =>
-                              (item.sourceKind === "manual_note" ||
-                                item.sourceKind === "clinician_input") &&
-                              supportsScoreEvidence(
-                                spec,
-                                field,
-                                evidenceRules.get(field) ?? [],
-                                scoreValue,
-                                excerpt,
-                                item.text,
-                                evidenceIndex,
-                              ),
-                          ) ?? presented)
-                        : presented;
-                    if (
-                      !evidenceRules.has(field) ||
-                      knownFields.has(field) ||
-                      !source ||
-                      (candidate.state === "Confirmed" && candidate.value === false) ||
-                      (source.sourceKind === "audio_transcript" &&
-                        source.uncertainties?.some((span) => span.status === "resolved_by_note") &&
-                        !reviewedTurnText({
-                          ...source,
-                          uncertainties: source.uncertainties.filter(
-                            (span) => span.status !== "resolved_by_note",
-                          ),
-                        }).includes(excerpt))
-                    )
-                      continue;
-                    const supportingClause = supportedScoreExcerpt(
+                  const { knownFields, conflictingCandidatePriority, ineligibleCandidateFields } =
+                    reconcileModelCandidates(
+                      candidates,
+                      reviewedSources,
+                      sources,
                       spec,
-                      field,
-                      evidenceRules.get(field) ?? [],
-                      scoreValue,
-                      excerpt,
-                      source.sourceKind === "audio_transcript"
-                        ? reviewedTurnText(source)
-                        : source.text,
+                      evidenceRules,
                       evidenceIndex,
                     );
-                    if (!supportingClause) continue;
-                    const evidence = scoreEvidenceRef(source, supportingClause);
-                    knownFields.set(
-                      field,
-                      candidate.state === "Confirmed"
-                        ? { state: candidate.state, value: candidate.value, evidence }
-                        : { state: candidate.state, evidence },
-                    );
-                  }
                   const review = reviewScoreExtraction(
                     spec,
                     evidenceRules,
@@ -641,43 +775,26 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                     candidates,
                     evidenceIndex,
                   );
-                  const proposalSchema = scoreProposalInputSchema(spec.id, spec.inputSchema);
-                  const conflictingExclusiveFields = new Set<string>();
-                  const supersededExclusiveFields = new Map<string, string>();
-                  const rawValues = Object.fromEntries(
-                    [...knownFields].map(([field, observation]) => [
-                      field,
-                      observation.state === "Confirmed" ? observation.value : false,
-                    ]),
-                  );
-                  const initialConflicts = conflictingInputs(proposalSchema, rawValues);
-                  if (initialConflicts.length) {
-                    const priorities = initialConflicts.map((field) => ({
-                      field,
-                      priority:
-                        sourcePriority[
-                          knownFields.get(field)?.evidence.sourceKind ?? "audio_transcript"
-                        ],
-                    }));
-                    const bestPriority = Math.min(...priorities.map((item) => item.priority));
-                    const winners = priorities.filter((item) => item.priority === bestPriority);
-                    const toRemove =
-                      winners.length === 1
-                        ? initialConflicts.filter((field) => field !== winners[0]!.field)
-                        : initialConflicts;
-                    for (const field of toRemove) {
-                      const discarded = knownFields.get(field);
+                  // Do not let one-sided deterministic recovery mask a same-priority hybrid conflict.
+                  for (const [field, conflictPriority] of conflictingCandidatePriority) {
+                    const current = knownFields.get(field);
+                    if (
+                      current &&
+                      sourcePriority[current.evidence.sourceKind] >= conflictPriority
+                    ) {
                       knownFields.delete(field);
-                      if (winners.length !== 1) {
-                        conflictingExclusiveFields.add(field);
-                      } else {
-                        supersededExclusiveFields.set(
-                          field,
-                          `Medida alternativa (${discarded?.evidence.excerpt ?? field}) desconsiderada em favor da alternativa de maior prioridade (${winners[0]!.field}).`,
-                        );
-                      }
                     }
                   }
+                  const proposalSchema = scoreProposalInputSchema(spec.id, spec.inputSchema);
+                  const {
+                    conflictingExclusiveFields,
+                    supersededExclusiveFields,
+                    pendingReview: activePendingReview,
+                  } = resolveExclusiveFieldConflicts(
+                    proposalSchema,
+                    knownFields,
+                    review.pendingReview,
+                  );
                   const values = Object.fromEntries(
                     [...knownFields].map(([field, observation]) => [
                       field,
@@ -702,7 +819,7 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                   } satisfies TriStateField;
                   const fields = Object.fromEntries(
                     [...new Set([...fieldIds, ...missing])].map((field) => {
-                      const pendingReview = review.pendingReview.filter(
+                      const pendingReview = activePendingReview.filter(
                         (item) => item.targetPath === `fields.${field}`,
                       );
                       const value =
@@ -718,7 +835,8 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                                 ...missingEvidence,
                                 reason: supersededExclusiveFields.get(field)!,
                               }
-                            : review.ineligibleFields.has(field)
+                            : review.ineligibleFields.has(field) ||
+                                ineligibleCandidateFields.has(field)
                               ? {
                                   ...missingEvidence,
                                   reason:
@@ -736,7 +854,7 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                     calculatorName: spec.name,
                     calculatorVersion: spec.clinicalVersion,
                     fields,
-                    ...(review.pendingReview.length && { pendingReview: review.pendingReview }),
+                    ...(activePendingReview.length && { pendingReview: activePendingReview }),
                     ...(review.resolvedByDoctorNoteIds.length && {
                       resolvedByDoctorNoteIds: review.resolvedByDoctorNoteIds,
                     }),
@@ -749,7 +867,9 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                 name: calculatorToolName(entry.id),
                 description:
                   "Envia valores documentados e evidências para avaliação clínica local.",
-                inputSchema: hasAudioAmbiguities ? undefined : compactExtractionSchema(fieldIds),
+                inputSchema: hasAudioAmbiguities
+                  ? strictExtractionJsonSchema
+                  : compactExtractionSchema(fieldIds),
                 fieldIds,
                 execute,
                 candidateSchema,

@@ -69,7 +69,7 @@ function completeChat(body: unknown, acoustic: boolean) {
         ids: [
           messages.some(
             ({ role, content }) =>
-              role === "system" && content.startsWith("Selecione IDs de grupos"),
+              role === "user" && content.includes("Tarefa: Selecione IDs de grupos"),
           )
             ? "outpatient:pneumologia"
             : "pneumonia-comunitaria",

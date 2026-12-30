@@ -248,7 +248,7 @@ def plan(changes, files, full=False, dev=False):
     standalone = full or bool(affected & {"apps/server", "apps/desktop"}) and bool(direct - {"apps/web", "packages/ui", "packages/design-tokens", "packages/medcalc-ui", "packages/medcalc-presentation"}) or bool(STANDALONE & set(changes))
     # Lean is needed by native-server fixtures and calculator tests, not plain UI or pure utilities.
     def needs_lean(p):
-        return p.startswith(("apps/server/", "apps/android/test/", "apps/desktop/test/server-manager", "packages/server-runtime/", "packages/medcalc-", "formal/invariants/", "packages/rx-protocols/", "packages/ai-pipeline/")) or p.endswith("/encounter-live.test.ts")
+        return p.startswith(("apps/server/", "apps/android/test/", "apps/desktop/test/server-manager", "packages/server-runtime/", "packages/medcalc-", "formal/invariants/", "packages/rx-protocols/", "packages/ai-pipeline/", "tooling/ai-benchmark/")) or p.endswith("/encounter-live.test.ts")
     for job in jobs:
         job["lean"] = any(needs_lean(p) for p in job["files"])
     lean = full or lean_sources or standalone or bool(e2e_jobs) or any(job["lean"] for job in jobs)

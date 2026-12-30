@@ -405,21 +405,26 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const fields = {
     ...card.fields,
     confusion: { state: "ExplicitlyDenied", evidence },
-    respiratoryRate: { state: "Confirmed", value: 22, evidence },
+    respiratoryRate: { state: "Confirmed", value: 32, evidence },
     systolicBloodPressure: { state: "Confirmed", value: 120, evidence },
     diastolicBloodPressure: { state: "Confirmed", value: 70, evidence },
-    ageYears: { state: "Confirmed", value: 70, evidence },
   };
   expect((await approvePartial({})).status).toBe(409);
   expect((await approvePartial({ fields: card.fields })).status).toBe(409);
   expect(
-    (await approvePartial({ fields: { ...fields, ageYears: { state: "Confirmed", value: 70 } } }))
-      .status,
+    (
+      await approvePartial({
+        fields: { ...fields, respiratoryRate: { state: "Confirmed", value: 32 } },
+      })
+    ).status,
   ).toBe(400);
   expect(
     (
       await approvePartial({
-        fields: { ...fields, ageYears: { ...fields.ageYears, value: "invalid" } },
+        fields: {
+          ...fields,
+          respiratoryRate: { ...fields.respiratoryRate, value: "invalid" },
+        },
       })
     ).status,
   ).toBe(409);
@@ -492,15 +497,31 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
     "Fico em segura para sair. CRB-65. Nega confusão. FR 32. PAS 120. PAD 70. idade 70. Observação geral.";
   const model = responses({
     fields: [
-      confirmed("mode", "crb-65", "CRB-65"),
-      { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 0, excerpt: "Nega confusão" },
-      confirmed("respiratoryRate", 32, "FR 32"),
-      confirmed("systolicBloodPressure", 120, "PAS 120"),
-      confirmed("diastolicBloodPressure", 70, "PAD 70"),
-      confirmed("ageYears", 70, "idade 70"),
+      { ...confirmed("mode", "crb-65", "CRB-65"), sourceIndex: 1 },
+      { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 1, excerpt: "Nega confusão" },
+      { ...confirmed("respiratoryRate", 32, "FR 32"), sourceIndex: 1 },
+      { ...confirmed("systolicBloodPressure", 120, "PAS 120"), sourceIndex: 1 },
+      { ...confirmed("diastolicBloodPressure", 70, "PAD 70"), sourceIndex: 1 },
+      confirmed("ageYears", 70, "Idade: 70 anos"),
     ],
   });
   const api = await setup({ models: { models: { score_extractor: model } } });
+  const dob70 = `${new Date().getUTCFullYear() - 70}-01-01`;
+  expect(
+    (
+      await api.send("/api/patients/" + api.patient.id, "PATCH", {
+        requestId: crypto.randomUUID(),
+        expectedRevision: api.patient.revision,
+        reason: "Ajuste sintético de data de nascimento",
+        demographics: {
+          fullName: api.patient.fullName,
+          documentId: api.patient.documentId,
+          dateOfBirth: dob70,
+          sexGender: api.patient.sexGender,
+        },
+      })
+    ).status,
+  ).toBe(200);
   const { id, name, role } = api.actor;
   const turnId = crypto.randomUUID();
   const choices = [
@@ -667,7 +688,7 @@ test("a lab correction invalidates a computed proposal and a partial approval in
     confirmed("systolicBloodPressure", 120, "PAS 120"),
     confirmed("diastolicBloodPressure", 70, "PAD 70"),
     confirmed("ageYears", 70, "idade 70"),
-    { ...confirmed("urea", { value: 5, unit: "mmol-l" }, "Ureia: 5 mmol/L"), sourceIndex: 1 },
+    { ...confirmed("urea", { value: 5, unit: "mmol-l" }, "Ureia: 5 mmol/L"), sourceIndex: 2 },
   ];
   const api = await setup({
     models: {
@@ -679,7 +700,7 @@ test("a lab correction invalidates a computed proposal and a partial approval in
               {
                 field: "confusion",
                 state: "ExplicitlyDenied",
-                sourceIndex: 2,
+                sourceIndex: 3,
                 excerpt: "Nega confusão",
               },
             ],
