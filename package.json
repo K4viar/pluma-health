@@ -29,7 +29,7 @@
       "babel-plugin-react-compiler": "1.0.0",
       "drizzle-orm": "0.45.4",
       "effect": "4.1.6",
-      "hono": "4.13.22",
+      "hono": "4.13.26",
       "knip": "6.48.0",
       "lucide-react": "1.81.0",
       "react": "19.3.1",

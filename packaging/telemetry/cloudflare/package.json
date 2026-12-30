@@ -11,5 +11,8 @@
   },
   "scripts": {
     "test": "cf deploy --dry-run && node runtime-test.mjs"
+  },
+  "overrides": {
+    "ws": "8.23.2"
   }
 }

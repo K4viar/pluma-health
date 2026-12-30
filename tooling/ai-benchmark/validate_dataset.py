@@ -108,8 +108,8 @@ def _is_finite_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _reject_non_finite_json(token: str) -> Any:
-    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
+def _reject_non_finite_json(constant: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant not allowed: {constant}")
 
 
 def fold_text(text: str) -> str:
@@ -283,9 +283,9 @@ def evaluate_free_anamnesis(task: dict[str, Any], output: Any) -> list[str]:
     if task.get("forbidFallback", True):
         if any(fold_text(k) == "transcricao" for k in sections):
             failures.append("fell back to raw 'transcricao' section")
-    for expected_sec in task.get("expectedSections") or []:
-        if not find_section_text(sections, expected_sec).strip():
-            failures.append(f"missing expected section '{expected_sec}'")
+    for expected_section in task.get("expectedSections") or []:
+        if not find_section_text(sections, expected_section).strip():
+            failures.append(f"missing expected section '{expected_section}'")
     full_text = "\n".join(str(v) for v in sections.values())
     for atom in task.get("atoms") or []:
         target_text = (
@@ -544,18 +544,20 @@ def _validate_encounter(
                 errors.append(f"{tag}: encounter.turns[{idx}] must be [speaker, non-empty text]")
 
     source_ids: set[str] = set()
-    for sec_key, prefix in (
+    for section_field, prefix in (
         ("manualSections", "manual"),
         ("structuredChartSections", "chart"),
     ):
-        sec_map = enc.get(sec_key)
-        if sec_map is not None:
-            if not isinstance(sec_map, dict):
-                errors.append(f"{tag}: encounter.{sec_key} must be an object")
+        section_map = enc.get(section_field)
+        if section_map is not None:
+            if not isinstance(section_map, dict):
+                errors.append(f"{tag}: encounter.{section_field} must be an object")
             else:
-                for title, val in sec_map.items():
+                for title, val in section_map.items():
                     if not isinstance(title, str) or not isinstance(val, str):
-                        errors.append(f"{tag}: encounter.{sec_key} entries must map string -> string")
+                        errors.append(
+                            f"{tag}: encounter.{section_field} entries must map string -> string"
+                        )
                     else:
                         source_ids.add(f"{prefix}-{fold_text(title).replace(' ', '-')}")
 
@@ -645,14 +647,12 @@ def _validate_tasks(
         else:
             for i, atom in enumerate(free.get("atoms") or []):
                 validate_atom_schema(atom, f"{tag}.freeAnamnesis.atoms[{i}]", errors)
-            for span_id in (free.get("expectPendingUncertainties") or []) + (
-                free.get("expectResolvedUncertainties") or []
-            ):
-                if span_id not in flagged_span_ids:
-                    errors.append(
-                        f"{tag}: freeAnamnesis references unknown acoustic span {span_id!r} "
-                        f"(available: {sorted(flagged_span_ids)})"
-                    )
+            for list_name in ("expectPendingUncertainties", "expectResolvedUncertainties"):
+                for idx, span_id in enumerate(free.get(list_name) or []):
+                    if span_id not in flagged_span_ids:
+                        errors.append(
+                            f"{tag}: freeAnamnesis.{list_name}[{idx}] references unknown acoustic span"
+                        )
 
     # 2. semanticTemplate
     tpl = tasks.get("semanticTemplate")
@@ -739,9 +739,11 @@ def _validate_tasks(
             if not isinstance(expected_ids, list):
                 errors.append(f"{tag}: prescriptions.expectedProtocolIds must be a list")
             else:
-                for pid in expected_ids:
-                    if valid_rx and pid not in valid_rx:
-                        errors.append(f"{tag}: unknown issuance-eligible Rx protocolId {pid!r}")
+                for idx, protocol_id in enumerate(expected_ids):
+                    if valid_rx and protocol_id not in valid_rx:
+                        errors.append(
+                            f"{tag}: unknown issuance-eligible Rx protocolId at index {idx}"
+                        )
             outcome = rx.get("outcome")
             if not isinstance(outcome, dict) or outcome.get("kind") not in {
                 "none",
@@ -962,9 +964,9 @@ def validate_case(
 
     if case.get("cohort") not in ALLOWED_COHORTS:
         errors.append(f"{tag}: cohort must be 'development' or 'heldout'")
-    for req_key in ("specialty", "title"):
-        if not isinstance(case.get(req_key), str) or not case[req_key].strip():
-            errors.append(f"{tag}: {req_key} must be non-empty string")
+    for required_field in ("specialty", "title"):
+        if not isinstance(case.get(required_field), str) or not case[required_field].strip():
+            errors.append(f"{tag}: {required_field} must be non-empty string")
 
     meta = case.get("metamorphicOf")
     if meta is not None:
