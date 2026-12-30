@@ -1,6 +1,8 @@
-import type { LeanCalculatorCatalogEntry } from "@pluma/medcalc-core/lean/index";
-import { fieldSchemas, type InputShape } from "@pluma/medcalc-core/calculator-fields";
+import { normalizeLabUnit } from "@pluma/contracts/clinical/lab-measurement";
 import type { JsonValue } from "@pluma/contracts/shared";
+import { fieldSchemas, type InputShape } from "@pluma/medcalc-core/calculator-fields";
+import type { LeanCalculatorCatalogEntry } from "@pluma/medcalc-core/lean/index";
+import { foldPtBr } from "@pluma/shared/text";
 
 export interface ScoreEvidenceOptions {
   readonly mode?: "strict" | "hybrid";
@@ -14,7 +16,7 @@ const booleanLabels: Readonly<Record<string, readonly string[]>> = {
   isPregnant: ["gestante", "gestação", "gravidez"],
   pregnantOrPostpartum: ["gestante", "gestação", "gravidez"],
   hasUnstableCreatinine: ["creatinina instável", "lesão renal aguda"],
-  kidneyReplacementTherapy: ["terapia renal substitutiva", "diálise"],
+  isReceivingKidneyReplacementTherapy: ["terapia renal substitutiva", "diálise"],
 };
 
 const cageStatements: Readonly<Record<string, RegExp>> = {
@@ -47,7 +49,11 @@ const measurements: Readonly<Record<string, RegExp>> = {
   rassScore: /^rass[:= ]+([-+]?\d+)$/u,
 };
 
-// Portuguese clinical aliases for numeric measurements across the 151 Lean calculators.
+const NUMERIC_UNIT_SUFFIX_RE =
+  /(?:MmHg|MgDl|MmolL|MeqL|MEqL|Gdl|GDl|Bpm|Percent|10e9L|10e3uL|PerMm3|KgM2|MlDay|MlMin|UmolL|Fraction|Kg|Cm|Ms|C)$/u;
+
+// Canonical base Portuguese aliases for numeric measurements across the 151 Lean calculators.
+// Unit suffixes (e.g. MmHg, MgDl, MmolL, Gdl, Bpm, Percent, 10e9L, KgM2, MlDay) are stripped before lookup.
 const numericFieldAliases: Readonly<Record<string, readonly string[]>> = {
   ageYears: ["idade"],
   age: ["idade"],
@@ -55,7 +61,6 @@ const numericFieldAliases: Readonly<Record<string, readonly string[]>> = {
   heartRate: ["fc", "frequencia cardiaca", "pulso"],
   systolicBloodPressure: ["pas", "pressao arterial sistolica", "pressao sistolica", "sistolica"],
   systolicBp: ["pas", "pressao arterial sistolica", "pressao sistolica", "sistolica"],
-  systolicBpMmHg: ["pas", "pressao arterial sistolica", "pressao sistolica", "sistolica"],
   diastolicBloodPressure: [
     "pad",
     "pressao arterial diastolica",
@@ -63,49 +68,38 @@ const numericFieldAliases: Readonly<Record<string, readonly string[]>> = {
     "diastolica",
   ],
   diastolicBp: ["pad", "pressao arterial diastolica", "pressao diastolica", "diastolica"],
-  diastolicBpMmHg: ["pad", "pressao arterial diastolica", "pressao diastolica", "diastolica"],
-  temperatureC: ["temperatura", "temperatura corporal", "tax", "temp"],
+  temperature: ["temperatura", "temperatura corporal", "tax", "temp"],
   oxygenSaturation: ["spo2", "saturacao de oxigenio", "saturacao periferica", "saturacao", "sato2"],
-  oxygenSaturationPercent: [
-    "spo2",
-    "saturacao de oxigenio",
-    "saturacao periferica",
-    "saturacao",
-    "sato2",
-  ],
-  weightKg: ["peso", "peso atual", "peso corporal"],
-  heightCm: ["altura", "estatura"],
+  spo2: ["spo2", "saturacao de oxigenio", "saturacao periferica", "saturacao", "sato2"],
+  weight: ["peso", "peso atual", "peso corporal"],
+  height: ["altura", "estatura"],
   bmi: ["imc", "indice de massa corporal"],
-  serumCreatinineMgDl: ["creatinina serica", "creatinina"],
+  serumCreatinine: ["creatinina serica", "creatinina"],
   creatinine: ["creatinina serica", "creatinina"],
-  creatinineMgDl: ["creatinina serica", "creatinina"],
-  totalCholesterolMgDl: ["colesterol total", "ct"],
-  hdlMgDl: ["hdl-c", "colesterol hdl", "hdl"],
-  ldlMgDl: ["ldl-c", "colesterol ldl", "ldl"],
-  triglyceridesMgDl: ["triglicerideos", "triglicerides", "tg"],
-  hba1cPercent: ["hba1c", "hemoglobina glicada"],
+  totalCholesterol: ["colesterol total", "ct"],
+  hdl: ["hdl-c", "colesterol hdl", "hdl"],
+  hdlCholesterol: ["hdl-c", "colesterol hdl", "hdl"],
+  triglycerides: ["triglicerideos", "triglicerides", "tg"],
+  hba1c: ["hba1c", "hemoglobina glicada"],
   inr: ["inr", "rni"],
-  plateletCount10e9L: ["plaquetas", "plq"],
+  plateletCount: ["plaquetas", "plq"],
   platelets: ["plaquetas", "plq"],
   bilirubin: ["bilirrubina total", "bilirrubina", "bt"],
-  totalBilirubinMgDl: ["bilirrubina total", "bilirrubina", "bt"],
+  bilirubinTotal: ["bilirrubina total", "bilirrubina", "bt"],
   albumin: ["albumina serica", "albumina"],
-  albuminGDl: ["albumina serica", "albumina"],
+  serumAlbumin: ["albumina serica", "albumina"],
   sodium: ["sodio serico", "sodio"],
-  sodiumMmolL: ["sodio serico", "sodio"],
   potassium: ["potassio serico", "potassio"],
-  potassiumMmolL: ["potassio serico", "potassio"],
   calcium: ["calcio total", "calcio serico", "calcio"],
-  calciumMgDl: ["calcio total", "calcio serico", "calcio"],
+  totalCalcium: ["calcio total", "calcio serico", "calcio"],
   glucose: ["glicemia", "glicose"],
-  glucoseMgDl: ["glicemia", "glicose"],
   hemoglobin: ["hemoglobina", "hb"],
-  hemoglobinGDl: ["hemoglobina", "hb"],
   wbc: ["leucocitos", "leuco", "wbc"],
-  qtMs: ["intervalo qt", "qt"],
-  qrsDurationMs: ["duracao do qrs", "duracao qrs", "qrs"],
-  rrMs: ["intervalo rr", "rr"],
+  qt: ["intervalo qt", "qt"],
+  qrsDuration: ["duracao do qrs", "duracao qrs", "qrs"],
+  rr: ["intervalo rr", "rr"],
   glasgow: ["glasgow", "escala de coma de glasgow", "gcs"],
+  glasgowComaScale: ["glasgow", "escala de coma de glasgow", "gcs"],
   rassScore: ["rass"],
   sofaScore: ["escore sofa", "sofa"],
   cigarettesPerDay: ["cigarros por dia", "cigarros/dia", "cigarros dia"],
@@ -114,16 +108,17 @@ const numericFieldAliases: Readonly<Record<string, readonly string[]>> = {
   fio2: ["fio2"],
   pao2Fio2Ratio: ["pao2/fio2", "relacao pao2/fio2", "p/f", "relacao p/f"],
   meanArterialPressure: ["pam", "pressao arterial media"],
-  mapMmHg: ["pam", "pressao arterial media"],
-  urineOutputMlDay: ["diurese", "debito urinario"],
+  map: ["pam", "pressao arterial media"],
+  urineOutput: ["diurese", "debito urinario"],
 };
 
-// Portuguese clinical concept stems for boolean & categorical/scale fields when Lean schemas omit PT titles.
+// Positive-state Portuguese clinical concept stems for boolean & categorical/scale fields
+// aligned with actual Lean calculator keys.
 const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
-  // Cardiovascular / CHA2DS2-VASc / HAS-BLED / Padua
+  // Cardiovascular / CHA2DS2-VASc / HAS-BLED
   congestiveHeartFailure: [
     "insuficiencia cardiaca",
-    "ic ",
+    "ic",
     "icc",
     "disfuncao ventricular",
     "fracao de ejecao",
@@ -145,60 +140,83 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
   strokeTia: ["avc", "ait", "ave", "acidente vascular", "ataque isquemico", "tromboembolismo"],
   priorStroke: ["avc", "ait", "ave", "acidente vascular"],
   abnormalRenalFunction: [
-    "funcao renal",
+    "funcao renal alterada",
+    "alteracao renal",
+    "disfuncao renal",
     "doenca renal",
     "insuficiencia renal",
+    "drc",
+    "lesao renal",
     "dialise",
+    "hemodialise",
     "transplante renal",
-    "creatinina",
+    "creatinina elevada",
+    "creatinina alterada",
   ],
   abnormalLiverFunction: [
-    "funcao hepatica",
+    "funcao hepatica alterada",
+    "alteracao hepatica",
+    "disfuncao hepatica",
     "doenca hepatica",
+    "insuficiencia hepatica",
     "hepatopatia",
     "cirrose",
-    "bilirrubina",
-    "transaminase",
+    "bilirrubina elevada",
+    "transaminases elevadas",
+    "hiperbilirrubinemia",
   ],
   bleedingHistoryOrPredisposition: ["sangramento", "hemorragia", "hemorragic", "anemia"],
-  labileInr: ["inr", "rni", "faixa terapeutica", "ttr", "varfarina"],
-  elderlyAgeOver65: ["anos", "idade", "idoso", "idosa"],
-  ageOver65: ["anos", "idade", "idoso", "idosa"],
-  ageOver70: ["anos", "idade", "idoso", "idosa"],
-  drugsOrAlcohol: [
-    "alcool",
-    "etilismo",
-    "aine",
-    "anti-inflamatorio",
-    "antiplaquetario",
-    "aas",
-    "farmaco",
+  labileInr: [
+    "inr labil",
+    "rni labil",
+    "inr instavel",
+    "rni instavel",
+    "inr fora da faixa",
+    "rni fora da faixa",
+    "inr alterado",
+    "rni alterado",
+    "inr elevado",
+    "rni elevado",
+    "inr alto",
+    "rni alto",
+    "ttr baixo",
+    "ttr < 60",
+    "ttr <60",
   ],
   drugsPredisposingBleeding: [
-    "farmaco",
     "aine",
+    "aines",
     "anti-inflamatorio",
+    "antiinflamatorio",
     "antiplaquetario",
+    "antiagregante",
+    "antiagregante plaquetario",
     "aas",
     "acido acetilsalicilico",
+    "aspirina",
     "clopidogrel",
-    "apixabana",
-    "anticoagulante",
+    "prasugrel",
+    "ticagrelor",
     "predispoe a sangramento",
+    "farmacos que predispoem",
   ],
-  drugs: ["aine", "anti-inflamatorio", "antiplaquetario", "aas", "clopidogrel", "farmaco"],
-  alcohol: ["alcool", "etilismo", "bebida", "cerveja", "vinho", "destilado"],
   alcoholUse: ["alcool", "etilismo", "bebida", "cerveja", "vinho", "destilado"],
-  // CKD-EPI / NEWS2 / Sepsis / Obstetrical / Trauma
+  // CKD-EPI / NEWS2 / Sepsis / Obstetrical / Trauma / SOFA
   isPregnant: ["gestacao", "gestante", "gravida", "gravidez", "beta-hcg"],
   hasUnstableCreatinine: [
     "creatinina instavel",
-    "creatinina estavel",
     "lesao renal aguda",
-    "ira",
+    "lra",
     "variacao aguda",
     "mudanca rapida",
-    "estavel",
+    "piora aguda da funcao renal",
+    "elevacao aguda da creatinina",
+  ],
+  isReceivingKidneyReplacementTherapy: [
+    "terapia renal substitutiva",
+    "hemodialise",
+    "dialise peritoneal",
+    "dialise",
   ],
   hasSpinalCordInjury: ["lesao medular", "raquimedular", "trm", "medular"],
   hasBloodGasConfirmedHypercapnicRespiratoryFailure: [
@@ -217,18 +235,29 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
     "decisao documentada",
     "hipercapni",
   ],
-  supplementalOxygen: ["oxigenio", "o2", "ar ambiente", "cateter nasal", "mascara", "suplementar"],
-  spo2Scale: [
-    "dpoc",
-    "hipercapn",
-    "retentor",
-    "escala 1",
-    "escala 2",
+  supplementalOxygen: [
+    "oxigenio suplementar",
+    "oxigenioterapia",
+    "cateter nasal",
+    "mascara de oxigenio",
+    "mascara nao reinalante",
+    "mascara venturi",
+    "o2 suplementar",
+    "suporte de oxigenio",
     "oxigenio",
-    "spo2",
-    "saturacao",
-    "ar ambiente",
+    "o2",
   ],
+  respiratorySupport: [
+    "suporte respiratorio",
+    "ventilacao mecanica",
+    "intubad",
+    "vni",
+    "ventilacao nao invasiva",
+    "suporte ventilatorio",
+    "iot",
+    "tubo orotraqueal",
+  ],
+  spo2Scale: ["escala 1", "escala 2", "hipercapn", "retentor", "dpoc", "spo2", "saturacao"],
   consciousness: [
     "consciencia",
     "alerta",
@@ -236,13 +265,14 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
     "confus",
     "sonolent",
     "torpor",
+    "estupor",
     "coma",
     "acvpu",
     "avpu",
     "lucid",
     "glasgow",
   ],
-  confusion: ["confusao", "confuso", "confusa", "desorientad", "lucid", "orientad", "alerta"],
+  confusion: ["confusao", "confuso", "confusa", "desorientad"],
   rhythmContext: [
     "ritmo",
     "sinusal",
@@ -250,39 +280,33 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
     "marca-passo",
     "marcapasso",
     "fibrilacao",
-    "bloqueio",
+    "flutter",
   ],
   // Padua / VTE
   activeCancer: ["cancer", "neoplasia", "tumor", "linfoma", "leucemia", "quimioterapia", "metast"],
   previousVte: ["tev", "tvp", "tep", "trombose", "embolia pulmonar", "tromboembolismo"],
-  reducedMobility: ["mobilidade", "acamad", "repouso", "deambul", "imobil"],
-  knownThrombophilia: ["trombofilia"],
+  reducedMobility: [
+    "mobilidade reduzida",
+    "reducao de mobilidade",
+    "reducao da mobilidade",
+    "restricao de mobilidade",
+    "nao deambula",
+    "incapaz de deambular",
+    "acamad",
+    "repouso no leito",
+    "restrito ao leito",
+    "imobilizad",
+    "imobilidade",
+  ],
   thrombophilia: ["trombofilia"],
   recentTraumaOrSurgery: ["trauma", "cirurgia", "cirurgic", "pos-operatorio"],
-  heartOrRespiratoryFailure: [
-    "insuficiencia cardiaca",
-    "insuficiencia respiratoria",
-    "dpoc",
-    "descompensad",
-  ],
   heartOrRespFailure: [
     "insuficiencia cardiaca",
     "insuficiencia respiratoria",
     "dpoc",
     "descompensad",
   ],
-  acuteMiOrIschemicStroke: ["infarto", "iam", "avc isquemico", "avc agudo"],
   acuteMiOrStroke: ["infarto", "iam", "avc"],
-  acuteInfectionOrRheumatologicDisorder: [
-    "infeccao",
-    "pneumonia",
-    "pielonefrite",
-    "celulite",
-    "sepse",
-    "reumatolog",
-    "artrite",
-    "lupus",
-  ],
   acuteInfectionOrRheum: [
     "infeccao",
     "pneumonia",
@@ -293,7 +317,6 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
     "artrite",
     "lupus",
   ],
-  obesity: ["obesidade", "obeso", "obesa", "imc"],
   hormonalTherapy: ["hormonal", "anticoncepcional", "estrogenio", "reposicao hormonal"],
   // Functional scales (Barthel, Katz, Braden, Lawton, ECOG)
   feeding: ["alimenta", "come", "comer", "refeic", "talher", "dieta"],
@@ -340,22 +363,7 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
   transportation: ["transporte", "onibus", "dirig", "taxi", "sai sozinh", "locomoc"],
   medicationManagement: ["medicac", "remedio", "dose", "comprimido", "toma sozinh"],
   financialManagement: ["financas", "dinheiro", "banco", "contas", "pagamento"],
-  score: [
-    "ecog",
-    "performance",
-    "atividades",
-    "acamad",
-    "autocuidado",
-    "ambulatori",
-    "restrit",
-    "trabalho",
-    "esforco",
-    "dependente",
-    "independente",
-    "capaz",
-    "leito",
-    "cadeira",
-  ],
+  score: ["ecog", "performance"],
   // PHQ-9 / GAD-7
   interest: ["interesse", "prazer", "animo", "vontade", "anedonia"],
   mood: ["deprimid", "triste", "para baixo", "desesperanca", "humor"],
@@ -366,11 +374,14 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
   concentration: ["concentr", "atencao", "ler", "televisao", "foco"],
   psychomotor: ["devagar", "lentific", "agitad", "inquiet"],
   selfHarm: ["suicid", "mort", "ferir", "machucar", "ideacao"],
-  // Centor / Alvarado / GELF / HEART / Asthma
-  fever: ["febre", "afebril", "temperatura"],
-  cough: ["tosse"],
+  // SoreThroat (Centor / McIsaac / FeverPAIN) / Alvarado / GELF / HEART
+  historyOfTemperatureGt38: ["febre", "febril", "temperatura > 38", "temperatura >38"],
+  reportedOrMeasuredTemperatureGt38: ["febre", "febril", "temperatura > 38", "temperatura >38"],
+  feverLast24Hours: ["febre", "febril", "temperatura > 38", "temperatura >38"],
   tonsillarExudate: ["exsudato", "amigdal", "placas"],
-  anteriorCervicalLymphadenopathy: ["linfonodo", "adenopatia", "ganglio"],
+  tonsillarExudateOrSwelling: ["exsudato", "amigdal", "placas", "hipertrofia amigdaliana"],
+  severelyInflamedTonsils: ["amigdal", "inflamacao amigdaliana", "amigdalite intensa"],
+  tenderAnteriorCervicalNodes: ["linfonodo", "adenopatia", "linfonodomegalia", "ganglio"],
   nauseaOrVomiting: ["nausea", "vomito", "emese"],
   anorexia: ["anorexia", "apetite", "inapetencia"],
   migrationToRightLowerQuadrant: [
@@ -389,9 +400,9 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
   leftShiftOrNeutrophilia: ["desvio a esquerda", "neutrofilia", "bastonetes", "neutrofilos"],
   hasBsymptoms: ["sintomas b", "febre", "sudorese noturna", "perda ponderal", "perda de peso"],
   hasSymptomaticSplenomegaly: ["esplenomegalia"],
-  hasBulkyDisease: ["massa", "bulky", "volumosa"],
-  hasCytopenias: ["citopenia", "anemia", "plaquetopenia", "leucopenia"],
-  hasElevatedLdhOrBeta2: ["ldh", "desidrogenase", "beta-2", "beta2"],
+  hasAnyMassGreaterThan7Cm: ["massa", "bulky", "volumosa"],
+  hasCytopenia: ["citopenia", "anemia", "plaquetopenia", "leucopenia"],
+  hasElevatedLdhOrBeta2Microglobulin: ["ldh", "desidrogenase", "beta-2", "beta2"],
   history: ["dor toracica", "precordial", "angina", "historia", "tipica", "atipica", "suspeit"],
   ecg: [
     "ecg",
@@ -400,7 +411,6 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
     "supradesnivelamento",
     "onda t",
     "repolarizacao",
-    "normal",
   ],
   riskFactors: [
     "hipertensao",
@@ -411,21 +421,69 @@ const fieldConceptAliases: Readonly<Record<string, readonly string[]>> = {
     "obesidade",
     "historia familiar",
     "fator de risco",
+    "fatores de risco",
+    "aterosclerose",
     "infarto",
     "dac",
   ],
-  troponin: ["troponina", "lsn"],
+  troponin: ["troponina", "tropo", "lsn"],
+};
+
+// Positive-worded normal/opposite states that lexically negate the field (XOR'd with local negation).
+// Never place pre-negated phrases ("sem ...", "nao ...") here; negation words are handled by polarity.
+const fieldLexicalDenials: Readonly<Record<string, readonly string[]>> = {
+  confusion: ["alerta", "lucid", "orientad"],
+  hasUnstableCreatinine: [
+    "creatinina estavel",
+    "funcao renal estavel",
+    "creatinina mantida",
+    "creatinina sem variacao",
+  ],
+  supplementalOxygen: ["ar ambiente", "em aa"],
+  reducedMobility: [
+    "deambulando normalmente",
+    "deambulacao preservada",
+    "deambulacao normal",
+    "deambula normalmente",
+    "deambula sem ajuda",
+    "deambula sem restricoes",
+    "mobilidade preservada",
+    "mobilidade normal",
+  ],
+  abnormalRenalFunction: [
+    "funcao renal normal",
+    "funcao renal preservada",
+    "creatinina normal",
+    "rins normais",
+  ],
+  abnormalLiverFunction: [
+    "funcao hepatica normal",
+    "funcao hepatica preservada",
+    "enzimas hepaticas normais",
+    "bilirrubina normal",
+  ],
+  labileInr: [
+    "inr na faixa terapeutica",
+    "rni na faixa terapeutica",
+    "inr estavel",
+    "rni estavel",
+    "inr normal",
+    "rni normal",
+    "inr adequado",
+    "rni adequado",
+    "ttr adequado",
+  ],
+  historyOfTemperatureGt38: ["afebril"],
+  reportedOrMeasuredTemperatureGt38: ["afebril"],
+  feverLast24Hours: ["afebril"],
+  coughAbsent: ["tosse"],
+  noCoughOrCoryza: ["tosse", "coriza"],
 };
 
 // Normalize text while stripping emails/URLs and bereavement phrases that falsely trigger
 // third-party or example qualifiers.
-function normalizeForQualifier(text: string): string {
-  return text
-    .replace(/\S+@\S+/gu, " ")
-    .replace(/https?:\/\/\S+/gu, " ")
-    .normalize("NFKD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase()
+export function normalizeQualifierText(text: string): string {
+  return foldPtBr(text.replace(/(?<!\S)[^\s@]+@[^\s@]+/gu, " ").replace(/https?:\/\/\S+/gu, " "))
     .replace(
       /\b(?:morte|falecimento|perda|luto)\s+(?:d[aeo]|pel[ao])\s+(?:mae|pai|irma|irmao|filh[oa]|espos[oa]|marido|conjuge|familiar)\b/gu,
       " ",
@@ -447,9 +505,8 @@ const contextualAttributionOrRecency = new RegExp(
     `nao (?:e |pertence a[o]? )?d[eo] paciente|` +
     `pertence a[o]?\\s+${RELATIVE_NOUN}|` +
     `historia familiar|antecedente familiar|` +
-    `exame propri[oa]|` +
     `(?:exame|resultado|valor|dado|relato|laudo)s?\\s+d[aeo]\\s+${RELATIVE_NOUN}|` +
-    `${RELATIVE_NOUN}(?:\\s*[:=]|\\s+(?:acompanhante\\s+)?(?:teve|tinha|tem|apresenta|apresentou|trouxe|fez|relata|relatou|com\\s+(?:febre|dor|pressao|hipertensao|diabetes|alergia|ardor|tosse|sintoma|exame|resultado)))|` +
+    `${RELATIVE_NOUN}(?:\\s*[:=]|\\s+(?:acompanhante\\s+)?(?:teve|tinha|tem|apresenta|apresentou|fez|com\\s+(?:febre|dor|pressao|hipertensao|diabetes|alergia|ardor|tosse|sintoma|exame|resultado)))|` +
     `desatualizad[oa]s?|` +
     `${EXAM_NOUN}s?\\s+(?:antig[oa]s?|anterior(?:es)?|desatualizad[oa]s?)|` +
     `\\b(?:antig[oa]|anterior)\\s+(?:esta\\s+)?desatualizad[oa]|` +
@@ -460,24 +517,24 @@ const contextualAttributionOrRecency = new RegExp(
     `nao usar (?:este|esse|o|para|no|na|como)?\\s*(?:exame|resultado|valor|dado|escore|calculo|registro|medida)|` +
     `aguard(?:ando|ar) nova coleta|pendente nova coleta|repetir exame|` +
     `erro laboratorial|amostra hemolisada|hemolise|coleta incorreta|` +
-    `hipotese|hipotetic[oa]|por exemplo|como exemplo|exemplo\\s*[:=]|meta de|alvo de|valor de referencia|limite de referencia|suponha` +
+    `hipotese(?!\\s+diagnostica)|hipotetic[oa]|por exemplo|como exemplo|exemplo\\s*[:=]|meta de|alvo de|valor de referencia|limite de referencia|suponha` +
     `)(?![a-z0-9])`,
   "u",
 );
 
 export function hasContextualQualifier(text: string): boolean {
-  return contextualAttributionOrRecency.test(normalizeForQualifier(text));
+  return contextualAttributionOrRecency.test(normalizeQualifierText(text));
 }
 
-function normalized(text: string) {
+function normalized(text: string): string {
+  return foldPtBr(text).replace(/\s+/gu, " ").trim().replace(/[.!]$/u, "").trimEnd();
+}
+
+function splitClauses(text: string): string[] {
   return text
-    .normalize("NFKD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase()
-    .replace(/\s+/gu, " ")
-    .trim()
-    .replace(/[.!]$/u, "")
-    .trimEnd();
+    .split(/[;\n]+|(?<=\.)\s+/u)
+    .map((statement) => statement.trim())
+    .filter(Boolean);
 }
 
 const HARMLESS_CLAUSE_PREFIX =
@@ -559,9 +616,18 @@ const unitSuffixes: Readonly<Record<string, string>> = {
   Percent: "%",
   MgDl: "mg/dL",
   MmolL: "mmol/L",
+  MeqL: "mEq/L",
+  MEqL: "mEq/L",
   Bpm: "bpm",
   GDl: "g/dL",
+  Gdl: "g/dL",
   "10e9L": "10^9/L",
+  "10e3uL": "10^3/µL",
+  PerMm3: "células/mm³",
+  KgM2: "kg/m²",
+  MlDay: "mL/dia",
+  MlMin: "mL/min",
+  UmolL: "µmol/L",
 };
 
 const words = (id: string) => id.replace(/([a-z0-9])([A-Z])/gu, "$1 $2");
@@ -657,73 +723,100 @@ function matchesDiscreteOption(
   );
 }
 
-function canonicalUnit(raw: string | undefined): string {
-  if (!raw) return "";
-  const cleaned = normalized(raw).replace(/\s+/gu, "");
-  if (cleaned === "ºc" || cleaned === "°c" || cleaned === "c") return "°c";
-  if (cleaned === "irpm" || cleaned === "rpm" || cleaned === "ipm" || cleaned === "incursoes/min")
-    return "irpm";
-  if (cleaned === "bpm" || cleaned === "batimentos/min") return "bpm";
-  if (cleaned === "mmhg") return "mmhg";
-  if (cleaned === "mg/dl") return "mg/dl";
-  if (cleaned === "mmol/l" || cleaned === "meq/l") return "mmol/l";
-  if (cleaned === "g/dl") return "g/dl";
-  if (cleaned === "ms" || cleaned === "milissegundos") return "ms";
-  if (cleaned === "s" || cleaned === "seg" || cleaned === "segundos") return "s";
-  if (cleaned === "%" || cleaned === "porcento") return "%";
-  if (cleaned === "kg") return "kg";
-  if (cleaned === "cm") return "cm";
-  if (cleaned === "kg/m2" || cleaned === "kg/m²") return "kg/m2";
-  if (
-    cleaned === "10^9/l" ||
-    cleaned === "x10^9/l" ||
-    cleaned === "x109/l" ||
-    cleaned === "mil/mm3" ||
-    cleaned === "mil/mm³" ||
-    cleaned === "/mm3" ||
-    cleaned === "/mm³" ||
-    cleaned === "k/ul"
-  )
-    return "10^9/l";
-  return cleaned;
+const CANONICAL_UNIT_MAP: Readonly<Record<string, string>> = {
+  ºc: "°c",
+  "°c": "°c",
+  c: "°c",
+  ºf: "°f",
+  "°f": "°f",
+  f: "°f",
+  irpm: "irpm",
+  rpm: "irpm",
+  ipm: "irpm",
+  "incursoes/min": "irpm",
+  bpm: "bpm",
+  "batimentos/min": "bpm",
+  mmhg: "mmhg",
+  "mg/dl": "mg/dl",
+  "mg/l": "mg/l",
+  "mmol/l": "mmol/l",
+  "meq/l": "mmol/l",
+  "µmol/l": "µmol/l",
+  "umol/l": "µmol/l",
+  "mmol/mol": "mmol/mol",
+  "g/dl": "g/dl",
+  "g/l": "g/l",
+  ms: "ms",
+  milissegundos: "ms",
+  s: "s",
+  seg: "s",
+  segundos: "s",
+  min: "min",
+  minuto: "min",
+  minutos: "min",
+  "%": "%",
+  porcento: "%",
+  kg: "kg",
+  g: "g",
+  gramas: "g",
+  lb: "lb",
+  lbs: "lb",
+  libras: "lb",
+  cm: "cm",
+  m: "m",
+  metro: "m",
+  metros: "m",
+  "kg/m2": "kg/m2",
+  "celulas/mm3": "celulas/mm3",
+  "celulas/ul": "celulas/mm3",
+  "celulas/µl": "celulas/mm3",
+  "/mm3": "celulas/mm3",
+  "/ul": "celulas/mm3",
+  "/µl": "celulas/mm3",
+  "10^9/l": "10^9/l",
+  "x10^9/l": "10^9/l",
+  "x109/l": "10^9/l",
+  "mil/mm3": "10^9/l",
+  "k/ul": "10^9/l",
+  "10^3/ul": "10^9/l",
+  "10^3/µl": "10^9/l",
+  "103/ul": "10^9/l",
+  "103/µl": "10^9/l",
+  "10^3/mm3": "10^9/l",
+  "103/mm3": "10^9/l",
+  "u/l": "u/l",
+  "ui/l": "u/l",
+  "iu/l": "u/l",
+  mcg: "mcg",
+  "mcg/kg/min": "mcg/kg/min",
+  mg: "mg",
+  ml: "ml",
+  "ml/dia": "ml/dia",
+  "ml/day": "ml/dia",
+  "ml/24h": "ml/dia",
+  "ml/min": "ml/min",
+  "l/min": "l/min",
+};
+
+function normalizeUnitKey(raw: string): string {
+  const lab = normalizeLabUnit(raw);
+  return foldPtBr((lab ?? raw).replace(/μ/gu, "µ"))
+    .replace(/\s+/gu, "")
+    .replace(/²/gu, "2")
+    .replace(/³/gu, "3");
 }
 
-const KNOWN_UNIT_TOKENS = new Set([
-  "°c",
-  "ºc",
-  "irpm",
-  "rpm",
-  "ipm",
-  "bpm",
-  "mmhg",
-  "mg/dl",
-  "mmol/l",
-  "meq/l",
-  "g/dl",
-  "ms",
-  "s",
-  "seg",
-  "segundos",
-  "%",
-  "kg",
-  "cm",
-  "kg/m2",
-  "kg/m²",
-  "10^9/l",
-  "x10^9/l",
-  "x109/l",
-  "mil/mm3",
-  "mil/mm³",
-  "/mm3",
-  "/mm³",
-  "k/ul",
-  "u/l",
-  "ui/l",
-  "mcg",
-  "mg",
-  "ml",
-  "l/min",
-]);
+function canonicalUnit(raw: string | undefined): string {
+  if (!raw) return "";
+  const key = normalizeUnitKey(raw);
+  return Object.hasOwn(CANONICAL_UNIT_MAP, key) ? CANONICAL_UNIT_MAP[key]! : key;
+}
+
+function recognizedCanonicalUnit(raw: string | undefined): string {
+  if (!raw) return "";
+  const key = normalizeUnitKey(raw);
+  return Object.hasOwn(CANONICAL_UNIT_MAP, key) ? CANONICAL_UNIT_MAP[key]! : "";
+}
 
 function isSystolicField(field: string): boolean {
   return /^(?:systolic|pas|sbp)/iu.test(field);
@@ -733,15 +826,20 @@ function isDiastolicField(field: string): boolean {
   return /^(?:diastolic|pad|dbp)/iu.test(field);
 }
 
-function escapeRe(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+function numericAliasKey(field: string): string {
+  if (Object.hasOwn(numericFieldAliases, field)) return field;
+  const stripped = field.replace(NUMERIC_UNIT_SUFFIX_RE, "");
+  return Object.hasOwn(numericFieldAliases, stripped) ? stripped : field;
 }
 
 function numericLabelsForField(
   field: string,
   terms: ReturnType<typeof descriptorEvidence>,
 ): readonly string[] {
-  const extra = Object.hasOwn(numericFieldAliases, field) ? (numericFieldAliases[field] ?? []) : [];
+  const aliasKey = numericAliasKey(field);
+  const extra = Object.hasOwn(numericFieldAliases, aliasKey)
+    ? (numericFieldAliases[aliasKey] ?? [])
+    : [];
   return [...new Set([...extra, ...terms.labels])]
     .map(normalized)
     .filter((label) => label.length >= 2)
@@ -750,7 +848,17 @@ function numericLabelsForField(
 
 function expectedNumericUnit(field: string, terms: ReturnType<typeof descriptorEvidence>): string {
   if (terms.unit) return canonicalUnit(terms.unit);
-  if (isSystolicField(field) || isDiastolicField(field)) return "mmhg";
+  if (/permm3/iu.test(field)) return "celulas/mm3";
+  if (/platelet|10e9l|10e3ul/iu.test(field) || field === "wbc") return "10^9/l";
+  if (/umoll/iu.test(field)) return "µmol/l";
+  if (/mmoll|meql/iu.test(field)) return "mmol/l";
+  if (/mgdl/iu.test(field)) return "mg/dl";
+  if (/gdl/iu.test(field)) return "g/dl";
+  if (/kgm2|bmi/iu.test(field)) return "kg/m2";
+  if (/mlday/iu.test(field) || field === "urineOutput") return "ml/dia";
+  if (/mlmin/iu.test(field)) return "ml/min";
+  if (isSystolicField(field) || isDiastolicField(field) || /map|meanarterialpressure/iu.test(field))
+    return "mmhg";
   if (/oxygen|spo2|hba1c|percent/iu.test(field)) return "%";
   if (/temperature/iu.test(field)) return "°c";
   if (/heartrate/iu.test(field)) return "bpm";
@@ -761,16 +869,19 @@ function expectedNumericUnit(field: string, terms: ReturnType<typeof descriptorE
     return "mg/dl";
   if (/sodium|potassium/iu.test(field)) return "mmol/l";
   if (/albumin|hemoglobin/iu.test(field)) return "g/dl";
-  if (/platelet/iu.test(field)) return "10^9/l";
   if (field.endsWith("Ms") || field.endsWith("ms")) return "ms";
   return "";
 }
+
+const PRE_NUMERIC_NEGATION = /\b(?:nega|negou|sem|nao ha|nao apresenta)\s*$/u;
+const RANGE_OR_DISJUNCTION = /^(?:\s*[-–]\s*\d|\s+a\s+[-+]?\d|\s*±\s*\d|\s+ou\s+[-+]?\d)/u;
 
 function strictNumericMatchInClause(
   field: string,
   value: number,
   rawClause: string,
   terms: ReturnType<typeof descriptorEvidence>,
+  extraLabels: readonly string[] = [],
 ): boolean {
   const clause = stripHarmlessPrefix(normalized(rawClause));
   // Blood pressure pair: PA 120/80 mmHg (or Pressão arterial 120x80)
@@ -782,6 +893,16 @@ function strictNumericMatchInClause(
     ];
     if (bpMatches.length === 1) {
       const m = bpMatches[0]!;
+      const start = m.index ?? 0;
+      const end = start + m[0].length;
+      const before = clause.slice(Math.max(0, start - 24), start);
+      const after = clause.slice(end, end + 24);
+      if (
+        PRE_NUMERIC_NEGATION.test(before) ||
+        /^\s*(?:ou\s+\d+\s*(?:[/x]|por)\s*\d+|(?:[-–]|a)\s+\d+\s*(?:[/x]|por)\s*\d+)/u.test(after)
+      ) {
+        return false;
+      }
       const part = isSystolicField(field) ? m[1] : m[2];
       if (numberIs(part, value)) return true;
     }
@@ -809,30 +930,37 @@ function strictNumericMatchInClause(
     if (ages.length === 1 && ages[0] === value) return true;
   }
 
-  const labels = numericLabelsForField(field, terms);
+  const labels = extraLabels.length
+    ? [
+        ...new Set([...extraLabels.map(normalized), ...numericLabelsForField(field, terms)]),
+      ].toSorted((a, b) => b.length - a.length)
+    : numericLabelsForField(field, terms);
   if (!labels.length) return false;
   const expectedUnit = expectedNumericUnit(field, terms);
-  const labelAlt = labels.map(escapeRe).join("|");
+  const labelAlt = labels.map((label) => RegExp.escape(label)).join("|");
   // Match `<label> [atual|serica|total] [de|:=| ] <optional comparator> <number> [optional unit]`
   const pattern = new RegExp(
-    `(?<![a-z0-9])(?:${labelAlt})(?:\\s+(?:atual|seric[ao]|total|corporal|periferic[ao]))?(?:\\s*(?:[:=]|de))?\\s*([<>≤≥]?\\s*[-+]?\\d+(?:[.,]\\d+)?)(?:\\s*([a-z%°º²³/^0-9.-]+))?`,
+    `(?<![a-z0-9])((?:${labelAlt})(?:\\s+(?:atual|seric[ao]|total|corporal|periferic[ao]))?(?:\\s*(?:[:=]|de))?\\s*)([<>≤≥]?\\s*[-+]?\\d+(?:[.,]\\d+)?)(?:\\s*([a-zµμ%°º/][a-zµμ%°º²³/^0-9.-]*|10[\\^³][0-9]*/[a-zµμ0-9³]+))?`,
     "gu",
   );
-  const hits: { num: number; rawNum: string; unit: string; start: number; end: number }[] = [];
+  const hits: { num: number; unit: string }[] = [];
   for (const m of clause.matchAll(pattern)) {
-    const rawNum = (m[1] ?? "").trim();
-    const rawUnit = (m[2] ?? "").replace(/[.,;:]+$/u, "");
+    const prefixPart = m[1] ?? "";
+    const rawNum = (m[2] ?? "").trim();
+    const rawUnit = (m[3] ?? "").replace(/[.,;:]+$/u, "");
     const start = m.index ?? 0;
+    const numEnd = start + prefixPart.length + (m[2] ?? "").length;
     const end = start + m[0].length;
     // Reject threshold inequalities (<5%, >=10)
     if (/^[<>≤≥]/u.test(rawNum)) return false;
     // Reject negated measurement right before the label ("nega creatinina 1,4 mg/dL")
     const before = clause.slice(Math.max(0, start - 24), start);
-    if (/\b(?:nega|negou|sem|nao ha|nao apresenta)\s*$/u.test(before)) return false;
-    // Reject disjunctive ambiguity ("1,4 mg/dL ou 2,4 mg/dL")
-    const after = clause.slice(end, end + 16);
-    if (/^\s*ou\s*[-+]?\d/u.test(after)) return false;
-    hits.push({ num: Number(rawNum.replace(",", ".")), rawNum, unit: rawUnit, start, end });
+    if (PRE_NUMERIC_NEGATION.test(before)) return false;
+    // Reject numeric ranges & disjunctions right after the number OR after the unit
+    const afterNum = clause.slice(numEnd, numEnd + 24);
+    const afterUnit = clause.slice(end, end + 24);
+    if (RANGE_OR_DISJUNCTION.test(afterNum) || RANGE_OR_DISJUNCTION.test(afterUnit)) return false;
+    hits.push({ num: Number(rawNum.replace(",", ".")), unit: rawUnit });
   }
   if (!hits.length) return false;
   // Reject conflicting values for the same field inside one clause
@@ -840,13 +968,8 @@ function strictNumericMatchInClause(
   if (distinctValues.size !== 1 || !distinctValues.has(value)) return false;
 
   const matched = hits[0]!;
-  const foundUnit =
-    matched.unit && KNOWN_UNIT_TOKENS.has(matched.unit) ? canonicalUnit(matched.unit) : "";
+  const foundUnit = recognizedCanonicalUnit(matched.unit);
   if (foundUnit && expectedUnit && foundUnit !== expectedUnit) return false;
-  // For fields that strictly require an explicit unit when an unrelated bare unit word follows
-  if (matched.unit === "segundos" || matched.unit === "minutos") {
-    if (expectedUnit && canonicalUnit(matched.unit) !== expectedUnit) return false;
-  }
   return true;
 }
 
@@ -886,25 +1009,48 @@ const PT_UNITS: Readonly<Record<string, number>> = {
   dezenove: 19,
 };
 
+const AGE_BEFORE_EXCLUDE =
+  /(?:<=|>=|<|>|≤|≥|\d\s*[-–]|\b(?:menor(?:es)?\s+(?:que|de|ou\s+igual\s+a)|maior(?:es)?\s+(?:que|de|ou\s+igual\s+a)|acima\s+de|abaixo\s+de|ate|pelo\s+menos|no\s+minimo|no\s+maximo|menos\s+de|mais\s+de|ha|por|durante|desde(?:\s+os)?|entre|\d+\s+a))\s*$/u;
+const AGE_AFTER_EXCLUDE =
+  /^\s*(?:(?:-\s*)?macos?|atras|de\s+(?:tabagismo|fumo|evolucao|diagnostico|historia|doenca|uso|tratamento|idade\s+gestacional|seguimento|acompanhamento|duracao))\b/u;
+
+function isExcludedAgeContext(clause: string, numStart: number, matchEnd: number): boolean {
+  const beforeNum = clause.slice(Math.max(0, numStart - 32), numStart);
+  if (AGE_BEFORE_EXCLUDE.test(beforeNum)) return true;
+  const afterMatch = clause.slice(matchEnd, matchEnd + 40);
+  if (AGE_AFTER_EXCLUDE.test(afterMatch)) return true;
+  return false;
+}
+
 function extractExplicitAges(rawClause: string): readonly number[] {
   const clause = normalized(rawClause);
-  if (/(?:ha|por|durante)\s+(?:\d+|[a-z]+)\s+anos/u.test(clause) && !/\bidade\b/u.test(clause))
-    return [];
   const ages = new Set<number>();
-  for (const m of clause.matchAll(
-    /(?<![a-z0-9])(?:idade(?:\s+de)?[:= ]+(\d+)(?:\s*anos)?|(?:paciente|homem|mulher|idoso|idosa|gestante|crianca|adolescente)(?:\s+de)?\s+(\d+)\s*anos|(\d+)\s*anos)(?![a-z0-9])/gu,
-  )) {
-    ages.add(Number(m[1] ?? m[2] ?? m[3]));
+  const numericAgeRe =
+    /(?<![a-z0-9])(?:(idade(?:\s+de)?\s*[:= ]\s*)(\d+)(?:\s*anos)?|((?:paciente|homem|mulher|idoso|idosa|gestante|crianca|adolescente)(?:\s+de)?\s+)(\d+)\s*anos|()(\d+)\s*anos)(?![a-z0-9])/gu;
+  for (const m of clause.matchAll(numericAgeRe)) {
+    const prefix = m[1] ?? m[3] ?? m[5] ?? "";
+    const numStr = m[2] ?? m[4] ?? m[6] ?? "";
+    const start = m.index ?? 0;
+    const numStart = start + prefix.length;
+    const matchEnd = start + m[0].length;
+    if (isExcludedAgeContext(clause, numStart, matchEnd)) continue;
+    const parsed = Number(numStr);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 125) ages.add(parsed);
   }
   // Also recognize Portuguese spelled-out ages in transcripts (e.g. "idade setenta e dois anos")
   const tensAlt = Object.keys(PT_TENS).join("|");
   const unitsAlt = Object.keys(PT_UNITS).join("|");
   const spokenRe = new RegExp(
-    `(?<![a-z0-9])(?:idade(?:\\s+de)?\\s+)?((?:${tensAlt})(?:\\s+e\\s+(?:${unitsAlt}))?|${unitsAlt})\\s+anos(?![a-z0-9])`,
+    `(?<![a-z0-9])(idade(?:\\s+de)?\\s+)?((?:${tensAlt})(?:\\s+e\\s+(?:${unitsAlt}))?|${unitsAlt})\\s+anos(?![a-z0-9])`,
     "gu",
   );
   for (const m of clause.matchAll(spokenRe)) {
-    const parts = (m[1] ?? "").split(/\s+e\s+/u);
+    const prefix = m[1] ?? "";
+    const start = m.index ?? 0;
+    const numStart = start + prefix.length;
+    const matchEnd = start + m[0].length;
+    if (isExcludedAgeContext(clause, numStart, matchEnd)) continue;
+    const parts = (m[2] ?? "").split(/\s+e\s+/u);
     let total = 0;
     let valid = true;
     for (const part of parts) {
@@ -940,20 +1086,31 @@ function verifyBooleanAgeThreshold(
   value: boolean,
   rawClause: string,
 ): boolean | undefined {
+  if (
+    field !== "ageOver65" &&
+    field !== "isAgeAtLeast65" &&
+    field !== "ageAtLeast75" &&
+    field !== "isAdult"
+  ) {
+    return undefined;
+  }
   const ages = extractExplicitAges(rawClause);
-  if (ages.length !== 1) return undefined;
+  if (ages.length !== 1) return false;
   const age = ages[0]!;
-  if (field === "ageOver65" || field === "elderlyAgeOver65") return age > 65 === value;
-  if (field === "ageOver70") return age > 70 === value;
-  if (field === "isAgeAtLeast65" || field === "ageAtLeast65") return age >= 65 === value;
+  if (field === "ageOver65") return age > 65 === value;
+  if (field === "isAgeAtLeast65") return age >= 65 === value;
   if (field === "ageAtLeast75") return age >= 75 === value;
-  if (field === "isAdult") return age >= 18 === value;
-  return undefined;
+  return age >= 18 === value;
 }
 
 function verifyHeartAgeBucket(value: number, rawClause: string): boolean {
   const clause = normalized(rawClause);
-  if (new RegExp(`(?<![a-z0-9])idade\\s*[:= ]+\\s*${value}(?![a-z0-9])`, "u").test(clause)) {
+  if (
+    new RegExp(
+      `(?<![a-z0-9])idade\\s*[:= ]+\\s*${value}\\s*(?:pontos?|pts?)(?![a-z0-9])`,
+      "u",
+    ).test(clause)
+  ) {
     return true;
   }
   const ages = extractExplicitAges(rawClause);
@@ -972,16 +1129,19 @@ function matchesNaturalSex(value: "male" | "female", rawClause: string): boolean
   return value === "male" ? male && !female : female && !male;
 }
 
-const PRE_NEGATION =
-  /\b(?:nega|negou|negar|nao|sem|ausencia de|ausente|inexistente|descartad[oa]s?|excluid[oa]s?|afastad[oa]s?|nunca|jamais|negativ[oa])\b/gu;
+// List-negation verbs/prepositions can propagate across commas until an affirmative reset.
+const LIST_PRE_NEGATION =
+  /\b(?:nega|negou|negar|sem|ausencia de|nunca|jamais|descartad[oa]s?|excluid[oa]s?|afastad[oa]s?)\b/gu;
+// Local negation tokens (e.g. "não valvar, hipertensão") must NOT cross commas.
+const LOCAL_PRE_NEGATION = /\b(?:nao|ausente|inexistente|negativ[oa])\b/gu;
 const AFFIRM_RESET =
   /(?:,\s*(?:mas|porem|contudo|entretanto|todavia|com)\b|\b(?:mas|porem|contudo|entretanto|todavia)\s+(?:apresenta|refere|relata|queixa(?:-se)?|teve|tem|mantem|com|evoluiu|iniciou)\b|,\s*(?:apresenta|refere|relata|queixa(?:-se)?|mantem|teve|com)\b)/gu;
 const POST_NEGATION =
-  /^(?:\s+(?!sim\b|presente\b|confirmad[oa]\b|positiv[oa]\b)[a-z0-9/-]+){0,4}\s*(?:[:=-]\s*)?(?:ausente|negativ[oa]|descartad[oa]|excluid[oa]|negad[oa]|nao(?:\s*$|\s*[.,;)]|\s+(?:evidenciad[oa]|observad[oa]|confirmad[oa]|identificad[oa]|detectad[oa]|presente|constatad[oa]|relatad[oa]|realizad[oa]|apresenta|tem|usa)))/u;
+  /^(?:\s+(?!sim\b|presente\b|confirmad[oa]\b|positiv[oa]\b|mas\b|porem\b|contudo\b|entretanto\b|todavia\b|e\b)[a-z0-9/-]+){0,4}\s*(?:[:=-]\s*)?(?:ausente|negativ[oa]|descartad[oa]|excluid[oa]|negad[oa]|nao(?:\s*$|\s*[.,;)]|\s+(?:evidenciad[oa]|observad[oa]|confirmad[oa]|identificad[oa]|detectad[oa]|presente|constatad[oa]|relatad[oa]|realizad[oa]|apresenta|tem|usa)))/u;
 const MISSING_DATA_PHRASE =
   /\b(?:sem dados?(?:\s+sobre)?|nao avaliad[oa]|nao informad[oa]|nao aferid[oa]|nao coletad[oa]|nao realizad[oa]|sem resultado|pendente|indisponivel|desconhecid[oa]|ignorado)\b/u;
 const LEXICAL_DENIAL =
-  /^(?:afebril|anicteric[oa]|acianotic[oa]|eupneic[oa]|assintomatic[oa]|normotens[oa]|alerta|lucid[oa]|orientad[oa])$/u;
+  /^(?:afebril|anicteric[oa]|acianotic[oa]|eupneic[oa]|assintomatic[oa]|normotens[oa])$/u;
 
 const STOPWORDS = new Set([
   "paciente",
@@ -1039,31 +1199,48 @@ function conceptTermsForField(
   field: string,
   rule: InputShape,
   terms: ReturnType<typeof descriptorEvidence>,
-): readonly string[] {
+): { readonly concepts: readonly string[]; readonly lexicalDenials: readonly string[] } {
+  const hasCurated =
+    Object.hasOwn(fieldConceptAliases, field) || Object.hasOwn(fieldLexicalDenials, field);
   const out = new Set<string>();
   const aliases = Object.hasOwn(fieldConceptAliases, field)
     ? (fieldConceptAliases[field] ?? [])
     : [];
   for (const a of aliases) out.add(normalized(a));
-  for (const label of [...terms.observations, ...terms.labels]) {
-    if (label.length >= 4 && label !== normalized(field) && label !== normalized(words(field))) {
+  const fieldNorm = normalized(field);
+  const wordsNorm = normalized(words(field));
+  for (const label of hasCurated ? terms.observations : [...terms.observations, ...terms.labels]) {
+    if (label.length >= 4 && label !== fieldNorm && label !== wordsNorm) {
       out.add(label);
     }
-    for (const tok of label.split(/[^a-z0-9]+/u)) {
-      if (tok.length >= 5 && !STOPWORDS.has(tok) && tok !== normalized(field)) out.add(tok);
+    if (!hasCurated) {
+      for (const tok of label.split(/[^a-z0-9]+/u)) {
+        if (tok.length >= 5 && !STOPWORDS.has(tok) && tok !== fieldNorm) out.add(tok);
+      }
     }
   }
-  const textSources = [
-    typeof rule.description === "string" ? rule.description : "",
-    ...terms.options.map((o) => (typeof o.title === "string" ? o.title : "")),
-  ];
-  for (const src of textSources) {
-    const clean = normalized(src);
-    for (const tok of clean.split(/[^a-z0-9]+/u)) {
-      if (tok.length >= 5 && !STOPWORDS.has(tok)) out.add(tok);
+  if (!hasCurated) {
+    const textSources = [
+      typeof rule.description === "string" ? rule.description : "",
+      ...terms.options.map((o) => (typeof o.title === "string" ? o.title : "")),
+    ];
+    for (const src of textSources) {
+      const clean = normalized(src);
+      for (const tok of clean.split(/[^a-z0-9]+/u)) {
+        if (tok.length >= 5 && !STOPWORDS.has(tok)) out.add(tok);
+      }
     }
   }
-  return [...out].filter((t) => t.length >= 2).toSorted((a, b) => b.length - a.length);
+  const lexicalDenials = (
+    Object.hasOwn(fieldLexicalDenials, field) ? (fieldLexicalDenials[field] ?? []) : []
+  )
+    .map(normalized)
+    .filter((t) => t.length >= 2)
+    .toSorted((a, b) => b.length - a.length);
+  return {
+    concepts: [...out].filter((t) => t.length >= 2).toSorted((a, b) => b.length - a.length),
+    lexicalDenials,
+  };
 }
 
 function lastEnd(re: RegExp, input: string): number {
@@ -1073,35 +1250,51 @@ function lastEnd(re: RegExp, input: string): number {
   return end;
 }
 
+function termRegex(term: string): RegExp {
+  const startB = /^[a-z0-9]/u.test(term) ? "(?<![a-z0-9])" : "";
+  const endB = /[a-z0-9]$/u.test(term) ? "(?![a-z0-9])" : "";
+  return new RegExp(
+    `${startB}${RegExp.escape(term)}${term.length >= 5 && !term.includes(" ") ? "[a-z]*" : endB}`,
+    "gu",
+  );
+}
+
+function hasLocalNegation(clause: string, index: number, matchLength: number): boolean {
+  const prefix = clause.slice(0, index);
+  const suffix = clause.slice(index + matchLength, index + matchLength + 48);
+  const resetPos = lastEnd(AFFIRM_RESET, prefix);
+  const commaPos = prefix.lastIndexOf(",");
+  const listNegPos = lastEnd(LIST_PRE_NEGATION, prefix);
+  const localNegPos = lastEnd(LOCAL_PRE_NEGATION, prefix);
+  const hasPreNeg =
+    (listNegPos !== -1 && listNegPos > resetPos) ||
+    (localNegPos !== -1 && localNegPos > Math.max(resetPos, commaPos));
+  return hasPreNeg || POST_NEGATION.test(suffix);
+}
+
 function checkConceptPolarity(
   rawClause: string,
   concepts: readonly string[],
+  lexicalDenials: readonly string[] = [],
 ): { matchedAffirm: boolean; matchedDeny: boolean } {
   const clause = normalized(rawClause);
   let matchedAffirm = false;
   let matchedDeny = false;
-  for (const term of concepts) {
-    const startB = /^[a-z0-9]/u.test(term) ? "(?<![a-z0-9])" : "";
-    const endB = /[a-z0-9]$/u.test(term) ? "(?![a-z0-9])" : "";
-    // Allow prefix stem match when term is a root (>= 5 chars)
-    const pattern = new RegExp(
-      `${startB}${escapeRe(term)}${term.length >= 5 && !term.includes(" ") ? "[a-z]*" : endB}`,
-      "gu",
-    );
-    for (let m = pattern.exec(clause); m !== null; m = pattern.exec(clause)) {
-      const matched = m[0];
-      const prefix = clause.slice(0, m.index);
-      const suffix = clause.slice(m.index + matched.length, m.index + matched.length + 48);
-      const negPos = lastEnd(PRE_NEGATION, prefix);
-      const resetPos = lastEnd(AFFIRM_RESET, prefix);
-      const negated =
-        LEXICAL_DENIAL.test(matched) ||
-        (negPos !== -1 && negPos > resetPos) ||
-        POST_NEGATION.test(suffix);
-      if (negated) matchedDeny = true;
-      else matchedAffirm = true;
+  const scan = (terms: readonly string[], forceLexicalDenial: boolean) => {
+    for (const term of terms) {
+      const pattern = termRegex(term);
+      for (let m = pattern.exec(clause); m !== null; m = pattern.exec(clause)) {
+        const matched = m[0];
+        const hasNeg = hasLocalNegation(clause, m.index, matched.length);
+        const isLexicalDenial = forceLexicalDenial || LEXICAL_DENIAL.test(matched);
+        const negated = isLexicalDenial ? !hasNeg : hasNeg;
+        if (negated) matchedDeny = true;
+        else matchedAffirm = true;
+      }
     }
-  }
+  };
+  scan(concepts, false);
+  scan(lexicalDenials, true);
   return { matchedAffirm, matchedDeny };
 }
 
@@ -1122,6 +1315,48 @@ function ownedByAnotherFieldPrefix(
   return false;
 }
 
+const VASOACTIVE_DRUG_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  dopamine: ["dopamina"],
+  dobutamine: ["dobutamina"],
+  epinephrine: ["adrenalina", "epinefrina"],
+  norepinephrine: ["noradrenalina", "norepinefrina"],
+};
+const ALL_VASOACTIVE_DRUGS = Object.values(VASOACTIVE_DRUG_ALIASES).flat();
+const VASOACTIVE_CLASS_TERMS = [
+  "vasopressor",
+  "vasopressores",
+  "droga vasoativa",
+  "drogas vasoativas",
+  "amina vasoativa",
+  "aminas vasoativas",
+  "dva",
+  "dvas",
+];
+
+function verifyVasoactiveStatus(subVal: string, rawClause: string): boolean {
+  const drugAffirmed = ALL_VASOACTIVE_DRUGS.some((drug) => {
+    const pol = checkConceptPolarity(rawClause, [drug]);
+    return pol.matchedAffirm && !pol.matchedDeny;
+  });
+  const drugDenied = ALL_VASOACTIVE_DRUGS.some((drug) => {
+    const pol = checkConceptPolarity(rawClause, [drug]);
+    return pol.matchedDeny && !pol.matchedAffirm;
+  });
+  const classPol = checkConceptPolarity(rawClause, VASOACTIVE_CLASS_TERMS);
+  if (subVal === "none") {
+    if (drugAffirmed || classPol.matchedAffirm) return false;
+    return classPol.matchedDeny || drugDenied;
+  }
+  if (subVal === "present") {
+    return drugAffirmed || (classPol.matchedAffirm && !classPol.matchedDeny);
+  }
+  if (Object.hasOwn(VASOACTIVE_DRUG_ALIASES, subVal)) {
+    const pol = checkConceptPolarity(rawClause, VASOACTIVE_DRUG_ALIASES[subVal]!);
+    return pol.matchedAffirm && !pol.matchedDeny;
+  }
+  return false;
+}
+
 function verifyStructuredObject(
   spec: LeanCalculatorCatalogEntry,
   field: string,
@@ -1132,167 +1367,631 @@ function verifyStructuredObject(
 ): boolean {
   const entries = Object.entries(value);
   if (!entries.length) return false;
+  const rawNorm = normalized(rawClause);
   const subSchemas = new Map(fieldSchemas(rule));
-  let verifiedAny = false;
+  const parentKey = field.split(".").at(-1) ?? field;
   for (const [subKey, subVal] of entries) {
     const subRule = subSchemas.get(subKey) ?? {};
     const subTerms = descriptorEvidence(spec, subKey, subRule);
     if (typeof subVal === "number") {
-      if (!strictNumericMatchInClause(subKey, subVal, rawClause, subTerms)) return false;
-      verifiedAny = true;
+      const drugLabels =
+        subKey === "dose" && Object.hasOwn(VASOACTIVE_DRUG_ALIASES, parentKey)
+          ? VASOACTIVE_DRUG_ALIASES[parentKey]!
+          : [];
+      if (!strictNumericMatchInClause(subKey, subVal, rawClause, subTerms, drugLabels))
+        return false;
     } else if (typeof subVal === "boolean") {
       if (options?.mode !== "hybrid") return false;
-      const concepts = conceptTermsForField(subKey, subRule, subTerms);
-      if (concepts.length) {
-        const pol = checkConceptPolarity(rawClause, concepts);
+      if (MISSING_DATA_PHRASE.test(rawNorm)) return false;
+      if (subKey === "inUse" && Object.hasOwn(VASOACTIVE_DRUG_ALIASES, parentKey)) {
+        const drugPol = checkConceptPolarity(rawClause, VASOACTIVE_DRUG_ALIASES[parentKey]!);
+        if (subVal) {
+          if (!drugPol.matchedAffirm || drugPol.matchedDeny) return false;
+        } else {
+          const classPol = checkConceptPolarity(rawClause, VASOACTIVE_CLASS_TERMS);
+          const deniedSpecific = drugPol.matchedDeny && !drugPol.matchedAffirm;
+          const deniedAll =
+            classPol.matchedDeny && !classPol.matchedAffirm && !drugPol.matchedAffirm;
+          if (!deniedSpecific && !deniedAll) return false;
+        }
+      } else {
+        const { concepts, lexicalDenials } = conceptTermsForField(subKey, subRule, subTerms);
+        if (!concepts.length && !lexicalDenials.length) return false;
+        const pol = checkConceptPolarity(rawClause, concepts, lexicalDenials);
         if (subVal ? !pol.matchedAffirm || pol.matchedDeny : !pol.matchedDeny || pol.matchedAffirm)
           return false;
       }
-      verifiedAny = true;
     } else if (typeof subVal === "string") {
-      // Allow enum sub-fields inside composite objects (e.g. SOFA cardiovascular vasoactiveStatus)
-      // when another property or domain stem is verified in the clause.
-      const concepts = conceptTermsForField(subKey, subRule, subTerms);
-      if (concepts.length && checkConceptPolarity(rawClause, concepts).matchedAffirm) {
-        verifiedAny = true;
-      } else if (
-        normalized(rawClause).includes(normalized(subVal)) ||
-        /(?:noradrenalina|norepinefrina|dopamina|dobutamina|adrenalina|vasopressor|drogas? vasoativa|pam|pressao arterial media)/u.test(
-          normalized(rawClause),
-        )
-      ) {
-        verifiedAny = true;
+      if (MISSING_DATA_PHRASE.test(rawNorm)) return false;
+      if (subKey === "vasoactiveStatus") {
+        if (!verifyVasoactiveStatus(subVal, rawClause)) return false;
+      } else if (subKey === "sex" && (subVal === "male" || subVal === "female")) {
+        if (!matchesNaturalSex(subVal, rawClause)) return false;
+      } else if (matchesDiscreteOption(subRule, subTerms.options, subVal)) {
+        if (!identifiesDiscreteOption(spec, subKey, subVal, rawClause, subRule, subTerms))
+          return false;
+      } else {
+        return false;
       }
     } else if (subVal && typeof subVal === "object" && !Array.isArray(subVal)) {
       if (!verifyStructuredObject(spec, `${field}.${subKey}`, subVal, rawClause, subRule, options))
         return false;
-      verifiedAny = true;
+    } else {
+      return false;
     }
   }
-  return verifiedAny;
+  return true;
 }
 
-function identifies(
+const ECOG_DESCRIPTION_PATTERNS: Readonly<Record<string, RegExp>> = {
+  "0": /\b(?:totalmente ativo|plenamente ativo|assintomatic[oa]|sem restricoes|atividades normais sem restric)\b/u,
+  "1": /\b(?:restrito a esforcos|atividades fisicas extenuantes|ambulatori[oa] e capaz de trabalho leve|trabalho leve|atividades leves)\b/u,
+  "2": /\b(?:capaz de autocuidado|incapaz de trabalhar|fora do leito (?:mais de |>)\s*50%|mais de 50% do tempo fora do leito)\b/u,
+  "3": /\b(?:autocuidado limitado|confinad[oa] ao leito ou cadeira (?:mais de |>)\s*50%|mais de 50% do tempo (?:no leito|acamad))\b/u,
+  "4": /\b(?:completamente incapaz|totalmente acamad|restrit[oa] ao leito|100% do tempo no leito|incapaz de qualquer autocuidado|dependente total)\b/u,
+  "5": /\b(?:obito|falecid[oa]|mort[oa])\b/u,
+};
+
+function identifiesEcogScore(value: string, rawNorm: string): boolean {
+  const explicit = [
+    ...rawNorm.matchAll(
+      /(?<![a-z0-9])ecog(?:\s+(?:ps|performance(?:\s+status)?))?\s*(?:[:=]|grau)?\s*([0-5])(?![a-z0-9])/gu,
+    ),
+  ];
+  if (explicit.length) {
+    const grades = new Set(explicit.map((m) => m[1]));
+    return grades.size === 1 && grades.has(value);
+  }
+  const matchedGrades = Object.entries(ECOG_DESCRIPTION_PATTERNS)
+    .filter(([, pattern]) => pattern.test(rawNorm))
+    .map(([grade]) => grade);
+  return matchedGrades.length === 1 && matchedGrades[0] === value;
+}
+
+function identifiesConsciousness(value: string, rawClause: string, rawNorm: string): boolean {
+  const alertPol = checkConceptPolarity(rawClause, ["alerta", "lucid", "orientad", "vigil"]);
+  const confusionPol = checkConceptPolarity(rawClause, [
+    "confusao",
+    "confuso",
+    "confusa",
+    "desorientad",
+    "delirium",
+    "alteracao do nivel de consciencia",
+  ]);
+  const voicePol = checkConceptPolarity(rawClause, [
+    "responde a voz",
+    "estimulo verbal",
+    "chamado verbal",
+    "sonolent",
+    "acorda ao chamado",
+    "despertavel",
+  ]);
+  const painMatch =
+    /(?:responde|reage|desperta|abertura|estimulo)\s+(?:a|ao)\s+dor|estimulo doloros|estupor|torpor|\b(?:acvpu|avpu)\s*[:=]\s*p\b/u.test(
+      rawNorm,
+    );
+  const unresponsiveMatch =
+    /\b(?:irresponsiv[oa]|nao responsiv[oa]|sem resposta|nao responde|coma|comatos[oa]|glasgow\s*[:=]?\s*3)\b|\b(?:acvpu|avpu)\s*[:=]\s*u\b/u.test(
+      rawNorm,
+    );
+  const voiceExplicit = /\b(?:acvpu|avpu)\s*[:=]\s*v\b/u.test(rawNorm);
+  const confusionExplicit = /\b(?:acvpu|avpu)\s*[:=]\s*c\b/u.test(rawNorm);
+  const alertExplicit = /\b(?:acvpu|avpu)\s*[:=]\s*a\b/u.test(rawNorm);
+
+  if (value === "alert" || value === "fullyAwake") {
+    const anyAltered =
+      (confusionPol.matchedAffirm && !confusionPol.matchedDeny) ||
+      (voicePol.matchedAffirm && !voicePol.matchedDeny) ||
+      voiceExplicit ||
+      confusionExplicit ||
+      painMatch ||
+      unresponsiveMatch;
+    return !anyAltered && ((alertPol.matchedAffirm && !alertPol.matchedDeny) || alertExplicit);
+  }
+  if (value === "new-confusion" || value === "confusion" || value === "cvpu") {
+    const hasConfusion =
+      (confusionPol.matchedAffirm && !confusionPol.matchedDeny) ||
+      confusionExplicit ||
+      (alertPol.matchedDeny && !alertPol.matchedAffirm);
+    return hasConfusion && !confusionPol.matchedDeny;
+  }
+  if (value === "voice" || value === "arousable") {
+    return (voicePol.matchedAffirm && !voicePol.matchedDeny) || voiceExplicit;
+  }
+  if (value === "pain") {
+    return painMatch;
+  }
+  if (value === "unresponsive" || value === "notResponding") {
+    return unresponsiveMatch;
+  }
+  return false;
+}
+
+function identifiesRhythmContext(value: string, rawClause: string): boolean {
+  const regularPol = checkConceptPolarity(rawClause, ["ritmo regular", "ritmo sinusal", "sinusal"]);
+  const irregularTerms = [
+    "ritmo irregular",
+    "irregular",
+    "fibrilacao atrial",
+    "flutter",
+    "marca-passo",
+    "marcapasso",
+    "estimulacao ventricular",
+    "ritmo de marcapasso",
+  ];
+  const anyIrregularAffirmed = irregularTerms.some((term) => {
+    const pol = checkConceptPolarity(rawClause, [term]);
+    return pol.matchedAffirm && !pol.matchedDeny;
+  });
+  if (value === "regular-unpaced" || value === "regular_sinus") {
+    return regularPol.matchedAffirm && !regularPol.matchedDeny && !anyIrregularAffirmed;
+  }
+  if (value === "irregular-or-ventricular-paced") {
+    return anyIrregularAffirmed;
+  }
+  if (value === "atrial_fibrillation") {
+    const afPol = checkConceptPolarity(rawClause, ["fibrilacao atrial", "fa"]);
+    return afPol.matchedAffirm && !afPol.matchedDeny;
+  }
+  if (value === "paced") {
+    const pacedPol = checkConceptPolarity(rawClause, [
+      "marca-passo",
+      "marcapasso",
+      "estimulacao ventricular",
+    ]);
+    return pacedPol.matchedAffirm && !pacedPol.matchedDeny;
+  }
+  return false;
+}
+
+function identifiesFrequencyScale0to3(
+  value: number,
+  rawClause: string,
+  rawNorm: string,
+  concepts: readonly string[],
+  lexicalDenials: readonly string[],
+): boolean {
+  if (!concepts.length && !lexicalDenials.length) return false;
+  const pol = checkConceptPolarity(rawClause, concepts, lexicalDenials);
+  if (!pol.matchedAffirm && !pol.matchedDeny) return false;
+  const cue0 =
+    /\b(?:nenhum dia|nenhuma vez|nunca|jamais|0 dias?)\b|(?:[:=]|escore|pontuacao|pontos?)\s*0(?![0-9])/u.test(
+      rawNorm,
+    );
+  const cue1 =
+    /\b(?:varios dias|alguns dias|as vezes|ocasionalmente)\b|(?:[:=]|escore|pontuacao|pontos?)\s*1(?![0-9])/u.test(
+      rawNorm,
+    );
+  const cue2 =
+    /\b(?:mais da metade(?: dos dias)?|maior parte dos dias|frequentemente)\b|(?:[:=]|escore|pontuacao|pontos?)\s*2(?![0-9])/u.test(
+      rawNorm,
+    );
+  const cue3 =
+    /\b(?:quase todos os dias|todos os dias|diariamente)\b|(?:[:=]|escore|pontuacao|pontos?)\s*3(?![0-9])/u.test(
+      rawNorm,
+    );
+  const cueCount = Number(cue0) + Number(cue1) + Number(cue2) + Number(cue3);
+  if (cueCount > 1) return false;
+  if (value === 0) {
+    return (pol.matchedDeny && !pol.matchedAffirm && !cue1 && !cue2 && !cue3) || cue0;
+  }
+  if (!pol.matchedAffirm || pol.matchedDeny) return false;
+  if (value === 1) return cue1;
+  if (value === 2) return cue2;
+  if (value === 3) return cue3;
+  return false;
+}
+
+function identifiesHeartDiscreteField(
+  field: string,
+  value: number,
+  rawClause: string,
+  rawNorm: string,
+): boolean {
+  if (field === "troponin") {
+    if (!/\b(?:troponina|tropo|lsn)\b/u.test(rawNorm)) return false;
+    const elevPol = checkConceptPolarity(rawClause, ["elevad", "aumentad", "positiv", "alterad"]);
+    const is0 =
+      /\b(?:normal|negativ[oa]|dentro do limite|abaixo do limite|nao elevad[oa]|sem elevacao|indetectavel)\b|<=?\s*(?:1x\s*)?lsn|≤\s*(?:1x\s*)?lsn|\b0\s*(?:pontos?|pts?)\b/u.test(
+        rawNorm,
+      );
+    const is2 =
+      /(?:>=|≥|>)\s*3\s*(?:x|vezes)?|\b(?:3x\s*lsn|tres vezes|muito elevad[oa]|francamente elevad[oa]|marcadamente elevad[oa]|acentuadamente elevad[oa])\b|\b2\s*(?:pontos?|pts?)\b/u.test(
+        rawNorm,
+      );
+    const is1 =
+      /\b(?:1\s*(?:a|-|–)\s*3|entre 1 e 3|acima do lsn|discretamente elevad[oa]|levemente elevad[oa]|moderadamente elevad[oa]|(?:1[.,][1-9]\d*|2(?:[.,]\d+)?)\s*x\s*lsn)\b|(?:>|acima)\s*lsn.*<\s*3|<\s*3x\s*lsn|\b1\s*(?:ponto|pt)\b/u.test(
+        rawNorm,
+      );
+    if (value === 0) return is0 && !is1 && !is2 && !elevPol.matchedAffirm;
+    if (value === 1) return is1 && !is0 && !is2 && !elevPol.matchedDeny;
+    if (value === 2) return is2 && !is0 && !/<\s*3x/u.test(rawNorm) && !elevPol.matchedDeny;
+    return false;
+  }
+  if (field === "ecg") {
+    if (
+      !/\b(?:ecg|eletrocardiograma|repolarizacao|segmento st|onda t|infra|supra|bre|hve)\b/u.test(
+        rawNorm,
+      )
+    )
+      return false;
+    const is2Pol = checkConceptPolarity(rawClause, [
+      "infradesnivelamento",
+      "infra de st",
+      "supradesnivelamento",
+      "supra de st",
+      "desnivelamento de st",
+      "desnivelamento do segmento st",
+      "depressao de st",
+      "depressao do segmento st",
+      "alteracao isquemica",
+      "isquemica importante",
+    ]);
+    const is1Pol = checkConceptPolarity(rawClause, [
+      "inespecific",
+      "repolarizacao",
+      "inversao de onda t",
+      "inversao da onda t",
+      "bre",
+      "bloqueio de ramo",
+      "hve",
+      "hipertrofia ventricular",
+      "marcapasso",
+      "marca-passo",
+    ]);
+    const is2 =
+      (is2Pol.matchedAffirm && !is2Pol.matchedDeny) || /\b2\s*(?:pontos?|pts?)\b/u.test(rawNorm);
+    const is1 =
+      (is1Pol.matchedAffirm && !is1Pol.matchedDeny) || /\b1\s*(?:ponto|pt)\b/u.test(rawNorm);
+    const is0 =
+      /\b(?:normal|sem alterac|inalterad[oa]|sem isquemia|sem supra|sem infra)\b|\b0\s*(?:pontos?|pts?)\b/u.test(
+        rawNorm,
+      ) ||
+      (is2Pol.matchedDeny && !is2Pol.matchedAffirm) ||
+      (is1Pol.matchedDeny && !is1Pol.matchedAffirm);
+    if (value === 0) return is0 && !is1 && !is2;
+    if (value === 1) return is1 && !is2;
+    if (value === 2) return is2;
+    return false;
+  }
+  if (field === "history") {
+    if (!/\b(?:historia|dor toracica|precordial|angin|suspeit)\b/u.test(rawNorm)) return false;
+    const is0 =
+      /\b(?:levemente suspeit|pouco suspeit|baixa suspeita|atipic[oa]|pleuritic[oa]|posicional|reproduzivel a palpacao|nao anginosa)\b|\b0\s*(?:pontos?|pts?)\b/u.test(
+        rawNorm,
+      );
+    const is1 =
+      /\b(?:moderadamente suspeit|moderada suspeita|mista|intermediaria)\b|\b1\s*(?:ponto|pt)\b/u.test(
+        rawNorm,
+      );
+    const is2 =
+      /\b(?:altamente suspeit|alta suspeita|muito suspeit|angina tipica|dor tipica|tipicamente anginosa)\b|\b2\s*(?:pontos?|pts?)\b/u.test(
+        rawNorm,
+      );
+    if (value === 0) return is0 && !is1 && !is2;
+    if (value === 1) return is1 && !is0 && !is2;
+    if (value === 2) return is2 && !is0 && !is1;
+    return false;
+  }
+  if (field === "riskFactors") {
+    const riskFactorGroups: readonly (readonly string[])[] = [
+      ["hipertensao", "has"],
+      ["diabetes", "dm2", "dm1"],
+      ["tabagismo", "tabagista", "fumante"],
+      ["dislipidemia", "hipercolesterolemia", "colesterol alto"],
+      ["obesidade", "obeso", "obesa"],
+      ["historia familiar", "antecedente familiar"],
+    ];
+    const affirmedCount = riskFactorGroups.filter((terms) => {
+      const pol = checkConceptPolarity(rawClause, terms);
+      return pol.matchedAffirm && !pol.matchedDeny;
+    }).length;
+    const hasAtherosclerosis = checkConceptPolarity(rawClause, [
+      "aterosclerose",
+      "infarto previo",
+      "iam previo",
+      "dac",
+      "doenca arterial coronariana",
+      "angioplastia",
+      "revascularizacao",
+      "stent",
+      "cabg",
+      "avc previo",
+      "ait previo",
+      "daop",
+      "doenca arterial periferica",
+    ]);
+    const is0Explicit =
+      /\b(?:nenhum fator|sem fatores? de risco|nega fatores? de risco|sem comorbidades|higid[oa])\b|\b0\s*(?:pontos?|pts?)\b/u.test(
+        rawNorm,
+      );
+    const is2Explicit =
+      /(?:>=|≥)\s*3\s*fatores|\b(?:3 ou mais|tres ou mais)\s*fatores\b|\b2\s*(?:pontos?|pts?)\b/u.test(
+        rawNorm,
+      ) ||
+      (hasAtherosclerosis.matchedAffirm && !hasAtherosclerosis.matchedDeny);
+    const is1Explicit =
+      /\b(?:1\s*(?:a|-|–)\s*2|um|dois|um a dois)\s*fatores?(?:\s+de\s+risco)?\b|\b1\s*(?:ponto|pt)\b/u.test(
+        rawNorm,
+      );
+    if (value === 0) return is0Explicit && affirmedCount === 0 && !is2Explicit;
+    if (value === 2) return is2Explicit || affirmedCount >= 3;
+    if (value === 1)
+      return !is2Explicit && (is1Explicit || (affirmedCount >= 1 && affirmedCount <= 2));
+    return false;
+  }
+  return false;
+}
+
+function optionPhrases(option: InputShape): readonly string[] {
+  const out = new Set<string>();
+  if (typeof option.title === "string") {
+    const full = normalized(option.title)
+      .replace(/\s*\(\d+(?:\s*pontos?)?\)\s*$/u, "")
+      .trim();
+    if (full.length >= 3) out.add(full);
+    const dot = full.indexOf(".");
+    if (dot >= 4) {
+      const lead = full.slice(0, dot).trim();
+      if (lead.length >= 4) out.add(lead);
+    }
+  }
+  if (typeof option.const === "string" && option.const.length >= 3) {
+    out.add(normalized(option.const));
+    const spaced = normalized(words(option.const));
+    if (spaced.length >= 3) out.add(spaced);
+  }
+  return [...out];
+}
+
+function phraseAffirmedInClause(rawNorm: string, phrase: string): boolean {
+  const pattern = new RegExp(`(?<![a-z0-9])${RegExp.escape(phrase)}(?![a-z0-9])`, "gu");
+  const startsNegated = /^(?:nao|sem|nenhum|nenhuma|nunca|incapaz)\b/u.test(phrase);
+  for (let m = pattern.exec(rawNorm); m !== null; m = pattern.exec(rawNorm)) {
+    if (startsNegated || !hasLocalNegation(rawNorm, m.index, m[0].length)) return true;
+  }
+  return false;
+}
+
+function identifiesDiscreteOption(
+  spec: LeanCalculatorCatalogEntry,
+  field: string,
+  value: JsonValue,
+  rawClause: string,
+  rule: InputShape,
+  terms: ReturnType<typeof descriptorEvidence>,
+): boolean {
+  const rawNorm = normalized(rawClause);
+  if (MISSING_DATA_PHRASE.test(rawNorm)) return false;
+
+  if (field === "mode" && typeof value === "string") {
+    const valNorm = normalized(value);
+    return new RegExp(`(?<![a-z0-9])${RegExp.escape(valNorm)}(?![a-z0-9])`, "u").test(rawNorm);
+  }
+  if (spec.id === "performance-ecog" && field === "score" && typeof value === "string") {
+    return identifiesEcogScore(value, rawNorm);
+  }
+  if (field === "consciousness" && typeof value === "string") {
+    return identifiesConsciousness(value, rawClause, rawNorm);
+  }
+  if (field === "spo2Scale" && typeof value === "string") {
+    const has1 = /(?<![a-z0-9])(?:escala\s*1|scale[\s-]*1)(?![a-z0-9])/u.test(rawNorm);
+    const has2 = /(?<![a-z0-9])(?:escala\s*2|scale[\s-]*2)(?![a-z0-9])/u.test(rawNorm);
+    if (has1 || has2) return value === "scale-1" ? has1 && !has2 : has2 && !has1;
+    const hyperPol = checkConceptPolarity(rawClause, [
+      "hipercapni",
+      "retentor de co2",
+      "retencao de co2",
+      "alvo 88",
+      "88-92",
+      "88 a 92",
+    ]);
+    if (value === "scale-2") return hyperPol.matchedAffirm && !hyperPol.matchedDeny;
+    if (value === "scale-1") {
+      return (
+        (hyperPol.matchedDeny && !hyperPol.matchedAffirm) ||
+        /\b(?:escala padrao|escala comum|sem hipercapni|nao retentor)\b/u.test(rawNorm)
+      );
+    }
+    return false;
+  }
+  if (field === "rhythmContext" && typeof value === "string") {
+    return identifiesRhythmContext(value, rawClause);
+  }
+  if (
+    (spec.id === "phq-9" || spec.id === "gad-7") &&
+    field !== "functionalImpact" &&
+    typeof value === "number"
+  ) {
+    const { concepts, lexicalDenials } = conceptTermsForField(field, rule, terms);
+    return identifiesFrequencyScale0to3(value, rawClause, rawNorm, concepts, lexicalDenials);
+  }
+  if (spec.id === "heart-score" && typeof value === "number") {
+    return identifiesHeartDiscreteField(field, value, rawClause, rawNorm);
+  }
+
+  // General discrete option verification: require option-specific title/const or explicit field-tied score,
+  // failing closed when text does not specifically support `value`.
+  const { concepts, lexicalDenials } = conceptTermsForField(field, rule, terms);
+  const selectedOptions = terms.options.filter((o) => o.const === value);
+  const otherOptions = terms.options.filter((o) => o.const !== undefined && o.const !== value);
+  const selectedPhrases = [
+    ...new Set([
+      ...selectedOptions.flatMap(optionPhrases),
+      ...(typeof value === "string" && value.length >= 3
+        ? [normalized(value), normalized(words(value))]
+        : []),
+    ]),
+  ];
+  const otherPhrases = [
+    ...new Set([
+      ...otherOptions.flatMap(optionPhrases),
+      ...(Array.isArray(rule.enum)
+        ? rule.enum
+            .filter(
+              (item): item is string =>
+                typeof item === "string" && item !== value && item.length >= 3,
+            )
+            .flatMap((item) => [normalized(item), normalized(words(item))])
+        : []),
+    ]),
+  ].filter((phrase) => !selectedPhrases.includes(phrase));
+
+  const matchedSelected = selectedPhrases.find((phrase) => phraseAffirmedInClause(rawNorm, phrase));
+  const matchedOther = otherPhrases.some((phrase) => phraseAffirmedInClause(rawNorm, phrase));
+  if (matchedSelected && !matchedOther) {
+    const conceptHit =
+      matchedSelected.length >= 12 ||
+      (() => {
+        const pol = checkConceptPolarity(rawClause, concepts, lexicalDenials);
+        return pol.matchedAffirm || pol.matchedDeny;
+      })();
+    if (conceptHit) return true;
+  }
+
+  // Explicit numeric/score assignment tied to the field's own label (e.g. "Alimentação: 10 pontos")
+  if (typeof value === "number" || (typeof value === "string" && /^\d+$/u.test(value))) {
+    const scoreLabels = [...new Set([...terms.observations, ...concepts])]
+      .filter((label) => label.length >= 3)
+      .toSorted((a, b) => b.length - a.length);
+    if (scoreLabels.length) {
+      const labelAlt = scoreLabels.map((l) => RegExp.escape(l)).join("|");
+      const scoreRe = new RegExp(
+        `(?<![a-z0-9])(?:${labelAlt})\\s*(?:[:=]|escore|grau|pontuacao)\\s*${RegExp.escape(String(value))}(?:\\s*(?:pontos?|pts?))?(?![a-z0-9]|\\s*(?:anos?|mg|mmol|mmhg|bpm|ms|kg|cm|%|°))`,
+        "u",
+      );
+      if (scoreRe.test(rawNorm)) return true;
+    }
+  }
+
+  return false;
+}
+
+function identifiesStrict(
+  spec: LeanCalculatorCatalogEntry,
+  field: string,
+  value: JsonValue,
+  rawNorm: string,
+  rule: InputShape,
+  terms: ReturnType<typeof descriptorEvidence>,
+): boolean {
+  const label = listedObservation(rawNorm, field);
+  if (!label) return false;
+  const stripped = stripHarmlessPrefix(label);
+  const calculator = spec.id;
+  const { labels, observations, unit, options: ruleOptions } = terms;
+
+  if (typeof value === "boolean") {
+    if (
+      rule.type === "boolean" &&
+      (identifiesBoolean(calculator, field, value, label, labels, observations) ||
+        (stripped !== label &&
+          identifiesBoolean(calculator, field, value, stripped, labels, observations)))
+    )
+      return true;
+  }
+  if (calculator === "gcs" && field === "verbal" && value === "intubated")
+    return /^(?:resposta verbal|verbal)[:= ]+(?:nao testavel por intubacao|intubad[oa]|intubated)$/u.test(
+      stripped,
+    );
+  for (const candidate of stripped !== label ? [label, stripped] : [label]) {
+    const name = labels.find(
+      (term) => candidate.startsWith(term) && /^[ :=]/u.test(candidate.slice(term.length)),
+    );
+    if (name) {
+      const answer = candidate.slice(name.length).replace(/^\s*[:=]?\s*/u, "");
+      const choices = ruleOptions.filter(
+        ({ title }) =>
+          typeof title === "string" &&
+          (normalized(title) === answer ||
+            normalized(title).replace(/\s*\(\d+(?: pontos?)?\)$/u, "") === answer),
+      );
+      if (choices.length && choices.every((option) => option.const === value)) return true;
+      if (
+        typeof value === "string" &&
+        Array.isArray(rule.enum) &&
+        rule.enum.includes(value) &&
+        normalized(value) === answer
+      )
+        return true;
+      if (
+        typeof value === "number" &&
+        (rule.type === "number" || rule.type === "integer") &&
+        !rule.oneOf &&
+        !rule.anyOf &&
+        !rule.enum
+      ) {
+        const measured = /^([-+]?\d+(?:[.,]\d+)?)\s*(.*)$/u.exec(answer);
+        const unitless =
+          unit === "razao" || unit === "adimensional" || /(?:count|score|points)$/iu.test(field);
+        if (
+          measured &&
+          numberIs(measured[1], value) &&
+          (unit === measured[2] || (unitless && !measured[2]))
+        )
+          return true;
+      }
+    }
+  }
+  if (calculator === "curb-65" && field === "mode" && (value === "curb-65" || value === "crb-65")) {
+    if (
+      /^(?:(?:avaliar|calcular|solicitado|modo[:=]?) (?:escore )?)?(curb-65|crb-65)(?:, .+)?$/u.exec(
+        stripped,
+      )?.[1] === value
+    )
+      return true;
+  }
+  if (
+    field === "urea" &&
+    calculator === "curb-65" &&
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  ) {
+    const match = /^(ureia|bun)[:= ]+(\d+(?:[.,]\d+)?)\s*(mmol\/l|mg\/dl)$/u.exec(stripped);
+    if (!match || !numberIs(match[2], value.value) || Object.keys(value).length !== 2) return false;
+    if (match[1] === "bun") return match[3] === "mg/dl" && value.unit === "bun-mg-dl";
+    return value.unit === (match[3] === "mg/dl" ? "mg-dl" : "mmol-l");
+  }
+  if (typeof value === "number" && acceptsNumericOption(ruleOptions, value)) {
+    const pressure = /^(?:pa|pressao arterial)[:= ]+(\d+)\s*(?:[/x]|por)\s*(\d+)(?: mmhg)?$/u.exec(
+      stripped,
+    );
+    if (pressure && isSystolicField(field)) return numberIs(pressure[1], value);
+    if (pressure && isDiastolicField(field)) return numberIs(pressure[2], value);
+    const measurementField = isSystolicField(field)
+      ? "systolicBloodPressure"
+      : isDiastolicField(field)
+        ? "diastolicBloodPressure"
+        : field === "oxygenSaturationPercent"
+          ? "oxygenSaturation"
+          : field;
+    const match =
+      Object.hasOwn(measurements, measurementField) &&
+      measurements[measurementField]?.exec(stripped);
+    if (match && numberIs(match[1] ?? match[2] ?? match[3], value)) return true;
+  }
+  if (field === "sex" && (value === "male" || value === "female")) {
+    if (stripped.replace(/^sexo[:= ]+/u, "") === (value === "male" ? "masculino" : "feminino"))
+      return true;
+  }
+  return false;
+}
+
+function identifiesHybrid(
   spec: LeanCalculatorCatalogEntry,
   field: string,
   value: JsonValue,
   text: string,
+  rawNorm: string,
   rule: InputShape,
   terms: ReturnType<typeof descriptorEvidence>,
-  options?: ScoreEvidenceOptions,
-) {
-  const rawNorm = normalized(text);
-  const label = listedObservation(rawNorm, field);
-  const stripped = label ? stripHarmlessPrefix(label) : "";
-  const calculator = spec.id;
-  const { labels, observations, unit, options: ruleOptions } = terms;
-
-  // 1. Exact strict checks (work in both strict auto-recovery and hybrid mode)
-  if (label) {
-    if (typeof value === "boolean") {
-      if (
-        rule.type === "boolean" &&
-        (identifiesBoolean(calculator, field, value, label, labels, observations) ||
-          (stripped !== label &&
-            identifiesBoolean(calculator, field, value, stripped, labels, observations)))
-      )
-        return true;
-    }
-    if (calculator === "gcs" && field === "verbal" && value === "intubated")
-      return /^(?:resposta verbal|verbal)[:= ]+(?:nao testavel por intubacao|intubad[oa]|intubated)$/u.test(
-        stripped,
-      );
-    for (const candidate of stripped !== label ? [label, stripped] : [label]) {
-      const name = labels.find(
-        (term) => candidate.startsWith(term) && /^[ :=]/u.test(candidate.slice(term.length)),
-      );
-      if (name) {
-        const answer = candidate.slice(name.length).replace(/^\s*[:=]?\s*/u, "");
-        const choices = ruleOptions.filter(
-          ({ title }) =>
-            typeof title === "string" &&
-            (normalized(title) === answer ||
-              normalized(title).replace(/\s*\(\d+(?: pontos?)?\)$/u, "") === answer),
-        );
-        if (choices.length && choices.every((option) => option.const === value)) return true;
-        if (
-          typeof value === "string" &&
-          Array.isArray(rule.enum) &&
-          rule.enum.includes(value) &&
-          normalized(value) === answer
-        )
-          return true;
-        if (
-          typeof value === "number" &&
-          (rule.type === "number" || rule.type === "integer") &&
-          !rule.oneOf &&
-          !rule.anyOf &&
-          !rule.enum
-        ) {
-          const measured = /^([-+]?\d+(?:[.,]\d+)?)\s*(.*)$/u.exec(answer);
-          const unitless =
-            unit === "razao" || unit === "adimensional" || /(?:count|score|points)$/iu.test(field);
-          if (
-            measured &&
-            numberIs(measured[1], value) &&
-            (unit === measured[2] || (unitless && !measured[2]))
-          )
-            return true;
-        }
-      }
-    }
-    if (
-      calculator === "curb-65" &&
-      field === "mode" &&
-      (value === "curb-65" || value === "crb-65")
-    ) {
-      if (
-        /^(?:(?:avaliar|calcular|solicitado|modo[:=]?) (?:escore )?)?(curb-65|crb-65)(?:, .+)?$/u.exec(
-          stripped,
-        )?.[1] === value
-      )
-        return true;
-    }
-    if (
-      field === "urea" &&
-      calculator === "curb-65" &&
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value)
-    ) {
-      const match = /^(ureia|bun)[:= ]+(\d+(?:[.,]\d+)?)\s*(mmol\/l|mg\/dl)$/u.exec(stripped);
-      if (!match || !numberIs(match[2], value.value) || Object.keys(value).length !== 2)
-        return false;
-      if (match[1] === "bun") return match[3] === "mg/dl" && value.unit === "bun-mg-dl";
-      return value.unit === (match[3] === "mg/dl" ? "mg-dl" : "mmol-l");
-    }
-    if (typeof value === "number" && acceptsNumericOption(ruleOptions, value)) {
-      const pressure =
-        /^(?:pa|pressao arterial)[:= ]+(\d+)\s*(?:[/x]|por)\s*(\d+)(?: mmhg)?$/u.exec(stripped);
-      if (pressure && isSystolicField(field)) return numberIs(pressure[1], value);
-      if (pressure && isDiastolicField(field)) return numberIs(pressure[2], value);
-      const measurementField = isSystolicField(field)
-        ? "systolicBloodPressure"
-        : isDiastolicField(field)
-          ? "diastolicBloodPressure"
-          : field === "oxygenSaturationPercent"
-            ? "oxygenSaturation"
-            : field;
-      const match =
-        Object.hasOwn(measurements, measurementField) &&
-        measurements[measurementField]?.exec(stripped);
-      if (match && numberIs(match[1] ?? match[2] ?? match[3], value)) return true;
-    }
-    if (field === "sex" && (value === "male" || value === "female")) {
-      if (stripped.replace(/^sexo[:= ]+/u, "") === (value === "male" ? "masculino" : "feminino"))
-        return true;
-    }
-  }
-
-  // 2. Hybrid natural-prose verifier (ONLY for LLM-cited literal excerpts in eligible clauses)
-  if (options?.mode !== "hybrid") return false;
+  options: ScoreEvidenceOptions,
+): boolean {
   if (hasContextualQualifier(text)) return false;
   if (ownedByAnotherFieldPrefix(field, rawNorm, options.allRules)) return false;
+
+  const { options: ruleOptions } = terms;
 
   // 2a. Strict deterministic numeric measurements anywhere inside a natural clause (all 151 calculators)
   if (typeof value === "number" && acceptsNumericOption(ruleOptions, value)) {
@@ -1309,7 +2008,7 @@ function identifies(
     return matchesNaturalSex(value, text);
   }
   if (
-    calculator === "heart-score" &&
+    spec.id === "heart-score" &&
     field === "age" &&
     typeof value === "number" &&
     matchesDiscreteOption(rule, ruleOptions, value)
@@ -1331,7 +2030,7 @@ function identifies(
     const ageCheck = verifyBooleanAgeThreshold(field, value, text);
     if (ageCheck !== undefined) return ageCheck;
     // Keep CAGE positive assertions tied to CAGE-specific drinking concepts (never "Consulta de rotina").
-    if (calculator === "cage") {
+    if (spec.id === "cage") {
       const cageConcept =
         field === "cutDown"
           ? ["reduzir", "diminuir", "parar de beber", "consumo de alcool"]
@@ -1346,35 +2045,47 @@ function identifies(
       const { matchedAffirm, matchedDeny } = checkConceptPolarity(text, cageConcept);
       return value ? matchedAffirm && !matchedDeny : matchedDeny && !matchedAffirm;
     }
-    const concepts = conceptTermsForField(field, rule, terms);
-    if (!concepts.length) return false;
-    const { matchedAffirm, matchedDeny } = checkConceptPolarity(text, concepts);
-    // Special case: "confusão" vs "alerta/orientado" — lexical denial confirms no confusion!
-    if (field === "confusion" && !value) return matchedDeny && !matchedAffirm;
+    const { concepts, lexicalDenials } = conceptTermsForField(field, rule, terms);
+    if (!concepts.length && !lexicalDenials.length) return false;
+    const { matchedAffirm, matchedDeny } = checkConceptPolarity(text, concepts, lexicalDenials);
     return value ? matchedAffirm && !matchedDeny : matchedDeny && !matchedAffirm;
   }
 
   // 2e. Clinical scales & categorical choices (Barthel, Braden, Katz, Lawton, ECOG, PHQ-9, NEWS2, QTc, HEART, etc.)
   if (matchesDiscreteOption(rule, ruleOptions, value)) {
-    if (field === "mode" && typeof value === "string") {
-      return rawNorm.includes(normalized(value)) || rawNorm.includes(normalized(spec.id));
-    }
-    if (calculator === "performance-ecog" && field === "score" && typeof value === "string") {
-      if (
-        new RegExp(
-          `(?<![a-z0-9])ecog\\s*(?:[:=]|grau)?\\s*${escapeRe(value)}(?![a-z0-9])`,
-          "u",
-        ).test(rawNorm)
-      )
-        return true;
-    }
-    const concepts = conceptTermsForField(field, rule, terms);
-    if (!concepts.length) return false;
-    const { matchedAffirm, matchedDeny } = checkConceptPolarity(text, concepts);
-    return matchedAffirm || matchedDeny;
+    return identifiesDiscreteOption(spec, field, value, text, rule, terms);
   }
 
   return false;
+}
+
+function identifies(
+  spec: LeanCalculatorCatalogEntry,
+  field: string,
+  value: JsonValue,
+  text: string,
+  rule: InputShape,
+  terms: ReturnType<typeof descriptorEvidence>,
+  options?: ScoreEvidenceOptions,
+): boolean {
+  const rawNorm = normalized(text);
+  if (identifiesStrict(spec, field, value, rawNorm, rule, terms)) return true;
+  if (options?.mode !== "hybrid") return false;
+  return identifiesHybrid(spec, field, value, text, rawNorm, rule, terms, options);
+}
+
+// Direct single-clause verification for already-indexed clauses (avoids O(C^2) rescanning).
+export function identifiesScoreClause(
+  spec: LeanCalculatorCatalogEntry,
+  field: string,
+  rules: readonly { rule: InputShape; terms: ReturnType<typeof descriptorEvidence> }[],
+  value: JsonValue,
+  clause: string,
+  options?: ScoreEvidenceOptions,
+): boolean {
+  return rules.some(({ rule, terms }) =>
+    identifies(spec, field, value, clause, rule, terms, options),
+  );
 }
 
 // Request-scoped index: reuse only exact source text, not a model's interpretation.
@@ -1384,16 +2095,12 @@ export function createScoreEvidenceTextIndex() {
   return (text: string) => {
     const existing = cache.get(text);
     if (existing) return existing;
-    const clauses = text
-      .split(/[;\n]+|(?<=\.)\s+/u)
-      .map((statement) => statement.trim())
-      .filter(Boolean)
-      .map((excerpt) => ({
-        excerpt,
-        numbers: [...excerpt.matchAll(/[-+]?\d+(?:[.,]\d+)?/gu)].map(([number]) =>
-          Number(number.replace(",", ".")),
-        ),
-      }));
+    const clauses = splitClauses(text).map((excerpt) => ({
+      excerpt,
+      numbers: [...excerpt.matchAll(/[-+]?\d+(?:[.,]\d+)?/gu)].map(([number]) =>
+        Number(number.replace(",", ".")),
+      ),
+    }));
     cache.set(text, clauses);
     return clauses;
   };
@@ -1415,12 +2122,7 @@ export function supportedScoreExcerpt(
 ): string | undefined {
   const quote = excerpt.trim().replace(/[.]$/u, "");
   if (!quote || !source.includes(excerpt)) return undefined;
-  const statements = index
-    ? index(source).map((clause) => clause.excerpt)
-    : source
-        .split(/[;\n]+|(?<=\.)\s+/u)
-        .map((statement) => statement.trim())
-        .filter(Boolean);
+  const statements = index ? index(source).map((clause) => clause.excerpt) : splitClauses(source);
   const candidates = statements.filter((statement) => {
     const clause = statement.replace(/[.]$/u, "");
     if (!quote.includes(clause) && !clause.includes(quote)) return false;

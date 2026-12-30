@@ -6,6 +6,7 @@ import {
   createLocalPrefixFetch,
   documentPrefixHint,
   incrementalEvidencePrefixHint,
+  makeLocalPrefixCapabilityCache,
   rxPrefixHint,
   scorePrefixHint,
   semanticPrefixHint,
@@ -511,4 +512,43 @@ test("Strata Qwen4 family and attachment-free document, semantic, and Rx prefixe
     { ...semDraft, strata_prefix: semHint },
     { ...rxStage1, strata_prefix: rxHint },
   ]);
+
+  // Non-2xx /health failures are negative-cached for 5 s and shared across transports via capabilityCache.
+  const sharedCache = makeLocalPrefixCapabilityCache();
+  let failedHealthCalls = 0;
+  const failingFetcher = async (input: Parameters<typeof fetch>[0]) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.endsWith("/health")) {
+      failedHealthCalls++;
+      return new Response("service unavailable", { status: 503 });
+    }
+    return Response.json({ ok: true });
+  };
+  const firstTransport = createLocalPrefixFetch(
+    qwenConfig,
+    10_000,
+    failingFetcher,
+    undefined,
+    false,
+    true,
+    sharedCache,
+  );
+  const secondTransport = createLocalPrefixFetch(
+    qwenConfig,
+    10_000,
+    failingFetcher,
+    undefined,
+    false,
+    true,
+    sharedCache,
+  );
+  await firstTransport(qwenConfig.baseUrl + "/chat/completions", {
+    method: "POST",
+    body: JSON.stringify(docDraft),
+  });
+  await secondTransport(qwenConfig.baseUrl + "/chat/completions", {
+    method: "POST",
+    body: JSON.stringify(docDraft),
+  });
+  expect(failedHealthCalls).toBe(1);
 });

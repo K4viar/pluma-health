@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { CalculatorError } from "@pluma/medcalc-core";
+import { APICallError, JSONParseError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { AiPipelineError, requestObject, requestCalculatorTool } from "../src/model-output";
@@ -165,4 +166,101 @@ test("native calculator tool performs one bounded schema-repair retry and preser
   );
   expect(value).toBe(21);
   expect(repaired.doGenerateCalls).toHaveLength(2);
+});
+
+test("native calculator tool redacts provider/parse PHI from errors and does not retry HTTP errors or execute defects", async () => {
+  const phiErrorModel = new MockLanguageModelV4({
+    doGenerate: async () => {
+      throw new JSONParseError({
+        text: '{"patient":"Maria Silva CPF 123.456.789-00"}',
+        cause: new SyntaxError("Unexpected end of JSON input"),
+      });
+    },
+  });
+  const phiExit = await Effect.runPromiseExit(
+    requestCalculatorTool(
+      phiErrorModel,
+      Schema.Struct({ value: Schema.Int }),
+      "Use the tool.",
+      "Value 7.",
+      ({ value }) => Effect.succeed(value),
+    ),
+  );
+  expect(phiErrorModel.doGenerateCalls).toHaveLength(1);
+  expect(Exit.isFailure(phiExit)).toBe(true);
+  if (Exit.isFailure(phiExit)) {
+    const failed = Cause.findError(phiExit.cause);
+    expect(failed._tag).toBe("Success");
+    if (failed._tag === "Success") {
+      expect(failed.success).toBeInstanceOf(AiPipelineError);
+      expect(failed.success.message).not.toContain("Maria Silva");
+      expect(failed.success.message).not.toContain("123.456.789-00");
+      expect(failed.success.message).not.toContain("JSON parsing");
+    }
+  }
+
+  for (const statusCode of [401, 429, 503]) {
+    const httpModel = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new APICallError({
+          message: `HTTP ${statusCode} for Maria Silva`,
+          url: "https://provider.invalid/v1",
+          requestBodyValues: {},
+          statusCode,
+          isRetryable: false,
+        });
+      },
+    });
+    // eslint-disable-next-line no-await-in-loop -- Verify each non-schema HTTP status independently.
+    const httpExit = await Effect.runPromiseExit(
+      requestCalculatorTool(
+        httpModel,
+        Schema.Struct({ value: Schema.Int }),
+        "Use the tool.",
+        "Value 7.",
+        ({ value }) => Effect.succeed(value),
+      ),
+    );
+    expect(httpModel.doGenerateCalls).toHaveLength(1);
+    expect(Exit.isFailure(httpExit)).toBe(true);
+    if (Exit.isFailure(httpExit)) {
+      const failed = Cause.findError(httpExit.cause);
+      expect(failed._tag).toBe("Success");
+      if (failed._tag === "Success") {
+        expect(failed.success).toBeInstanceOf(AiPipelineError);
+        expect(failed.success.message).not.toContain("Maria Silva");
+      }
+    }
+  }
+
+  const defectModel = new MockLanguageModelV4({
+    doGenerate: [
+      {
+        ...make(""),
+        content: [
+          { type: "tool-call", toolCallId: "calc-1", toolName: "calcular", input: '{"value":7}' },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+      },
+    ],
+  });
+  const defectExit = await Effect.runPromiseExit(
+    requestCalculatorTool(
+      defectModel,
+      Schema.Struct({ value: Schema.Int }),
+      "Use the tool.",
+      "Value 7.",
+      () => Effect.die(new Error("unexpected internal defect with Maria Silva")),
+    ),
+  );
+  expect(defectModel.doGenerateCalls).toHaveLength(1);
+  expect(Exit.isFailure(defectExit)).toBe(true);
+  if (Exit.isFailure(defectExit)) {
+    const failed = Cause.findError(defectExit.cause);
+    expect(failed._tag).toBe("Success");
+    if (failed._tag === "Success") {
+      expect(failed.success).toBeInstanceOf(AiPipelineError);
+      expect(failed.success.message).not.toContain("Maria Silva");
+    }
+  }
 });

@@ -8,7 +8,7 @@ import type { AssistantEffort } from "@pluma/contracts/ai/assistant";
 import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { AcousticTurn } from "./acoustic-review";
 import { serializeAcousticTurn, reviewedTurnText } from "./acoustic-review";
-import { Effect, Option, Schema, SchemaGetter } from "effect";
+import { Effect, Schema, SchemaGetter } from "effect";
 import type { InjectedModel } from "./model-registry";
 import { requestObject } from "./model-output";
 import { toJsonSchema } from "@pluma/contracts/schema-export";
@@ -66,15 +66,19 @@ const observedKindLiteral = Schema.Literals([
   "status",
   "absent",
 ]);
-const decodeTypedValueOption = Schema.decodeUnknownOption(SemanticFieldValue);
-const tolerantTypedValue = Schema.Unknown.pipe(
-  Schema.decodeTo(Schema.UndefinedOr(SemanticFieldValue), {
-    decode: SchemaGetter.transform((raw) => {
-      if (raw === null || raw === undefined) return undefined;
-      return Option.getOrUndefined(decodeTypedValueOption(raw));
-    }),
+const isEmptyPlainObject = (raw: unknown): boolean =>
+  typeof raw === "object" && raw !== null && !Array.isArray(raw) && Object.keys(raw).length === 0;
+
+const emptyTypedValueToUndefined = Schema.Unknown.pipe(
+  Schema.decodeTo(Schema.Unknown, {
+    decode: SchemaGetter.transform((raw) =>
+      raw === null || raw === undefined || isEmptyPlainObject(raw) ? undefined : raw,
+    ),
     encode: SchemaGetter.passthrough(),
   }),
+);
+const tolerantTypedValue = emptyTypedValueToUndefined.pipe(
+  Schema.decodeTo(Schema.UndefinedOr(SemanticFieldValue)),
 );
 const tolerantObservedKind = Schema.NullOr(observedKindLiteral).pipe(
   Schema.decodeTo(Schema.UndefinedOr(observedKindLiteral), {
@@ -129,8 +133,12 @@ const verifiedSchema = Schema.Struct({
       fulfillment: Schema.Literals(["complete", "useful_partial", "absent", "unrelated"]),
       ...fieldDraft.fields,
       reason: Schema.String,
-      conflicts: Schema.Array(Schema.Struct({ preferred: Schema.Int, competing: Schema.Int })),
-      uncertainties: Schema.Array(Schema.String),
+      conflicts: Schema.Array(Schema.Struct({ preferred: Schema.Int, competing: Schema.Int })).pipe(
+        Schema.withDecodingDefault(Effect.sync(() => [])),
+      ),
+      uncertainties: Schema.Array(Schema.String).pipe(
+        Schema.withDecodingDefault(Effect.sync(() => [])),
+      ),
     }),
   ),
 });
@@ -290,7 +298,7 @@ export function generateSemanticFields(
             stripUnknownFields: true,
             outputSchema: twoPassOutputJsonSchema,
           },
-        );
+        ).pipe(Effect.catchTag("AiPipelineError", () => Effect.succeed({ fields: [] })));
     const initial = draft.fields.filter((f) => fields.some((x) => x.id === f.id));
     const verified = yield* requestObject(
       model,

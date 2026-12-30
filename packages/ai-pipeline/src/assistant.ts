@@ -12,7 +12,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { ContextPii } from "./deidentification";
 import {
   applyAcousticNoteReview,
-  protectManualNoteDoses,
+  reviewedTurnText,
   serializeAcousticTurn,
   validateAcousticReview,
   type AcousticTurn,
@@ -76,7 +76,7 @@ function authorityForKind(kind: SemanticSource["ref"]["sourceKind"]): ClinicalAu
   return "prontuario_estruturado";
 }
 
-function resolveDocumentEvidence(input: AssistantContext) {
+function resolveDocumentEvidence(input: AssistantContext, markOpenAmb: boolean) {
   const semantic = input.semanticSources ?? [];
   const manualNotes = semantic
     .filter(({ ref }) => ref.sourceKind === "manual_note" || ref.sourceKind === "clinician_input")
@@ -100,7 +100,13 @@ function resolveDocumentEvidence(input: AssistantContext) {
     for (const turn of acousticTurns) {
       if (!turn.sourceId) continue;
       const reviewed = applyAcousticNoteReview(turn, noteReview);
-      resolvedTurnById.set(turn.sourceId, serializeAcousticTurn(reviewed));
+      const hasOpenAmb = reviewed.uncertainties?.some(
+        (span) => span.status === undefined || span.status === "open",
+      );
+      resolvedTurnById.set(
+        turn.sourceId,
+        markOpenAmb && hasOpenAmb ? serializeAcousticTurn(reviewed) : reviewedTurnText(reviewed),
+      );
     }
   }
   const byId = new Map<string, SemanticSource[]>();
@@ -129,17 +135,13 @@ function resolveDocumentEvidence(input: AssistantContext) {
         : citation.excerpt;
     return { citation, authority, excerpt };
   });
-  const competingTranscripts = sources
-    .filter(
-      ({ citation, authority }) =>
-        citation.sourceKind === "transcript" || authority === "transcricao_audio",
-    )
-    .map(({ citation }) => citation.excerpt);
-  return { sources, manualNotes, competingTranscripts };
+  return { sources };
 }
 
 function contextBlock(input: AssistantContext) {
-  const resolved = input.semanticSources?.length ? resolveDocumentEvidence(input) : undefined;
+  const resolved = input.semanticSources?.length
+    ? resolveDocumentEvidence(input, false)
+    : undefined;
   return {
     fontes: (resolved
       ? resolved.sources
@@ -161,7 +163,10 @@ function contextBlock(input: AssistantContext) {
 
 // Retain historical evidence and its association with each message without repeatedly
 // transmitting identical file bodies, citation excerpts or persistence metadata.
-function documentContext(input: AssistantResponseInput, resolved = resolveDocumentEvidence(input)) {
+function documentContext(
+  input: AssistantResponseInput,
+  resolved = resolveDocumentEvidence(input, true),
+) {
   const counts = new Map<string, number>();
   const count = (excerpt: string) => counts.set(excerpt, (counts.get(excerpt) ?? 0) + 1);
   const fileTexts = new Set<string>();
@@ -274,7 +279,7 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
     return Effect.gen(function* () {
       const model = yield* registry.get("scribe", input.contextPii);
       if (input.quickAction === "documents") {
-        const resolved = resolveDocumentEvidence(input);
+        const resolved = resolveDocumentEvidence(input, true);
         const context = documentContext(input, resolved);
         const continuation = yield* registry.documentContinuation?.() ?? Effect.succeed(false);
         const policy = [
@@ -310,16 +315,7 @@ function makeAssistant(registry: Context.Service.Shape<typeof ModelRegistry>) {
             : JSON.stringify({ ...context, etapa: "revisao", rascunho: draft }),
           { maxOutputTokens: depth.maxOutputTokens, ...(signal && { signal }) },
         );
-        let content = final.text.trim();
-        // Protect active manual-note medication doses in-place against conflicting lower-authority
-        // transcript doses without injecting unrelated manual-note text into restricted documents.
-        if (content && resolved.manualNotes.length && resolved.competingTranscripts.length) {
-          content = protectManualNoteDoses(
-            content,
-            resolved.manualNotes,
-            resolved.competingTranscripts,
-          ).trim();
-        }
+        const content = final.text.trim();
         if (!content)
           return yield* Effect.fail(
             new AiPipelineError({ message: "O documento revisado está vazio." }),

@@ -557,7 +557,7 @@ test("stable assistant layout preserves exact physician dialogue, source indices
   });
 });
 
-test("document quick action enforces manual-note authority, shares draft/review system prompt, and protects conflicting transcript doses", async () => {
+test("document quick action enforces manual-note authority, shares draft/review system prompt, and keeps <amb>/XML entities out of plain assistant prompts", async () => {
   const manualCitation = {
     sourceKind: "chart" as const,
     sourceId: "manual-conduta",
@@ -612,15 +612,21 @@ test("document quick action enforces manual-note authority, shares draft/review 
     },
   ];
 
-  // 1. Flagged transcript dose error is resolved before the model reads it, draft & review share
-  // an identical system prompt, and even if the model hallucinates 50 mg it is corrected to 5 mg.
+  // 1. Flagged transcript dose error is resolved in-prompt before the model reads it,
+  // draft & review share an identical system prompt, and output is not post-hoc regex mangled.
   const flaggedModel = new MockLanguageModelV4({
     doGenerate: [
       generated(
-        JSON.stringify({ text: "Paciente usa apixabana 50 mg 12/12h.", sourceNumbers: [1] }),
+        JSON.stringify({
+          text: "Paciente usa apixabana 5 mg 12/12h; orientado a não usar apixabana 50 mg.",
+          sourceNumbers: [1],
+        }),
       ),
       generated(
-        JSON.stringify({ text: "Paciente usa apixabana 50 mg 12/12h.", sourceNumbers: [1] }),
+        JSON.stringify({
+          text: "Paciente usa apixabana 5 mg 12/12h; orientado a não usar apixabana 50 mg.",
+          sourceNumbers: [1],
+        }),
       ),
     ],
   });
@@ -641,7 +647,9 @@ test("document quick action enforces manual-note authority, shares draft/review 
       }),
     ).pipe(Effect.provide(layer(flaggedModel))),
   );
-  expect(flaggedResult.content).toBe("Paciente usa apixabana 5 mg 12/12h.");
+  expect(flaggedResult.content).toBe(
+    "Paciente usa apixabana 5 mg 12/12h; orientado a não usar apixabana 50 mg.",
+  );
   const [draftCall, reviewCall] = flaggedModel.doGenerateCalls;
   expect(draftCall?.prompt[0]).toEqual(reviewCall?.prompt[0]);
   const draftUserText =
@@ -654,30 +662,73 @@ test("document quick action enforces manual-note authority, shares draft/review 
   ).toEqual(["anotacao_manual", "prontuario_estruturado", "transcricao_audio"]);
   expect(draftPayload.contextoLocal.fontes[2].trecho).toContain("apixabana 5 mg");
   expect(draftPayload.contextoLocal.fontes[2].trecho).not.toContain("50 mg");
+  expect(draftPayload.contextoLocal.fontes[2].trecho).not.toContain("<amb");
 
-  // 2. Unflagged transcript dose error is ALSO deterministically guarded against manual-note dose.
-  const unflaggedModel = new MockLanguageModelV4({
-    doGenerate: [
-      generated(
-        JSON.stringify({ text: "Manter apixabana 50 mg duas vezes ao dia.", sourceNumbers: [1] }),
-      ),
-      generated(
-        JSON.stringify({ text: "Manter apixabana 50 mg duas vezes ao dia.", sourceNumbers: [1] }),
-      ),
-    ],
+  // 2. Non-document assistant chats and improveDocument must never leak raw <amb> XML tags
+  // or HTML entities (&lt;/&gt;/&amp;) into prompts that do not explain <amb>.
+  const openTurnText = "K < 3,5 & PA > 180; usar 50 mg";
+  const openAmb: AcousticUncertainty = {
+    ...amb,
+    id: "amb-open",
+    startChar: 25,
+    endChar: 30,
+  };
+  const plainTranscriptCitation = {
+    sourceKind: "transcript" as const,
+    sourceId: "turn-open",
+    title: "Transcrição (patient)",
+    excerpt: openTurnText,
+  };
+  const plainSemantic = [
+    semanticTranscriptSource({
+      turnId: "turn-open",
+      text: openTurnText,
+      uncertainties: [openAmb],
+    }),
+  ];
+  const guidanceModel = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      const serialized = JSON.stringify(prompt);
+      expect(serialized).not.toContain("<amb");
+      expect(serialized).not.toContain("&lt;");
+      expect(serialized).not.toContain("&gt;");
+      expect(serialized).not.toContain("&amp;");
+      expect(serialized).toContain("K < 3,5 & PA > 180");
+      return generated("Orientações revisadas.");
+    },
   });
-  const unflaggedResult = await Effect.runPromise(
+  await Effect.runPromise(
     Effect.flatMap(ClinicalAssistantPipeline, (service) =>
       service.respond({
         ...input,
-        quickAction: "documents",
-        sources: [manualCitation, chartCitation, transcriptCitation],
-        semanticSources: [
-          ...baseSemantic,
-          semanticTranscriptSource({ turnId: "turn-3", text: transcriptText }),
-        ],
+        quickAction: "guidance",
+        sources: [plainTranscriptCitation],
+        semanticSources: plainSemantic,
       }),
-    ).pipe(Effect.provide(layer(unflaggedModel))),
+    ).pipe(Effect.provide(layer(guidanceModel))),
   );
-  expect(unflaggedResult.content).toBe("Manter apixabana 5 mg duas vezes ao dia.");
+  const improveModel = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      const serialized = JSON.stringify(prompt);
+      expect(serialized).not.toContain("<amb");
+      expect(serialized).not.toContain("&lt;");
+      expect(serialized).toContain("K < 3,5 & PA > 180");
+      return generated(
+        JSON.stringify({ proposedText: "Texto revisado.", summary: "Ajuste.", sourceNumbers: [1] }),
+      );
+    },
+  });
+  await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.improveDocument({
+        ...input,
+        sources: [plainTranscriptCitation],
+        semanticSources: plainSemantic,
+        consultationId: crypto.randomUUID(),
+        documentTitle: "Orientação",
+        currentText: "Texto atual.",
+        instruction: "Deixe mais claro.",
+      }),
+    ).pipe(Effect.provide(layer(improveModel))),
+  );
 });

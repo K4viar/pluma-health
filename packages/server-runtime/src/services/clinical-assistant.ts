@@ -206,7 +206,8 @@ function chartContext(
         `Trecho da transcrição (${turn.speaker}, ${turn.recordedAt})`,
         reviewedTurnText(turn),
       );
-    semanticSources.push(...turns.map(semanticTranscriptSource));
+    const includedTurns = semantic ? turns : turns.slice(-12);
+    semanticSources.push(...includedTurns.map(semanticTranscriptSource));
   }
   const summary = repo.structured.summary(patient.id);
   if (summary)
@@ -242,6 +243,8 @@ function chartContext(
       "lab_result",
       lab.measuredAt,
     );
+  for (const record of repo.context.listIncludingDeleted("vitalSigns", patient.id))
+    requireUnconflicted(repo.context, record.streamId);
   const vitals = repo.structured
     .vitals(patient.id)
     .filter(({ takenAt }) => Date.parse(takenAt) <= cutoff);

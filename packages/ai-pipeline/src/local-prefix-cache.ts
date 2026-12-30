@@ -235,6 +235,18 @@ export function incrementalEvidencePrefixHint(body: JsonObject): StrataPrefix | 
   return ordinary;
 }
 
+export interface LocalPrefixCapabilityEntry {
+  supported?: boolean | undefined;
+  expiresAt: number;
+  pending?: Promise<boolean> | undefined;
+}
+
+export type LocalPrefixCapabilityCache = Map<string, LocalPrefixCapabilityEntry>;
+
+export function makeLocalPrefixCapabilityCache(): LocalPrefixCapabilityCache {
+  return new Map();
+}
+
 /** Add backend-specific, in-memory KV checkpoint metadata to supported loopback
  * Strata requests. Never send the hint to arbitrary remote or local providers. */
 export function createLocalPrefixFetch(
@@ -244,6 +256,7 @@ export function createLocalPrefixFetch(
   affinity?: { readonly admission: PrefixAdmission; readonly scope: string },
   incrementalEvidence = false,
   pinEnabled = true,
+  capabilityCache?: LocalPrefixCapabilityCache,
 ) {
   const base = URL.parse(config.baseUrl);
   const eligible =
@@ -255,10 +268,18 @@ export function createLocalPrefixFetch(
     !base.password &&
     !base.search &&
     !base.hash;
-  let supported: boolean | undefined;
-  let probeExpires = 0;
-  let pendingProbe: Promise<boolean> | undefined;
-  const check = async () => {
+  const cacheKey = eligible ? `${base.origin}\0${config.model}` : "";
+  const localEntry: LocalPrefixCapabilityEntry = { expiresAt: 0 };
+  const entry = (): LocalPrefixCapabilityEntry => {
+    if (!capabilityCache || !cacheKey) return localEntry;
+    let found = capabilityCache.get(cacheKey);
+    if (!found) {
+      found = { expiresAt: 0 };
+      capabilityCache.set(cacheKey, found);
+    }
+    return found;
+  };
+  const check = async (state: LocalPrefixCapabilityEntry) => {
     try {
       const response = await fetcher(new URL("/health", base!), {
         ...(config.apiKey && { headers: { Authorization: "Bearer " + config.apiKey } }),
@@ -268,37 +289,42 @@ export function createLocalPrefixFetch(
       });
       if (!response.ok) {
         await response.body?.cancel();
+        state.supported = false;
+        state.expiresAt = Date.now() + 5_000;
         return false;
       }
       const health: unknown = await response.json();
-      supported =
+      state.supported =
         object(health) &&
         health.service === "strata" &&
         (health.family === "inkling2" || health.family === "qwen4") &&
         health.model === config.model;
-      probeExpires = Date.now() + (supported ? 30_000 : 5_000);
-      return supported;
+      state.expiresAt = Date.now() + (state.supported ? 30_000 : 5_000);
+      return state.supported;
     } catch {
       // Capability probes are opportunistic: inference still works without a pin.
+      state.supported = false;
+      state.expiresAt = Date.now() + 5_000;
       return false;
     }
   };
   const probe = async (signal?: AbortSignal | null) => {
     signal?.throwIfAborted();
     if (!eligible) return false;
-    if (supported !== undefined && Date.now() < probeExpires) return supported;
-    // Share only the non-clinical capability check within this transport.
+    const state = entry();
+    if (state.supported !== undefined && Date.now() < state.expiresAt) return state.supported;
+    // Share only the non-clinical capability check within this transport or shared cache.
     // Cancellation of one caller must not cancel another's capability probe.
-    pendingProbe ??= check().finally(() => {
-      pendingProbe = undefined;
+    state.pending ??= check(state).finally(() => {
+      state.pending = undefined;
     });
-    if (!signal) return pendingProbe;
+    if (!signal) return state.pending;
     const aborted = Promise.withResolvers<never>();
     const onAbort = () => aborted.reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     try {
       if (signal.aborted) onAbort();
-      return await Promise.race([pendingProbe, aborted.promise]);
+      return await Promise.race([state.pending, aborted.promise]);
     } finally {
       signal.removeEventListener("abort", onAbort);
     }

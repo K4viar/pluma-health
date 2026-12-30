@@ -1,12 +1,15 @@
 import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { toJsonSchema } from "@pluma/contracts/schema-export";
 import {
+  dynamicTool,
   generateText,
+  InvalidToolInputError,
   jsonSchema,
   NoObjectGeneratedError,
+  NoSuchToolError,
   Output,
-  dynamicTool,
   stepCountIs,
+  ToolChoiceViolationError,
   type JSONSchema7,
   type ModelMessage,
 } from "ai";
@@ -95,12 +98,13 @@ type CalculatorToolDescriptor = {
   inputSchema?: JSONSchema7;
 };
 
-function formatToolFailureReason(error: unknown): string {
-  if (!(error instanceof Error)) return "";
-  const message = error.message.trim();
-  if (!message) return "";
-  return message.length > 160 ? `${message.slice(0, 157)}...` : message;
-}
+const missingToolOutputError = new Error("A ferramenta não retornou resultado.");
+
+const isRepairableToolError = (error: unknown) =>
+  error === missingToolOutputError ||
+  InvalidToolInputError.isInstance(error) ||
+  NoSuchToolError.isInstance(error) ||
+  ToolChoiceViolationError.isInstance(error);
 
 // One model turn (plus at most one bounded schema-repair retry), one allowlisted read-only
 // calculator tool, and at most one invocation. Results are never inferred from model prose,
@@ -119,11 +123,13 @@ export function requestCalculatorTool<A, I, R, E>(
 ): Effect.Effect<R, AiPipelineError | ZdrPolicyViolationError | E> {
   return Effect.suspend(() => {
     let toolFailure: { readonly error: E } | undefined;
+    let toolDefect: { readonly error: unknown } | undefined;
     return Effect.tryPromise({
       try: async (abortSignal) => {
         const decode = Schema.decodeUnknownResult(schema, { onExcessProperty: "ignore" });
         const run = async (repair: boolean) => {
           let output: R | undefined;
+          let validatedInput: { readonly value: A } | undefined;
           let invoked = false;
           const baseSystem =
             system +
@@ -142,30 +148,32 @@ export function requestCalculatorTool<A, I, R, E>(
             tools: {
               [descriptor.name]: dynamicTool({
                 description: descriptor.description,
-                inputSchema: jsonSchema(descriptor.inputSchema ?? toJsonSchema(schema), {
+                inputSchema: jsonSchema<A>(descriptor.inputSchema ?? toJsonSchema(schema), {
                   validate(value) {
                     const parsed = decode(value);
-                    return parsed._tag === "Success"
-                      ? { success: true, value: parsed.success }
-                      : { success: false, error: new Error("Entrada inválida.") };
+                    if (parsed._tag === "Success") {
+                      validatedInput = { value: parsed.success };
+                      return { success: true, value: parsed.success };
+                    }
+                    return { success: false, error: new Error("Entrada inválida.") };
                   },
                 }),
-                execute: async (input, options) => {
+                execute: async (_input, options) => {
                   if (invoked) throw new Error("Somente uma execução por proposta.");
+                  if (!validatedInput) throw new Error("Entrada inválida.");
                   invoked = true;
-                  const exit = await Effect.runPromiseExit(
-                    execute(
-                      Schema.decodeUnknownSync(schema, { onExcessProperty: "ignore" })(input),
-                    ),
-                    { signal: options.abortSignal ?? abortSignal },
-                  );
+                  const exit = await Effect.runPromiseExit(execute(validatedInput.value), {
+                    signal: options.abortSignal ?? abortSignal,
+                  });
                   if (Exit.isFailure(exit)) {
                     const failed = Cause.findError(exit.cause);
                     if (failed._tag === "Success") {
                       toolFailure = { error: failed.success };
                       throw failed.success;
                     }
-                    throw Cause.squash(exit.cause);
+                    const defect = Cause.squash(exit.cause);
+                    toolDefect = { error: defect };
+                    throw defect;
                   }
                   output = exit.value;
                   return output;
@@ -176,25 +184,30 @@ export function requestCalculatorTool<A, I, R, E>(
             stopWhen: stepCountIs(1),
           });
           if (toolFailure) throw toolFailure.error;
-          if (output === undefined) throw new Error("A ferramenta não retornou resultado.");
+          if (toolDefect) throw toolDefect.error;
+          if (output === undefined) throw missingToolOutputError;
           return output;
         };
         try {
           return await run(false);
         } catch (error) {
           abortSignal.throwIfAborted();
-          if (toolFailure || error instanceof ZdrPolicyViolationError) throw error;
+          if (
+            toolFailure ||
+            toolDefect ||
+            error instanceof ZdrPolicyViolationError ||
+            !isRepairableToolError(error)
+          )
+            throw error;
           return await run(true);
         }
       },
       catch: (error): AiPipelineError | ZdrPolicyViolationError | E => {
         if (toolFailure) return toolFailure.error;
         if (error instanceof ZdrPolicyViolationError) return error;
-        const detail = formatToolFailureReason(error);
         return new AiPipelineError({
           message:
-            "Não foi possível executar a calculadora por chamada de ferramenta. Verifique o suporte do provedor." +
-            (detail ? ` (${detail})` : ""),
+            "Não foi possível executar a calculadora por chamada de ferramenta. Verifique o suporte do provedor.",
         });
       },
     });

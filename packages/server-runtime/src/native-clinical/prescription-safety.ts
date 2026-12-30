@@ -87,57 +87,60 @@ function renalEvidence(labs: readonly TimedLab[], day: string) {
   return { egfr: egfr.value, evidence };
 }
 
+function latestUnambiguousVital(
+  records: readonly ClinicalRecord<"vitalSigns">[],
+  now: number,
+  pick: (record: ReturnType<typeof versionedVitalSigns>) => number | null,
+) {
+  const values = records
+    .filter((record) => !record.deleted)
+    .map(versionedVitalSigns)
+    .filter((record) => Date.parse(record.takenAt) <= now && pick(record) !== null)
+    .toSorted((a, b) => Date.parse(a.takenAt) - Date.parse(b.takenAt) || a.id.localeCompare(b.id));
+  const last = values.at(-1);
+  const value = last ? pick(last) : null;
+  if (!last || value === null) return { status: "missing" as const };
+  if (
+    values.some(
+      (other) =>
+        other.id !== last.id &&
+        Date.parse(other.takenAt) === Date.parse(last.takenAt) &&
+        pick(other) !== value,
+    )
+  )
+    return { status: "inconclusive" as const };
+  return {
+    status: "documented" as const,
+    value,
+    observation: { sourceId: last.id, sourceRevision: last.revision, observedAt: last.takenAt },
+  };
+}
+
 export function weightEvidence(
   records: readonly ClinicalRecord<"vitalSigns">[],
   now: number,
   day: string,
 ): PrescriptionClinicalEvidence["weight"] {
-  const values = records
-    .filter((record) => !record.deleted)
-    .map(versionedVitalSigns)
-    .filter(({ takenAt, weightKg }) => Date.parse(takenAt) <= now && weightKg !== null)
-    .toSorted((a, b) => Date.parse(a.takenAt) - Date.parse(b.takenAt) || a.id.localeCompare(b.id));
-  const last = values.at(-1);
-  if (!last || last.weightKg === null)
-    return { valueKg: null, observation: null, status: "missing" };
-  if (
-    values.some(
-      (other) =>
-        other.id !== last.id &&
-        Date.parse(other.takenAt) === Date.parse(last.takenAt) &&
-        other.weightKg !== last.weightKg,
-    )
-  )
-    return { valueKg: null, observation: null, status: "inconclusive" };
+  const latest = latestUnambiguousVital(records, now, (record) => record.weightKg);
+  if (latest.status !== "documented")
+    return { valueKg: null, observation: null, status: latest.status };
   return {
-    valueKg: last.weightKg,
-    observation: { sourceId: last.id, sourceRevision: last.revision, observedAt: last.takenAt },
+    valueKg: latest.value,
+    observation: latest.observation,
     // The product-specific minimum-weight check requires a weight in the current review date.
-    status: clinicDate(last.takenAt) === day ? "same_day" : "previous_day",
+    status: clinicDate(latest.observation.observedAt) === day ? "same_day" : "previous_day",
   };
 }
 
-export function latestUnambiguousHeightCm(
-  records: readonly ClinicalRecord<"vitalSigns">[],
-  now: number,
-): number | null {
-  const values = records
-    .filter((record) => !record.deleted)
-    .map(versionedVitalSigns)
-    .filter(({ takenAt, heightCm }) => Date.parse(takenAt) <= now && heightCm !== null)
-    .toSorted((a, b) => Date.parse(a.takenAt) - Date.parse(b.takenAt) || a.id.localeCompare(b.id));
-  const last = values.at(-1);
-  if (!last || last.heightCm === null) return null;
-  if (
-    values.some(
-      (other) =>
-        other.id !== last.id &&
-        Date.parse(other.takenAt) === Date.parse(last.takenAt) &&
-        other.heightCm !== last.heightCm,
-    )
-  )
-    return null;
-  return last.heightCm;
+export function heightEvidence(records: readonly ClinicalRecord<"vitalSigns">[], now: number) {
+  const latest = latestUnambiguousVital(records, now, (record) => record.heightCm);
+  if (latest.status !== "documented")
+    return { valueCm: null, observation: null, status: latest.status };
+  return {
+    valueCm: latest.value,
+    observation: latest.observation,
+    status: "documented" as const,
+  };
 }
 
 export type ClinicalReviewKey = keyof NonNullable<Consultation["clinicalReview"]>;

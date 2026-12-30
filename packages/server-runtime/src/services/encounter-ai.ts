@@ -161,7 +161,20 @@ function encounterEvidence(
     conduta: draft?.plan ?? encounter.plan,
     ...(note && { nota: note }),
   };
-  const vital = chart.vitals.findLast((entry) => entry.consultationId === encounter.id);
+  const rawVital = chart.vitals.findLast((entry) => entry.consultationId === encounter.id);
+  const vital = rawVital
+    ? {
+        ...rawVital,
+        ...(rawVital.weightKg != null &&
+          (chart.weight.status === "inconclusive" ||
+            (chart.weight.observation !== null &&
+              chart.weight.observation.sourceId !== rawVital.id)) && { weightKg: null }),
+        ...(rawVital.heightCm != null &&
+          (chart.height.status === "inconclusive" ||
+            (chart.height.observation !== null &&
+              chart.height.observation.sourceId !== rawVital.id)) && { heightCm: null }),
+      }
+    : undefined;
   const registration = patientRegistrationEvidence(chart);
   const noteRevision = {
     aiChoiceAt: encounter.aiPreferenceRecordedAt ?? null,
@@ -1017,12 +1030,12 @@ const makeEncounterAi = Effect.gen(function* () {
                   shared,
                 ),
               );
-        const scoreOutcome =
+        const scoreRun =
           selectionOutcome?._tag === "Success"
             ? yield* Effect.result(
                 Effect.gen(function* () {
                   const selectedIds = selectionOutcome.success.output;
-                  if (!selectedIds?.length) return [];
+                  if (!selectedIds?.length) return { output: [], digestChanged: false };
                   const { input, output } = yield* fromSources(
                     actor,
                     id,
@@ -1052,10 +1065,25 @@ const makeEncounterAi = Effect.gen(function* () {
                       { kind: "score", proposal },
                     );
                   }
-                  return output;
+                  return {
+                    output,
+                    digestChanged:
+                      shared !== undefined &&
+                      input.clinicalEvidenceDigest !== shared.input.clinicalEvidenceDigest,
+                  };
                 }),
               )
             : undefined;
+        const scoreOutcome =
+          scoreRun?._tag === "Success"
+            ? ({ _tag: "Success", success: scoreRun.success.output } as const)
+            : scoreRun;
+        if (scoreRun?._tag === "Success" && scoreRun.success.digestChanged && roles.rx) {
+          sharedOutcome = yield* Effect.result(
+            collectSources(actor, id, undefined, expectedChoiceAt),
+          );
+          shared = sharedOutcome._tag === "Success" ? sharedOutcome.success : undefined;
+        }
         const rxOutcome = yield* !roles.rx
           ? Effect.result(Effect.succeed([]))
           : sharedOutcome?._tag === "Failure"
@@ -1268,6 +1296,7 @@ const makeEncounterAi = Effect.gen(function* () {
           const saved = stored.proposal;
           if (!("protocolId" in saved) || saved.patientId !== patient.patientId)
             throw new AppError("Proposta de prescrição indisponível.", 404);
+          rejectBlocked(saved);
           return { saved, patient, vaultId: vaultAccessId(repo.context.vault) };
         });
         const reevaluated = yield* engine.evaluateProtocol({
