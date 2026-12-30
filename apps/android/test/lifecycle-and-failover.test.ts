@@ -312,11 +312,12 @@ describe("Android lifecycle, revocation, disconnect, and failover (battery consu
       const href =
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       probedUrls.push(href);
-      if (href.startsWith("https://clinica.tailnet.ts.net")) {
+      const { origin } = new URL(href);
+      if (origin === "https://clinica.tailnet.ts.net") {
         if (!tailscaleUp) throw new Error("Tailscale unreachable");
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
-      if (href.startsWith("https://192.168.10.5:8443")) {
+      if (origin === "https://192.168.10.5:8443") {
         return lanUp
           ? new Response(JSON.stringify({ ok: true }), { status: 200 })
           : new Response("Bad gateway", { status: 503 });

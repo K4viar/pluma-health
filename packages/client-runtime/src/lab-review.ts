@@ -36,15 +36,53 @@ export function labCollectionDateLabel(date: string) {
       });
 }
 
-const interval =
-  /^(\d+(?:[.,]\d+)?)[ \t]*(?:a|[-–—]|at[eé])[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:(\S.*))?$/iu;
-const strictLimit =
-  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de)[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:(\S.*))?$/iu;
-const extendedLimit =
-  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de|inferior a|menor que|superior a|maior que)[ \t]*(\d+(?:[.,]\d+)?)[ \t]*(?:(\S.*))?$/iu;
+const numberPrefix = /^\d+(?:[.,]\d+)?/u;
+const intervalSeparator = /^(?:a|[-–—]|at[eé])[ \t]*/iu;
+const strictLimitOperator =
+  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de)[ \t]*/iu;
+const extendedLimitOperator =
+  /^(<=|>=|[<>≤≥]|at[eé]|abaixo de|acima de|m[áa]ximo de|m[íi]nimo de|inferior a|menor que|superior a|maior que)[ \t]*/iu;
 
 function referenceNumber(text: string) {
   return Number(text.replace(",", "."));
+}
+
+function consumeReferenceNumber(text: string): { raw: string; rest: string } | null {
+  const match = numberPrefix.exec(text);
+  if (!match) return null;
+  const rest = text.slice(match[0].length);
+  if (rest.startsWith(".") || rest.startsWith(",")) return null;
+  return { raw: match[0], rest };
+}
+
+function parseReferenceExpression(
+  text: string,
+  allowRelativeWords: boolean,
+): { isInterval: boolean; first: string; last: string; suffix: string } | null {
+  const firstNumber = consumeReferenceNumber(text);
+  if (firstNumber) {
+    const afterFirst = firstNumber.rest.trimStart();
+    const separator = intervalSeparator.exec(afterFirst);
+    if (!separator) return null;
+    const secondNumber = consumeReferenceNumber(afterFirst.slice(separator[0].length));
+    if (!secondNumber) return null;
+    return {
+      isInterval: true,
+      first: firstNumber.raw,
+      last: secondNumber.raw,
+      suffix: secondNumber.rest.trim(),
+    };
+  }
+  const opMatch = (allowRelativeWords ? extendedLimitOperator : strictLimitOperator).exec(text);
+  if (!opMatch?.[1]) return null;
+  const boundNumber = consumeReferenceNumber(text.slice(opMatch[0].length));
+  if (!boundNumber) return null;
+  return {
+    isInterval: false,
+    first: opMatch[1],
+    last: boundNumber.raw,
+    suffix: boundNumber.rest.trim(),
+  };
 }
 
 export interface ParsedLabReferenceRange {
@@ -62,17 +100,14 @@ export function parseLabReferenceBounds(
   if (!referenceRange) return null;
   const text = referenceRange.trim();
   if (!text || /[;:\r\n]/u.test(text)) return null;
-  const range = interval.exec(text);
-  const limitPattern = options?.allowRelativeWords ? extendedLimit : strictLimit;
-  const match = range ?? limitPattern.exec(text);
-  if (!match) return null;
-  const [, first, last, suffix] = match;
-  if (!first || !last) return null;
+  const parsed = parseReferenceExpression(text, options?.allowRelativeWords === true);
+  if (!parsed) return null;
+  const { isInterval, first, last, suffix } = parsed;
   if (suffix && (!resultUnit || normalizeLabUnit(suffix) !== normalizeLabUnit(resultUnit)))
     return null;
   const bound = referenceNumber(last);
   if (!Number.isFinite(bound)) return null;
-  if (range) {
+  if (isInterval) {
     const low = referenceNumber(first);
     if (!Number.isFinite(low) || low > bound) return null;
     return { low, high: bound, lowInclusive: true, highInclusive: true };

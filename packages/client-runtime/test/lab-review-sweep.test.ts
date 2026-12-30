@@ -54,6 +54,8 @@ test("do not flag ambiguous, censored or incomparable results", () => {
 
   const started = performance.now();
   expect(labOutsideReferenceRange(1.5, "1,0\n" + " ".repeat(2000) + "2,0", null)).toBeNull();
+  expect(labOutsideReferenceRange(1.5, "0a0!" + "00".repeat(25_000), "mg/dL")).toBeNull();
+  expect(labOutsideReferenceRange(1.5, "<0!" + "00".repeat(25_000), "mg/dL")).toBeNull();
   expect(performance.now() - started).toBeLessThan(100);
 });
 
