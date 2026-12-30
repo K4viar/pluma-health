@@ -4,7 +4,8 @@ import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, KeyRound, Mic, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ActivityIcon, Badge, Button, Field, Input } from "../../components/ui/primitives";
+import { SlidingIndicator } from "@pluma/ui";
+import { ActivityIcon, Button, Field, Input } from "../../components/ui/primitives";
 import { consumePairingToken } from "../../lib/api";
 import { androidAppLink } from "../../lib/android-app-link";
 import { loadSavedRoutes, saveConnectRoutes } from "../../lib/saved-routes";
@@ -31,6 +32,7 @@ export function PairingPage() {
       : "",
   );
   const [linkPaste, setLinkPaste] = useState("");
+  const [method, setMethod] = useState<"link" | "token">("link");
   const [linkError, setLinkError] = useState(() =>
     window.location.hash && !bundle ? "Gere um novo QR Code no servidor da clínica." : "",
   );
@@ -95,22 +97,23 @@ export function PairingPage() {
                   : "Rotas do servidor salvas neste aparelho"}
               </span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <ul className="grid gap-1">
               {savedRoutes.map((route) => (
-                <Badge
+                <li
                   key={route.url}
-                  tone={
-                    route.provider === "tailscale"
-                      ? "green"
-                      : route.provider === "lan"
-                        ? "blue"
-                        : "slate"
-                  }
+                  className={`font-mono text-[11px] break-all ${
+                    route.provider === "loopback"
+                      ? "font-medium text-clinical-warning-ink"
+                      : "text-clinical-muted"
+                  }`}
                 >
-                  {route.label ?? route.provider} · {route.url}
-                </Badge>
+                  {route.provider === "loopback"
+                    ? "Somente este computador"
+                    : (route.label ?? route.provider)}{" "}
+                  · {route.url}
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         ) : null}
 
@@ -154,6 +157,37 @@ export function PairingPage() {
             }}
           >
             {!bundle ? (
+              <div
+                role="tablist"
+                aria-label="Como conectar"
+                className="relative flex gap-1 rounded-lg bg-clinical-surface-subtle p-1"
+              >
+                <SlidingIndicator
+                  activeKey={method}
+                  className="rounded-md bg-clinical-surface-elevated soft-shadow"
+                />
+                {(
+                  [
+                    ["link", "Tenho o link do QR"],
+                    ["token", "Tenho o token"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    data-slide-key={value}
+                    type="button"
+                    role="tab"
+                    aria-selected={method === value}
+                    variant="ghost"
+                    className={`relative z-10 ${method === value ? "font-semibold text-clinical-text" : "text-clinical-muted"}`}
+                    onClick={() => setMethod(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            {!bundle && method === "link" ? (
               <div className="grid gap-2">
                 <Field label="Link do QR Code">
                   <Input
@@ -171,42 +205,49 @@ export function PairingPage() {
                   Abrir link de conexão
                 </Button>
               </div>
-            ) : null}
+            ) : (
+              <>
+                <Field label="Token de pareamento">
+                  <Input
+                    value={token}
+                    required
+                    autoComplete="one-time-code"
+                    placeholder="pluma-..."
+                    aria-describedby="pairing-token-hint"
+                    onChange={(event) => setToken(event.target.value)}
+                  />
+                  <span id="pairing-token-hint" className="text-xs font-normal text-clinical-muted">
+                    Formato pluma-…, com pelo menos 24 caracteres. O link do QR já contém o token.
+                  </span>
+                </Field>
+                <Field label="Nome deste dispositivo">
+                  <Input
+                    value={deviceName}
+                    placeholder="Celular consultório"
+                    onChange={(event) => setDeviceName(event.target.value)}
+                  />
+                </Field>
+                {pairingMutation.error ? (
+                  <p className="text-sm text-clinical-danger-ink" role="alert">
+                    {authErrorMessage(pairingMutation.error, "Não foi possível validar o token.")}
+                  </p>
+                ) : null}
+                <Button
+                  type="submit"
+                  disabled={token.trim().length < 24 || pairingMutation.isPending}
+                >
+                  {pairingMutation.isPending ? (
+                    <ActivityIcon kind="transfer" size={16} className="text-current" />
+                  ) : null}
+                  {pairingMutation.isPending ? "Validando conexão..." : "Validar e conectar"}
+                </Button>
+              </>
+            )}
             {linkError ? (
               <p className="text-xs text-clinical-danger-ink" role="alert">
                 {linkError}
               </p>
             ) : null}
-            <Field label="Token de pareamento">
-              <Input
-                value={token}
-                required
-                autoComplete="one-time-code"
-                placeholder="pluma-..."
-                onChange={(event) => setToken(event.target.value)}
-              />
-            </Field>
-            <Field label="Nome deste dispositivo">
-              <Input
-                value={deviceName}
-                placeholder="Celular consultório"
-                onChange={(event) => setDeviceName(event.target.value)}
-              />
-            </Field>
-            {pairingMutation.error ? (
-              <p className="text-sm text-clinical-danger-ink" role="alert">
-                {authErrorMessage(pairingMutation.error, "Não foi possível validar o token.")}
-              </p>
-            ) : null}
-            <Button type="submit" disabled={token.trim().length < 24 || pairingMutation.isPending}>
-              {pairingMutation.isPending ? (
-                <ActivityIcon kind="transfer" size={16} className="text-current" />
-              ) : null}
-              {pairingMutation.isPending ? "Validando conexão..." : "Validar e conectar"}
-            </Button>
-            <p className="text-sm text-clinical-muted">
-              Após validar o token, entre com sua conta da clínica.
-            </p>
           </form>
         )}
       </div>

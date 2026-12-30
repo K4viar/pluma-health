@@ -17,12 +17,14 @@ import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
 import { EncounterAudioService } from "@pluma/server-runtime/encounter-audio";
 import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
 import { EncounterFocusService } from "@pluma/server-runtime/encounter-focus";
+import { GpuScheduler } from "@pluma/server-runtime/gpu-scheduler";
 import {
   buildSessionCookie,
   createInitialLocalAdmin,
   createSessionForUser,
 } from "@pluma/server-runtime/native-auth";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
 import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
@@ -49,6 +51,35 @@ export function registerNativeVaultRoutes(
 ) {
   const { execute, actor } = access;
   const { secureCookie, isLoopbackClient, resolveClientIp } = security;
+
+  app.get("/api/desktop/shutdown-impact", async (c) => {
+    if (!isLoopbackClient(c)) {
+      return c.json(
+        { ok: false, error: "Acesso disponível somente no computador principal." },
+        403,
+      );
+    }
+    const summary = await runtime.runPromise(
+      Effect.gen(function* () {
+        const connections = yield* (yield* WebSocketConnectionsService).activeSummary();
+        const activeRecordings = yield* (yield* EncounterAudioService).activeCount;
+        const status = yield* (yield* VaultLifecycleService).status;
+        const queuedJobs = yield* (yield* NativeJobsService).activeCount;
+        const activeJobs = status.state === "restoring" ? Math.max(1, queuedJobs) : queuedJobs;
+        return {
+          totalConnections: connections.totalConnections,
+          remoteConnections: connections.remoteConnections,
+          distinctSessions: connections.distinctSessions,
+          distinctUsers: connections.distinctUsers,
+          encounterConnections: connections.encounterConnections,
+          activeRecordings,
+          activeJobs,
+        };
+      }),
+    );
+    c.header("Cache-Control", "no-store");
+    return c.json(summary);
+  });
 
   app.get("/api/vault/status", async (c) => {
     const status = await execute(
@@ -83,6 +114,8 @@ export function registerNativeVaultRoutes(
     if (!masterPassword) throw new AppError("Informe a senha mestra do cofre.", 400);
     allowVaultVerification(c);
     const profile = body.profile;
+    if (profile?.password === masterPassword)
+      throw new AppError("A senha do perfil deve ser diferente da senha mestra do cofre.", 400);
     const created = await execute(
       Effect.gen(function* () {
         return yield* (yield* VaultLifecycleService).create(
@@ -103,7 +136,7 @@ export function registerNativeVaultRoutes(
                   email: profile.email,
                   crm: profile.crm,
                   specialty: profile.specialty,
-                  password: profile.password ?? masterPassword.slice(0, 128),
+                  password: profile.password,
                   pin: profile.pin,
                 });
                 return createSessionForUser(
@@ -227,6 +260,7 @@ export function registerNativeVaultRoutes(
         yield* (yield* ClinicalAssistantService).clear;
         yield* (yield* EncounterCollaboration).clear;
         yield* (yield* EncounterFocusService).clear;
+        yield* (yield* GpuScheduler).evictAllIdle();
       }),
     );
     return c.json({ ok: true });

@@ -4,10 +4,16 @@ import {
   createConsultationOperations,
   createPrescriptionOperations,
 } from "@pluma/client-runtime/operations";
-import { api } from "./client";
+import { getAccessEpoch } from "../access-scope";
+import { api, getActiveApiBaseUrl } from "./client";
 
-export const { getDashboard, listAppointments, createAppointment, updateAppointment } =
-  createAgendaOperations(api);
+export const {
+  getDashboardQueue,
+  listAppointments,
+  listCalendarAppointments,
+  createAppointment,
+  updateAppointment,
+} = createAgendaOperations(api, { baseUrl: getActiveApiBaseUrl, accessEpoch: getAccessEpoch });
 
 export const {
   searchMedicationReferences,
@@ -15,10 +21,12 @@ export const {
   getClinicalSummary,
   updateClinicalSummary,
   listPatientSafetyEntries,
+  reviewPatientSafety,
   createPatientSafetyEntry,
   updatePatientSafetyEntry,
   listVitalSigns,
   createVitalSigns,
+  correctVitalSigns,
   listClinicalRevisions,
 } = createClinicalRecordOperations(api);
 
@@ -42,9 +50,5 @@ export const {
   getPediatricWeight,
   checkPediatric,
   listPrescriptions,
-  createPrescription,
-  previewPrescription,
-  previewPrescriptionAmendment,
-  updatePrescription,
   getPrescription,
 } = createPrescriptionOperations(api);

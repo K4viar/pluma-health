@@ -25,8 +25,14 @@ export {
   resetLocalUserPassword,
   revokeLocalSessionById,
   setOwnPin,
+  completePasswordSignIn,
+  completePinSignIn,
+  preparePasswordSignIn,
+  preparePinSignIn,
   signInWithPassword,
   signInWithPin,
+  verifyPreparedPassword,
+  verifyPreparedPin,
   signOutSession,
   syncVaultMetaIntoSystemState,
   toPublicProfile,
@@ -37,6 +43,8 @@ export {
 } from "./local-auth";
 export type {
   LocalAuthState,
+  PreparedPasswordSignIn,
+  PreparedPinSignIn,
   LocalSessionRecord,
   LocalUserRecord,
   SessionMetadata,

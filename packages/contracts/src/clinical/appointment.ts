@@ -1,5 +1,6 @@
 import { hasUpdateFields } from "../schema";
 import { withFieldDefault } from "../schema";
+import { CoercedNumber } from "../primitives/validators";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema, calendarDateSchema, paginationQuerySchema } from "../shared";
 
@@ -10,6 +11,13 @@ const appointmentStatusSchema = Schema.Literals([
   "cancelled",
   "no_show",
 ]);
+
+// The token covers the entire current conflict set and effective booking.
+export const appointmentConflictReviewSchema = Schema.Struct({
+  reviewKey: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  reason: Schema.Trim.check(Schema.isMinLength(3), Schema.isMaxLength(1000)),
+});
+export type AppointmentConflictReview = typeof appointmentConflictReviewSchema.Type;
 
 export const appointmentSchema = Schema.Struct({
   id: idSchema,
@@ -25,7 +33,7 @@ export const appointmentSchema = Schema.Struct({
   status: appointmentStatusSchema,
   statusReason: Schema.String,
   notes: Schema.String,
-  clinicianUserId: Schema.optional(Schema.NullOr(Schema.String)),
+  clinicianUserId: Schema.optional(Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1)))),
   serviceId: Schema.optional(Schema.NullOr(idSchema)),
   locationId: Schema.optional(Schema.NullOr(idSchema)),
   modality: Schema.optional(Schema.Literals(["in_person", "telemedicine"])),
@@ -36,6 +44,7 @@ export const appointmentSchema = Schema.Struct({
 
 export const createAppointmentInputSchema = Schema.Struct({
   requestId: Schema.optional(idSchema),
+  conflictReview: Schema.optional(appointmentConflictReviewSchema),
   patientId: withFieldDefault(Schema.NullOr(idSchema), () => null),
   patientName: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
   startsAt: isoDateTimeSchema,
@@ -49,7 +58,7 @@ export const createAppointmentInputSchema = Schema.Struct({
   ),
   reason: withFieldDefault(Schema.String.check(Schema.isMaxLength(300)), () => ""),
   notes: withFieldDefault(Schema.String.check(Schema.isMaxLength(2000)), () => ""),
-  clinicianUserId: Schema.optional(Schema.NullOr(Schema.String)),
+  clinicianUserId: Schema.optional(Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1)))),
   serviceId: Schema.optional(Schema.NullOr(idSchema)),
   locationId: Schema.optional(Schema.NullOr(idSchema)),
   modality: Schema.optional(Schema.Literals(["in_person", "telemedicine"])),
@@ -57,6 +66,8 @@ export const createAppointmentInputSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 const appointmentUpdate = Schema.Struct({
+  requestId: Schema.optional(idSchema),
+  conflictReview: Schema.optional(appointmentConflictReviewSchema),
   patientId: Schema.optional(Schema.NullOr(idSchema)),
   patientName: Schema.optional(Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200))),
   startsAt: Schema.optional(isoDateTimeSchema),
@@ -69,7 +80,7 @@ const appointmentUpdate = Schema.Struct({
   ),
   reason: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
   notes: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
-  clinicianUserId: Schema.optional(Schema.NullOr(Schema.String)),
+  clinicianUserId: Schema.optional(Schema.NullOr(Schema.Trim.check(Schema.isMinLength(1)))),
   serviceId: Schema.optional(Schema.NullOr(idSchema)),
   locationId: Schema.optional(Schema.NullOr(idSchema)),
   modality: Schema.optional(Schema.Literals(["in_person", "telemedicine"])),
@@ -80,7 +91,8 @@ const appointmentUpdate = Schema.Struct({
 export const updateAppointmentInputSchema = appointmentUpdate.check(
   Schema.makeFilter((value) => {
     const issues: Schema.FilterIssue[] = [];
-    if (!hasUpdateFields(appointmentUpdate.fields, value)) {
+    const { requestId: _, conflictReview: __, ...fields } = value;
+    if (!hasUpdateFields(appointmentUpdate.fields, fields)) {
       issues.push({ path: [], issue: "Informe ao menos um campo para atualizar" });
     }
     if (
@@ -121,11 +133,21 @@ export const appointmentWindowSchema = Schema.Struct(appointmentWindowFields).ch
 
 export type AppointmentWindow = typeof appointmentWindowSchema.Type;
 
+// Six calendar weeks plus the extra hour of a daylight-saving transition.
+const maxCalendarWindowMs = (42 * 24 + 1) * 60 * 60 * 1000;
+export const maxCalendarPageSize = 500;
+
 export const appointmentListQuerySchema = paginationQuerySchema
   .pipe(
     Schema.fieldsAssign(
       Schema.Struct({
         ...appointmentWindowFields,
+        windowLimit: Schema.optional(
+          CoercedNumber.check(
+            Schema.isInt(),
+            Schema.isBetween({ minimum: 1, maximum: maxCalendarPageSize }),
+          ),
+        ),
         clinicianUserId: Schema.optional(Schema.NonEmptyString),
         patientId: Schema.optional(idSchema),
         date: Schema.optional(calendarDateSchema),
@@ -141,8 +163,17 @@ export const appointmentListQuerySchema = paginationQuerySchema
         !((value.startsFrom || value.startsBefore) && (value.date || value.from || value.to)) &&
         !(value.date && (value.from || value.to)) &&
         !(value.from && value.to && value.from > value.to) &&
-        orderedAppointmentWindow(value),
-      { message: "Informe um intervalo válido por data ou por horário." },
+        orderedAppointmentWindow(value) &&
+        (value.windowLimit === undefined ||
+          Boolean(
+            value.startsFrom &&
+            value.startsBefore &&
+            Date.parse(value.startsBefore) - Date.parse(value.startsFrom) <= maxCalendarWindowMs,
+          )),
+      {
+        message:
+          "Informe um intervalo válido; a página ampliada exige uma janela de calendário de até seis semanas.",
+      },
     ),
   );
 

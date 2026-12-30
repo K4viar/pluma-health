@@ -8,6 +8,8 @@ import {
   dataDirectory,
   downloadBytes,
   installPaths,
+  catalogDownloadBytes,
+  pruneUvCacheIfOversized,
   remainingDownloadBytes,
 } from "../src/services/local-resources/installation";
 import {
@@ -303,4 +305,35 @@ describe("managed local resources", () => {
       await rm(temp, { recursive: true, force: true });
     }
   });
+});
+
+test.skipIf(process.platform === "win32")(
+  "uv cache prune only runs above the size ceiling",
+  async () => {
+    const temp = await mkdtemp(join(tmpdir(), "pluma-uv-cache-"));
+    const log = join(temp, "uv.log");
+    const uv = join(temp, "uv");
+    await writeFile(uv, `#!/bin/sh\necho "$@" >> "${log}"\n`, { mode: 0o755 });
+    await mkdir(join(temp, ".uv-cache", "archive"), { recursive: true });
+    await writeFile(join(temp, ".uv-cache", "archive", "wheel.bin"), Buffer.alloc(2048));
+    const signal = new AbortController().signal;
+    try {
+      expect(await pruneUvCacheIfOversized(uv, temp, signal, 4096)).toBe(false);
+      expect(await pruneUvCacheIfOversized(uv, temp, signal, 1024)).toBe(true);
+      const logged = await readFile(log, "utf8");
+      expect(logged).toContain("cache prune --cache-dir");
+      expect(logged).toContain("--no-config");
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+test("catalog download total counts shared runtimes once", () => {
+  const perResource = (["assistant", "transcription", "ocr", "scores", "deidentification"] as const)
+    .map((id) => downloadBytes(id, catalog[id].stable))
+    .reduce((sum, bytes) => sum + bytes, 0);
+  const total = catalogDownloadBytes();
+  expect(total).toBeGreaterThan(17_000_000_000);
+  expect(total).toBeLessThan(perResource);
 });

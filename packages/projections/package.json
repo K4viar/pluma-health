@@ -5,8 +5,11 @@
   "type": "module",
   "exports": {
     "./patient": "./src/patient.ts",
+    "./assistant-history": "./src/assistant-history.ts",
+    "./exam-tracking": "./src/exam-tracking.ts",
     "./record": "./src/record.ts",
     "./longitudinal": "./src/longitudinal.ts",
+    "./scribe-proof": "./src/scribe-proof.ts",
     "./integrity": "./src/integrity.ts",
     "./jobs": "./src/jobs.ts",
     "./pairing": "./src/pairing.ts",

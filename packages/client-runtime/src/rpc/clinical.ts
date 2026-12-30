@@ -1,4 +1,8 @@
 import {
+  prepareAiPrescriptionReviewSchema,
+  documentReviewResultSchema,
+} from "@pluma/contracts/clinical/document-review";
+import {
   ApproveLabExtractionInput,
   LabExtractionInput,
   LabExtractionProposal,
@@ -14,6 +18,11 @@ import {
   ClinicianAiSettings,
   PublicClinicianAiSettings,
 } from "@pluma/contracts/ai/provider-config";
+import {
+  ScribeDecisionResult,
+  ScribeDecisionList,
+  type ScribeDecisionInput,
+} from "@pluma/contracts/ai/scribe-decision";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import {
   LocalResourceCommand,
@@ -242,6 +251,16 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
       json: typeof ScribeProposalInput.Encoded = {},
       signal?: AbortSignal,
     ) => propose(encounterId, "scribe", ScribeDraftProposal, json, signal),
+    decideScribe: (encounterId: string, json: ScribeDecisionInput, signal?: AbortSignal) =>
+      request(encounter("scribe/decisions"), ScribeDecisionResult, "$post", {
+        param: { encounterId },
+        json,
+        ...(signal && { signal }),
+      }),
+    scribeReceipts: (encounterId: string) =>
+      request(encounter("scribe/decisions"), ScribeDecisionList, "$get", {
+        param: { encounterId },
+      }),
     proposeScores: (
       encounterId: string,
       json: typeof ScoreProposalInput.Encoded = {},
@@ -262,6 +281,26 @@ export function createClinicalHttpClient(baseUrl: RpcBaseUrl, options: ClientHtt
       json: typeof EncounterProposalInput.Encoded = {},
       signal?: AbortSignal,
     ) => propose(encounterId, "rx", prescriptions, json, signal),
+    prepareRxReview: (
+      encounterId: string,
+      json: typeof prepareAiPrescriptionReviewSchema.Encoded,
+    ) =>
+      request(
+        encounter("rx/preview"),
+        documentReviewResultSchema,
+        "$post",
+        {
+          param: { encounterId },
+          json,
+        },
+        (status, body) =>
+          status === 409 && blocked(body)
+            ? new PrescriptionSafetyBlockedError({
+                proposalId: ProposalId.make(json.proposalId),
+                message: body.error,
+              })
+            : undefined,
+      ),
     approveRx: (encounterId: string, json: typeof ApprovePrescriptionInput.Encoded) =>
       request(
         encounter("rx/approve"),

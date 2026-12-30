@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Pressable, StyleSheet, Text, View, type ScrollView } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { normalizeSearchText } from "@pluma/medcalc-core/shared/lib/searchText";
@@ -9,25 +9,28 @@ import {
   presentInstrumentResult,
 } from "@pluma/medcalc-presentation/resultPresentation";
 
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { useTheme } from "../theme";
+import { ClinicalReviewSection } from "./patients/clinical-review-section";
 import { Icon } from "../icons";
 import { keyedContent } from "../list-content";
 import { specializedLimitations } from "@pluma/medcalc-presentation/native-form";
 import type { ScreenProps } from "../navigation";
 import {
   Action,
-  ActionRow,
   Badge,
   EmptyState,
   Banner,
   SelectField,
   Field,
+  IconButton,
   Message,
   Screen,
   SearchField,
   Section,
   SegmentedControl,
 } from "../ui";
+import { DateField } from "../date-field";
 import { Load, Row } from "./controls";
 import { InstrumentChart } from "./medcalc/charts";
 import { ResultDetails, ResultMetrics } from "./medcalc/result-layout";
@@ -87,8 +90,21 @@ function categoryLabel(id: string) {
 function useCatalog(engine: CalculatorEngine) {
   return useQuery({
     queryKey: ["medcalc", engine.key, "catalog"],
-    queryFn: async ({ signal }) => createPresentationCatalog(await engine.loadCatalog(signal)),
-    staleTime: 60_000,
+    queryFn: async ({ signal }) =>
+      createPresentationCatalog(await engine.loadCatalog(signal)).map((entry) => ({
+        ...entry,
+        searchText: normalizeSearchText(
+          [
+            entry.descriptor.name,
+            entry.descriptor.id,
+            entry.descriptor.description,
+            categoryLabel(entry.descriptor.category),
+            ...entry.tags,
+          ].join(" "),
+        ),
+      })),
+    staleTime: 10 * 60_000,
+    gcTime: 10 * 60_000,
   });
 }
 
@@ -139,9 +155,11 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
   const catalog = useCatalog(engine);
   const preferences = usePreferences(engine.key);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [category, setCategory] = useState("");
   const [view, setView] = useState("all");
   const [about, setAbout] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   if (about)
     return (
       <Screen title="Sobre e privacidade">
@@ -160,11 +178,7 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
     );
 
   return (
-    <Screen
-      title="MedCalc Hub"
-      icon="calculator"
-      subtitle="Instrumentos clínicos, escores e calculadoras."
-    >
+    <Screen title="Calculadoras" hideTitle icon="calculator">
       <Section>
         <SearchField label="Buscar calculadoras" value={search} onChangeText={setSearch} />
         <SegmentedControl
@@ -173,16 +187,26 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
           onChange={setView}
           label="Exibir calculadoras"
         />
-
-        <SelectField
-          label="Categoria"
-          options={[["", "Todas as categorias"], ...Object.entries(categories)]}
-          value={category}
-          onChange={setCategory}
+        {view !== "all" && (
+          <Message muted>{view === "favorites" ? "Favoritas" : "Recentes"} nesta sessão</Message>
+        )}
+        <Action
+          secondary
+          label={filtersOpen ? "Recolher filtros" : category ? "Filtrar · 1 ativo" : "Filtrar"}
+          onPress={() => setFiltersOpen(!filtersOpen)}
         />
-
-        {view === "recent" && preferences.data.recent.length > 0 && (
-          <Action secondary label="Limpar recentes" onPress={preferences.clear} />
+        {filtersOpen && (
+          <>
+            <SelectField
+              label="Categoria"
+              options={[["", "Todas as categorias"], ...Object.entries(categories)]}
+              value={category}
+              onChange={setCategory}
+            />
+            {view === "recent" && preferences.data.recent.length > 0 && (
+              <Action secondary label="Limpar recentes" onPress={preferences.clear} />
+            )}
+          </>
         )}
         {(search !== "" || category !== "" || view !== "all") && (
           <Action
@@ -198,23 +222,14 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
       </Section>
       <Load query={catalog}>
         {(entries) => {
-          const terms = normalizeSearchText(search).split(" ").filter(Boolean);
+          const terms = normalizeSearchText(deferredSearch).split(" ").filter(Boolean);
           const recent = new Map(preferences.data.recent.map((id, index) => [id, index]));
-          const visible = entries.filter(({ descriptor, tags }) => {
+          const visible = entries.filter(({ descriptor, searchText }) => {
             if (category && descriptor.category !== category) return false;
             if (view === "favorites" && !preferences.data.favorites.includes(descriptor.id))
               return false;
             if (view === "recent" && !recent.has(descriptor.id)) return false;
-            const text = normalizeSearchText(
-              [
-                descriptor.name,
-                descriptor.id,
-                descriptor.description,
-                categoryLabel(descriptor.category),
-                ...tags,
-              ].join(" "),
-            );
-            return terms.every((term) => text.includes(term));
+            return terms.every((term) => searchText.includes(term));
           });
           if (view === "recent")
             visible.sort(
@@ -260,11 +275,13 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
 
 export function CalculatorDetail({
   hub,
+  user,
   back,
   calculatorId,
-}: Pick<ScreenProps, "hub" | "back"> & { calculatorId: string }) {
+}: Pick<ScreenProps, "hub" | "user" | "back"> & { calculatorId: string }) {
   const engine = calculatorEngine(hub);
   const catalog = useCatalog(engine);
+  const canWrite = roleHasPermission(user.role, "clinical:write");
   return (
     <Load query={catalog}>
       {(entries) => {
@@ -277,17 +294,30 @@ export function CalculatorDetail({
             </Screen>
           );
 
-        return <Instrument key={calculatorId} engine={engine} entry={entry} back={back} />;
+        return (
+          <Instrument
+            key={calculatorId}
+            hub={hub}
+            canWrite={canWrite}
+            engine={engine}
+            entry={entry}
+            back={back}
+          />
+        );
       }}
     </Load>
   );
 }
 
 function Instrument({
+  hub,
+  canWrite,
   engine,
   entry,
   back,
 }: {
+  hub: ScreenProps["hub"];
+  canWrite: boolean;
   engine: CalculatorEngine;
   entry: CatalogEntry;
   back: () => void;
@@ -315,30 +345,28 @@ function Instrument({
         ),
       ),
     staleTime: Infinity,
+    gcTime: 10 * 60_000,
+    refetchOnMount: false,
   });
   const favorite = preferences.data.favorites.includes(descriptor.id);
+  const [referencesOpen, setReferencesOpen] = useState(false);
   return (
     <Screen
       title={descriptor.name}
       icon="calculator"
       subtitle={descriptor.description}
       scrollRef={screenRef}
-    >
-      <Section>
-        <ActionRow>
-          <Badge tone="primary">{categoryLabel(descriptor.category)}</Badge>
-          <Badge>Versão {descriptor.clinicalVersion}</Badge>
-        </ActionRow>
-        <Action
-          secondary
+      action={
+        <IconButton
           icon="star"
           label={favorite ? "Remover das favoritas" : "Favoritar calculadora"}
-          onPress={() => {
-            preferences.favorite(descriptor.id);
-          }}
+          active={favorite}
+          onPress={() => preferences.favorite(descriptor.id)}
         />
-      </Section>
-      <Load query={form}>
+      }
+    >
+      <Message muted>{categoryLabel(descriptor.category)}</Message>
+      <Load query={form} skeleton="detail">
         {(node) => (
           <>
             {descriptor.id === "new-ballard-score" && <BallardStimuli root={node} />}
@@ -352,27 +380,49 @@ function Instrument({
           </>
         )}
       </Load>
-      <Section title="Referências e verificação" icon="book-open">
-        {keyedContent(descriptor.references).map(({ key, value: reference }) => (
-          <Message key={key}>{reference}</Message>
-        ))}
-        {descriptor.verification.provenProperties.length > 0 && (
-          <Section title="Propriedades verificadas">
-            {keyedContent(descriptor.verification.provenProperties).map(
-              ({ key, value: property }) => (
-                <Message key={key}>{property}</Message>
-              ),
-            )}
-          </Section>
-        )}
-        {descriptor.verification.unverifiedScope.length > 0 && (
-          <Section title="Escopo ainda não verificado">
-            {keyedContent(descriptor.verification.unverifiedScope).map(({ key, value: scope }) => (
-              <Message key={key}>{scope}</Message>
-            ))}
-          </Section>
-        )}
-      </Section>
+      <Action
+        secondary
+        icon="book-open"
+        label={referencesOpen ? "Recolher referências e verificação" : "Referências e verificação"}
+        onPress={() => setReferencesOpen(!referencesOpen)}
+      />
+      {referencesOpen && (
+        <Section title="Referências e verificação">
+          {keyedContent(descriptor.references).map(({ key, value: reference }) => (
+            <Message key={key}>{reference}</Message>
+          ))}
+          {descriptor.verification.provenProperties.length > 0 && (
+            <>
+              <Message strong>Propriedades verificadas</Message>
+              {keyedContent(descriptor.verification.provenProperties).map(
+                ({ key, value: property }) => (
+                  <Message key={key}>{property}</Message>
+                ),
+              )}
+            </>
+          )}
+          {descriptor.verification.unverifiedScope.length > 0 && (
+            <>
+              <Message strong>Escopo ainda não verificado</Message>
+              {keyedContent(descriptor.verification.unverifiedScope).map(
+                ({ key, value: scope }) => (
+                  <Message key={key}>{scope}</Message>
+                ),
+              )}
+            </>
+          )}
+        </Section>
+      )}
+      <ClinicalReviewSection
+        key={`${descriptor.id}/${descriptor.clinicalVersion}`}
+        hub={hub}
+        canWrite={canWrite}
+        itemKind="medcalc"
+        itemId={descriptor.id}
+        currentVersion={descriptor.clinicalVersion}
+        defaultSourceReference={descriptor.references[0]}
+        defaultAssociatedCalculatorId={descriptor.id}
+      />
       <Action variant="ghost" icon="arrow-left" label="Voltar às calculadoras" onPress={back} />
     </Screen>
   );
@@ -583,25 +633,35 @@ export function Control({
     );
   }
   const numeric = node.kind === "number" && !node.signed;
+  const dateFormat =
+    node.kind === "local-minute"
+      ? "datetime-space"
+      : node.kind === "text" && node.format === "date"
+        ? "date"
+        : null;
   return (
     <View style={styles.stack}>
-      <Field
-        label={label}
-        value={raw}
-        onChangeText={(value) => change(path, value)}
-        inputMode={numeric ? (node.integer ? "numeric" : "decimal") : "text"}
-        autoCorrect={false}
-        multiline={path.endsWith("/untestableJustification")}
-        helper={node.helper}
-        error={error}
-        placeholder={
-          node.kind === "local-minute"
-            ? "AAAA-MM-DD HH:mm"
-            : node.kind === "text" && node.format === "date"
-              ? "AAAA-MM-DD"
-              : undefined
-        }
-      />
+      {dateFormat ? (
+        <DateField
+          label={label}
+          format={dateFormat}
+          value={raw}
+          helper={node.helper}
+          error={error}
+          onChangeText={(value) => change(path, value)}
+        />
+      ) : (
+        <Field
+          label={label}
+          value={raw}
+          onChangeText={(value) => change(path, value)}
+          inputMode={numeric ? (node.integer ? "numeric" : "decimal") : "text"}
+          autoCorrect={false}
+          multiline={path.endsWith("/untestableJustification")}
+          helper={node.helper}
+          error={error}
+        />
+      )}
       {instrumentId === "neonatal-bilirubin" && path.endsWith("/ageHours") && (
         <BilirubinAgeInput apply={(value) => change(path, value)} />
       )}
@@ -625,6 +685,7 @@ function InstrumentForm({
   const [panel, setPanel] = useState("input");
   const [measurements, setMeasurements] = useState<readonly MeasurementRecord[]>([]);
   const [editingMeasurementId, setEditingMeasurementId] = useState<string | null>(null);
+  const [usedDataOpen, setUsedDataOpen] = useState(false);
   const measurementId = useRef(0);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
@@ -636,7 +697,12 @@ function InstrumentForm({
       input: Readonly<Record<string, unknown>>;
       signal: AbortSignal;
     }) => {
-      const result = await engine.evaluate(descriptor.id, input, signal);
+      const result = await engine.evaluate(
+        descriptor.id,
+        input,
+        signal,
+        descriptor.clinicalVersion,
+      );
       if (result.calculatorId !== descriptor.id)
         throw new Error("A resposta do motor clínico não corresponde ao instrumento.");
       if (
@@ -757,11 +823,11 @@ function InstrumentForm({
       {panel === "input" && (
         <>
           <Section title="Dados do instrumento">
-            <Banner tone={ready ? "success" : "info"}>
+            <Message muted>
               {ready
                 ? "Dados prontos para avaliação. Campos não informados continuam ausentes."
                 : "Preencha os campos obrigatórios. Nenhuma opção clínica é selecionada automaticamente."}
-            </Banner>
+            </Message>
             {pediatric && !ageGroup && (
               <Message>
                 Informe a idade para mostrar as respostas adequadas ao desenvolvimento.
@@ -910,19 +976,18 @@ function InstrumentForm({
                 measurements={measurements.map(({ sample }) => sample)}
               />
             )}
-          <Section title="Dados utilizados">
-            {form?.review.map((item) => (
-              <Row key={item.path} title={item.label} detail={item.value} />
-            ))}
-          </Section>
           <Action
             secondary
-            label="Editar dados utilizados"
-            onPress={() => {
-              setPanel("input");
-              navigate();
-            }}
+            label={usedDataOpen ? "Recolher dados utilizados" : "Ver dados utilizados"}
+            onPress={() => setUsedDataOpen(!usedDataOpen)}
           />
+          {usedDataOpen && (
+            <Section title="Dados utilizados">
+              {form?.review.map((item) => (
+                <Row key={item.path} title={item.label} detail={item.value} />
+              ))}
+            </Section>
+          )}
           <Action
             variant="ghost"
             label="Nova avaliação"
@@ -999,7 +1064,11 @@ function Result({
   return (
     <Section title={heading}>
       {presentation ? (
-        <ResultMetrics metrics={presentation.metrics} ink={toneColor} surface={toneSurface} />
+        <ResultMetrics
+          metrics={presentation.metrics}
+          ink={colors.text}
+          surface={colors.surfaceSubtle}
+        />
       ) : (
         (typeof primary === "number" || typeof primary === "string") && (
           <View style={{ backgroundColor: toneSurface, borderRadius: 12, padding: 16, gap: 6 }}>
@@ -1092,7 +1161,9 @@ function ResultField({ title, value }: { title: string; value: unknown }) {
     if (typeof metric === "number" || typeof metric === "string") {
       const unit = typeof value.unit === "string" ? ` ${value.unit}` : "";
       const points =
-        typeof value.points === "number" ? ` (${displayValue(value.points)} pontos)` : "";
+        typeof value.points === "number"
+          ? ` (${displayValue(value.points)} ${Math.abs(value.points) === 1 ? "ponto" : "pontos"})`
+          : "";
       const details = Object.entries(value).filter(
         ([key]) => !["label", "value", "unit", "points"].includes(key),
       );

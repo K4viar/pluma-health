@@ -109,6 +109,11 @@ test("packaged browser recognizes synthetic labs on device", async ({ browser })
       ]),
     );
     const confirm = dialog.getByRole("button", { name: "Confirmar e salvar exames no prontuário" });
+    await expect(confirm).toBeDisabled();
+    await dialog
+      .getByRole("group", { name: "Creatinina sérica" })
+      .getByRole("checkbox", { name: "Incluir resultado" })
+      .check();
     await expect(confirm).toBeEnabled();
     const [approved] = await Promise.all([
       page.waitForResponse(

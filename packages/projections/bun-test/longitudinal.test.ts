@@ -24,7 +24,11 @@ import {
   listEncounterTranscriptTurns,
   listPatientAcceptedScores,
   listPatientCreatinine,
+  listPatientLabTimeline,
   renalMeasurements,
+  mostRecentLab,
+  renalMeasurementDetails,
+  latestLabsByAnalyte,
 } from "../src/longitudinal";
 import { nativeVaultReducer } from "../src/system-audit";
 
@@ -126,6 +130,54 @@ test("longitudinal queries isolate patients and rebuild from scores, observation
       lab(patientId, recordedAt, 1.4);
       lab(patientId, "2026-05-02T13:00:00+02:00", 1.1);
       lab(otherPatient, "2026-06-01T00:00:00Z", 9);
+      // São Paulo switched to summer time that day: 23:59:59.999 is 01:59:59.999Z,
+      // not the winter boundary. OCR review caps an unknown collection time earlier.
+      const manual = {
+        patientId: otherPatient,
+        consultationId: null,
+        analyte: "glucose",
+        value: 90,
+        unit: "mg/dL",
+      };
+      const reviewId = id(),
+        tieId = id(),
+        endId = id(),
+        afterId = id();
+      const reviewedAt = "2018-11-04T12:00:00Z";
+      save("labResult", endId, { ...manual, id: endId, measuredAt: "2018-11-04" });
+      save("labResult", afterId, { ...manual, id: afterId, measuredAt: "2018-11-05T02:00:00Z" });
+      save("labResult", tieId, { ...manual, id: tieId, measuredAt: "2018-11-04T10:00:00-02:00" });
+      save("labResult", reviewId, {
+        ...manual,
+        id: reviewId,
+        measuredAt: "2018-11-04",
+        ocrSource: {
+          extracted: { value: 90, unit: "mg/dL", collectionDate: "2018-11-04" },
+          proposalId: id(),
+          rawLabel: "Glicemia",
+          collectionEvidence: null,
+          evidence: {
+            sourceKind: "lab_result",
+            sourceId: id(),
+            page: 1,
+            excerpt: "Glicemia sintética 90",
+          },
+          referenceRange: null,
+          reviewedRevision: "1",
+          reviewedAt,
+        },
+      });
+      const timeline = listPatientLabTimeline(vault, otherPatient);
+      expect(timeline.slice(0, 4).map((entry) => [entry.lab.id, entry.latest])).toEqual([
+        ...[reviewId, tieId]
+          .toSorted((a, b) => a.localeCompare(b))
+          .map((labId) => [labId, Date.parse(reviewedAt)]),
+        [endId, Date.parse("2018-11-05T01:59:59.999Z")],
+        [afterId, Date.parse("2018-11-05T02:00:00.000Z")],
+      ]);
+      expect(getPatientLongitudinalContext(vault, otherPatient).labs).toEqual(
+        timeline.map((entry) => entry.lab),
+      );
       const vitalId = id();
       save("vitalSigns", vitalId, {
         id: vitalId,
@@ -344,6 +396,32 @@ test("longitudinal queries isolate patients and rebuild from scores, observation
         ),
       ).toThrow();
 
+      // Preserve old numeric facts and a new day-only bounded observation without coercion.
+      const bounded = {
+        ...manual,
+        id: id(),
+        patientId: otherPatient,
+        analyte: "egfr",
+        value: { kind: "censored", operator: ">", threshold: 90 } as const,
+        unit: "mL/min/1.73 m²",
+        measuredAt: "2026-05-02",
+      };
+      save("labResult", bounded.id, bounded);
+      // An archived future fact is visible as history, not marked as today's latest result.
+      const futureId = id();
+      save("labResult", futureId, {
+        ...manual,
+        id: futureId,
+        analyte: "creatinine",
+        measuredAt: "2199-01-01T00:00:00Z",
+      });
+      const beforeReplay = getPatientLongitudinalContext(vault, otherPatient);
+      expect(beforeReplay.labs.some((entry) => entry.id === futureId)).toBe(true);
+      expect(beforeReplay.latestCreatinine?.id).not.toBe(futureId);
+      expect(beforeReplay.labs.find(({ id: labId }) => labId === bounded.id)).toMatchObject(
+        bounded,
+      );
+      expect(renalMeasurements(beforeReplay.labs).egfrMlMin173m2).not.toBe(90);
       const context = getPatientLongitudinalContext(vault, patientId);
       expect(context.labs.map(({ value }) => value)).toEqual([1.1, 1.4]);
       expect(listPatientCreatinine(vault, patientId)).toEqual(context.labs);
@@ -372,6 +450,7 @@ test("longitudinal queries isolate patients and rebuild from scores, observation
       expect(history[0]?.content.payload).toMatchObject({ entity: consolidated });
       vault.rebuildProjections(nativeVaultReducer);
       expect(getPatientLongitudinalContext(vault, patientId)).toEqual(context);
+      expect(getPatientLongitudinalContext(vault, otherPatient)).toEqual(beforeReplay);
       expect(listEncounterTranscriptTurns(vault, patientId, encounterId)).toEqual(expectedTurns);
       expect(vault.readStream(original.streamId)).toEqual(history);
       validateNativeVaultOnOpen(vault);
@@ -461,4 +540,49 @@ test("renal measurements respect units, precise collection instants and overlapp
       { ...indexed, measuredAt: "2026-03-02", analyte: "absolute_gfr", unit: "mL/min" },
     ]).absoluteGfrMlMin,
   ).toBe(90);
+});
+
+test("recent interval evidence is independent of insertion order, aliases and object identity", () => {
+  const exact = {
+    id: "first",
+    patientId: id(),
+    consultationId: null,
+    analyte: "egfr",
+    value: 70,
+    unit: "mL/min/1.73 m²",
+    measuredAt: "2026-11-30",
+  };
+  const bound = {
+    ...exact,
+    id: "second",
+    analyte: "TFGe",
+    value: { kind: "censored", operator: "<", threshold: 5 } as const,
+    measuredAt: "2026-12-01",
+  };
+  const duplicate = { ...bound, id: "third", value: { ...bound.value }, unit: "ml/min/1,73 m2" };
+  for (const ordered of [
+    [exact, bound, duplicate],
+    [bound, duplicate, exact],
+    [duplicate, exact, bound],
+  ]) {
+    const reader = renalMeasurementDetails(ordered);
+    expect(reader.egfr).toMatchObject({ status: "inconclusive", value: null });
+    expect(mostRecentLab(ordered, "egfr")?.value).toEqual(bound.value);
+    expect(latestLabsByAnalyte(ordered).get("egfr")?.id).toBe(duplicate.id);
+    expect(latestLabsByAnalyte(ordered).size).toBe(1);
+  }
+  const conflict = { ...bound, id: "fourth", value: 5, measuredAt: "2026-12-02T01:00:00Z" };
+  expect(mostRecentLab([bound, conflict], "TFGe")).toBeNull();
+  expect(renalMeasurementDetails([exact, bound, conflict]).egfr.value).toBeNull();
+  expect(renalMeasurementDetails([exact, { ...bound, value: 0 }]).egfr.value).toBe(0);
+  expect(
+    renalMeasurementDetails([exact, { ...bound, value: 5, unit: "ML/min/1.73 m²" }]).egfr.value,
+  ).toBeNull();
+  const qualitative = { ...bound, value: { kind: "qualitative" as const, text: "Inconclusivo" } };
+  expect(
+    mostRecentLab(
+      [qualitative, { ...qualitative, id: "other", value: { ...qualitative.value } }],
+      "egfr",
+    )?.value,
+  ).toEqual(qualitative.value);
 });

@@ -1,3 +1,12 @@
+import {
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocument,
+  readActiveSyntheticEditorScope,
+  syntheticPrescriptionContent,
+  syntheticReviewWarnings,
+} from "../fixtures/document-review";
+import { scheduleConflictSchema } from "@pluma/contracts/clinical/schedule";
 import { Effect, Schema } from "effect";
 import { userListOutputSchema } from "@pluma/contracts/auth";
 import { appointmentOutputSchema } from "@pluma/contracts/appointment";
@@ -137,6 +146,7 @@ async function encounters(send: Send, patients: Patient[], sentinels: string[]) 
   await send(labs + "/" + lab.id, "PATCH", {
     requestId: crypto.randomUUID(),
     expectedRevision: lab.revision,
+    expectedSourceHead: lab.sourceHead,
     reason: "Retificação de laudo sintético",
     value: 2.1,
   });
@@ -169,19 +179,41 @@ async function encounters(send: Send, patients: Patient[], sentinels: string[]) 
     .filter((alert) => alert.severity === "blocking")
     .map((alert) => ({ protocolId, alertCode: alert.code }));
   const second = patients[1]!;
-  await send("/api/prescriptions", "POST", {
-    patientId: second.id,
-    consultationId: second.encounterIds.active[0],
-    medications: [
-      {
-        medicationName: "Medicamento sintético",
-        dosage: "Dose do cenário",
-        route: "oral",
-        frequency: "Frequência do cenário",
-        duration: "Período do cenário",
-        quantity: "Quantidade do cenário",
+  const review = requireReviewableDocument(
+    await prepareSyntheticDocument(send, {
+      target: { operation: "create" },
+      editorScope: await readActiveSyntheticEditorScope(
+        send,
+        second.id,
+        second.encounterIds.active[0]!,
+        "prescription",
+      ),
+      mode: "clinical_record",
+      content: syntheticPrescriptionContent({
+        medications: [
+          {
+            medicationName: "Medicamento sintético",
+            dosage: "Dose do cenário",
+            route: "oral",
+            frequency: "Frequência do cenário",
+            duration: "Período do cenário",
+            quantity: "Quantidade do cenário",
+            instructions: "",
+          },
+        ],
+      }),
+    }),
+  );
+  const warnings = syntheticReviewWarnings(review);
+  await confirmSyntheticDocument(send, review, {
+    requestId: crypto.randomUUID(),
+    ...(warnings.length && {
+      warningOverride: {
+        acknowledged: true,
+        reviewedWarnings: warnings,
+        reason: "Revisão do cenário estritamente sintético",
       },
-    ],
+    }),
   });
   const bytes = Buffer.from(sentinels[2]!);
   await send("/api/patient-documents", "POST", {
@@ -202,28 +234,35 @@ async function encounters(send: Send, patients: Patient[], sentinels: string[]) 
 
 async function appointments(send: Send, patients: Patient[], staffId: string) {
   const date = "2025-10-21";
-  await Promise.all(
-    patients.slice(0, 16).map(async (patient, i) => {
-      const startsAt = new Date(Date.parse(date + "T12:00:00Z") + i * 900_000).toISOString();
-      const appointment = Schema.decodeUnknownSync(appointmentOutputSchema)(
-        await (
-          await send("/api/appointments", "POST", {
-            patientId: patient.id,
-            patientName: patient.fullName,
-            clinicianUserId: staffId,
-            startsAt,
-            durationMinutes: 30,
-            reason: "Retorno programado sintético",
-          })
-        ).json(),
-      ).appointment;
-      if (i >= 12)
-        await send("/api/appointments/" + appointment.id, "PATCH", {
-          status: i % 2 ? "no_show" : "cancelled",
-          statusReason: "Ocorrência sintética",
-        });
-    }),
-  );
+  // The scenario intentionally includes overlapping appointments. Review each
+  // against the current committed schedule; parallel previews become stale.
+  for (const [i, patient] of patients.slice(0, 16).entries()) {
+    const startsAt = new Date(Date.parse(date + "T12:00:00Z") + i * 900_000).toISOString();
+    const candidate = { clinicianUserId: staffId, startsAt, durationMinutes: 30 };
+    // eslint-disable-next-line no-await-in-loop -- Each review observes the previous committed booking.
+    const preview = await send("/api/schedule/conflicts", "POST", candidate);
+    const warnings = Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(
+      // eslint-disable-next-line no-await-in-loop -- Decode the matching live preview.
+      await preview.json(),
+    );
+    const reviewKey = warnings[0]?.reviewKey;
+    // eslint-disable-next-line no-await-in-loop -- The acknowledgment belongs to the latest conflict set.
+    const created = await send("/api/appointments", "POST", {
+      ...candidate,
+      ...(reviewKey && { conflictReview: { reviewKey, reason: "Encaixe do cenário sintético" } }),
+      patientId: patient.id,
+      patientName: patient.fullName,
+      reason: "Retorno programado sintético",
+    });
+    // eslint-disable-next-line no-await-in-loop -- Decode this committed appointment before the next booking.
+    const { appointment } = Schema.decodeUnknownSync(appointmentOutputSchema)(await created.json());
+    if (i >= 12)
+      // eslint-disable-next-line no-await-in-loop -- Exclude cancelled/missed appointments from the next live preview.
+      await send("/api/appointments/" + appointment.id, "PATCH", {
+        status: i % 2 ? "no_show" : "cancelled",
+        statusReason: "Ocorrência sintética",
+      });
+  }
   await send("/api/schedule/blocks", "POST", {
     clinicianUserId: staffId,
     kind: "full_period",

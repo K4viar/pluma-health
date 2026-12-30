@@ -147,6 +147,7 @@ test.each(["somente esse cansaço", "apenas o cansaço", "só o cansaço"])(
       "Não sinto dor ao caminhar ou se movimentar.",
     ].map((text, index) => ({
       turnId: TranscriptTurnId.make(`oaw01-${index}`),
+      speaker: "patient" as const,
       text,
       startedAtMs: index * 1000,
     }));
@@ -540,4 +541,50 @@ test("Scribe preserves the grounded sentence and its pending review when the mod
   expect(result.pendingReview).toMatchObject([
     { uncertaintyId: "u1", targetPath: "História", clinicalImpact: "medium" },
   ]);
+});
+
+test("a clinician acoustic correction never claims its replacement as a raw audio quote", async () => {
+  const revised = "Uso hidroxizina 25 mg.";
+  const turn = {
+    ...med,
+    speaker: "patient" as const,
+    uncertainties: med.uncertainties.map((s) => ({
+      ...s,
+      status: "edited_manual" as const,
+      chosenText: "hidroxizina",
+    })),
+  };
+  const result = await scribe(turn, "", revised, [{ anchor: "T0P0" }]);
+  const c = result.grounding?.claims.find((claim) => claim.text === revised);
+  expect(c).toMatchObject({
+    status: "supported",
+    evidence: [
+      {
+        sourceKind: "clinician_input",
+        sourceId: med.turnId,
+        speaker: "clinician",
+        excerpt: revised,
+      },
+      {
+        sourceKind: "audio_transcript",
+        sourceId: med.turnId,
+        speaker: "patient",
+        excerpt: med.text,
+      },
+    ],
+  });
+  expect(c?.evidence[0]?.sourceSnapshot).not.toEqual(c?.evidence[1]?.sourceSnapshot);
+});
+
+test("Scribe does not emit manually contradicted claims into draft sections even when the turn has uncertainty metadata", async () => {
+  const turn = {
+    ...med,
+    speaker: "patient" as const,
+    text: "Nega alergias e usa dipirona.",
+    uncertainties: [span("u1", "dipirona", "ibuprofeno", 20)],
+  };
+  const result = await scribe(turn, "Alergia a dipirona.", "Nega alergias.", [{ anchor: "T0P0" }]);
+  expect(result.sections["História"]).toBeUndefined();
+  const held = result.grounding?.claims.find((claim) => claim.text === "Nega alergias.");
+  expect(held).toMatchObject({ status: "held", reason: "manual_precedence" });
 });

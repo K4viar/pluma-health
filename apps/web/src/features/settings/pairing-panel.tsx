@@ -1,26 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useConfirmDialog } from "../../components/confirm-dialog";
 import { Button, Panel } from "../../components/ui/primitives";
 import { listPairingTokens, queryKeys, revokePairingToken } from "../../lib/api";
 import { ConnectDeviceQrCard } from "./connect-qr-card";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 
 export function PairingPanel() {
+  const { confirm, dialog } = useConfirmDialog();
   const client = useQueryClient();
   const tokens = useQuery({ queryKey: queryKeys.pairingTokens, queryFn: listPairingTokens });
   const revoke = useMutation({
     mutationFn: revokePairingToken,
     onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.pairingTokens }),
   });
-  const failure = tokens.error ?? revoke.error;
 
   return (
     <Panel>
       <h2 className="text-lg font-semibold">Conectar celular e dispositivos (QR Code)</h2>
       <div className="mt-3 grid gap-5">
         <ConnectDeviceQrCard canMintToken />
-        {failure ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {failure.message}
-          </p>
+        <ErrorNotice
+          error={tokens.error}
+          message="Não foi possível carregar o histórico de pareamentos."
+          onRetry={() => void tokens.refetch()}
+        />
+        <ErrorNotice
+          error={revoke.error}
+          message="Não foi possível revogar o pareamento. Ele continua válido."
+        />
+        {tokens.isPending ? (
+          <RowsSkeleton label="Carregando histórico de pareamentos" rows={2} />
         ) : null}
         {tokens.data?.pairingTokens.length ? (
           <div className="grid gap-2 border-t border-clinical-border pt-4">
@@ -45,9 +54,18 @@ export function PairingPanel() {
                       variant="secondary"
                       size="sm"
                       disabled={revoke.isPending}
-                      onClick={() => revoke.mutate(entry.id)}
+                      onClick={async () => {
+                        const confirmed = await confirm({
+                          title: "Revogar pareamento?",
+                          description:
+                            "Este código de pareamento deixará de funcionar e um novo precisará ser gerado para conectar o dispositivo.",
+                          confirmLabel: "Revogar pareamento",
+                          tone: "danger",
+                        });
+                        if (confirmed) revoke.mutate(entry.id);
+                      }}
                     >
-                      Revogar
+                      Revogar pareamento
                     </Button>
                   ) : null}
                 </li>
@@ -56,6 +74,7 @@ export function PairingPanel() {
           </div>
         ) : null}
       </div>
+      {dialog}
     </Panel>
   );
 }

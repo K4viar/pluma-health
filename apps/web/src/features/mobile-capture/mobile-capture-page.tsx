@@ -1,4 +1,4 @@
-import { consultationAllowsAi } from "@pluma/contracts/consultation";
+import { useConsultationAiChoice } from "../../lib/use-consultation-ai-choice";
 import { useAtomValue } from "@effect/atom-react";
 import { idleVoiceCaptureAtom, type VoiceCapture } from "@pluma/client-runtime";
 import type {
@@ -20,10 +20,10 @@ import { androidAppLink } from "../../lib/android-app-link";
 import { connectionRegistry, getActiveApiBaseUrl } from "../../lib/api/client";
 import { queryKeys } from "../../lib/api/query-keys";
 import { getSession } from "../../lib/api/session";
-import { getConsultation } from "../../lib/api/clinical";
 import { createCaptureSession } from "./capture-session";
 import { RecordingNavigation } from "./recording-navigation";
 import { TranscriptionSettingsLink, useNeedsTranscription } from "./transcription-setup";
+import { ErrorNotice } from "../ui-feedback";
 
 const panel =
   "soft-shadow min-w-0 space-y-3 rounded-lg border border-clinical-border bg-clinical-surface p-4";
@@ -88,30 +88,47 @@ function EncounterCapture({
   });
   const role = session.data?.user?.role;
   const clinician = role !== undefined && roleHasPermission(role, "clinical:write");
-  const encounter = useQuery({
-    queryKey: ["capture-consultation", encounterId],
-    queryFn: () => getConsultation(encounterId),
-    enabled: !paired && clinician,
-    refetchOnWindowFocus: true,
-  });
-  const manual = !consultationAllowsAi(encounter.data?.consultation.aiPreference);
-  const canWrite = paired || (clinician && encounter.isSuccess && !manual);
+  const aiChoice = useConsultationAiChoice(!paired && clinician ? encounterId : undefined);
+  const encounter = aiChoice.query;
+  // A QR grant has no chart read permission; the hub validates its choice and session.
+  const manual = !paired && clinician && encounter.isSuccess && !aiChoice.permission;
+  const canWrite = paired || (clinician && !!aiChoice.permission);
   const needsTranscription = useNeedsTranscription(!paired && canWrite);
-  const canJoin = paired || (role !== undefined && (!clinician || canWrite));
-
-  useEffect(() => (canJoin ? capture.mount() : undefined), [capture, canJoin]);
+  const binding = paired ? "paired" : clinician ? aiChoice.permission : role !== undefined;
+  useEffect(() => (binding ? capture.mount() : undefined), [capture, binding]);
 
   if (manual) {
+    const completed = encounter.data.consultation.status === "completed";
     return (
       <section className={panel} aria-label="Captura móvel">
-        <p>Este atendimento está no modo sem IA. Continue na evolução manual.</p>
+        <p>
+          {completed
+            ? "Este atendimento já foi concluído. Não é possível gravar nesta captura."
+            : "Este atendimento está no modo sem IA. Continue na evolução manual no computador."}
+        </p>
+        <a
+          href="/"
+          className="inline-flex min-h-11 w-fit items-center rounded-md px-2 font-medium text-clinical-primary underline underline-offset-2"
+        >
+          Voltar ao início
+        </a>
       </section>
     );
   }
   if (encounter.isError) {
     return (
       <section className={panel} aria-label="Captura móvel">
-        <p role="alert">{encounter.error.message}</p>
+        <ErrorNotice
+          error={encounter.error}
+          message="Não foi possível abrir este atendimento para captura."
+          onRetry={() => void encounter.refetch()}
+        />
+        <a
+          href="/"
+          className="inline-flex min-h-11 w-fit items-center rounded-md px-2 font-medium text-clinical-primary underline underline-offset-2"
+        >
+          Voltar ao início
+        </a>
       </section>
     );
   }
@@ -119,7 +136,13 @@ function EncounterCapture({
   if (paired && connection === "auth-error") {
     return (
       <section className={panel} aria-label="Captura móvel">
-        <p role="alert">Sessão de captura expirada — gere um novo QR Code no computador</p>
+        <p role="alert">
+          Sessão de captura expirada. Gere um novo QR Code no computador e escaneie novamente para
+          continuar.
+        </p>
+        <Button type="button" variant="secondary" onClick={() => window.location.reload()}>
+          Recarregar esta página
+        </Button>
       </section>
     );
   }
@@ -142,6 +165,14 @@ function EncounterCapture({
       <AudioControls
         capture={voice}
         canRecord={canWrite && !needsTranscription}
+        disabledReason={
+          needsTranscription
+            ? "A gravação está indisponível porque a transcrição ainda não foi configurada."
+            : !canWrite
+              ? "A gravação está indisponível neste atendimento (sem autorização de IA ou sem permissão de escrita)."
+              : undefined
+        }
+        {...(!paired && { confirmCanRecord: aiChoice.confirm })}
         connection={connection}
         connectionError={error}
       />
@@ -161,11 +192,15 @@ function EncounterCapture({
 function AudioControls({
   capture,
   canRecord,
+  disabledReason,
+  confirmCanRecord,
   connection,
   connectionError,
 }: {
   capture: VoiceCapture | undefined;
   canRecord: boolean;
+  disabledReason?: string | undefined;
+  confirmCanRecord?: () => Promise<boolean>;
   connection: EncounterConnectionState;
   connectionError: string | undefined;
 }) {
@@ -174,7 +209,6 @@ function AudioControls({
     error,
     warning,
     queued,
-    acked,
     elapsed,
     wakeLock,
     audioLevel,
@@ -209,14 +243,12 @@ function AudioControls({
             <dt className={muted}>Duração</dt>
             <dd>{timer}</dd>
           </div>
-          <div>
-            <dt className={muted}>Quadros em fila</dt>
-            <dd>{queued}</dd>
-          </div>
-          <div>
-            <dt className={muted}>Quadros confirmados</dt>
-            <dd>{acked}</dd>
-          </div>
+          {queued > 20 ? (
+            <div>
+              <dt className={muted}>Envio do áudio</dt>
+              <dd>Atrasado — verifique a conexão</dd>
+            </div>
+          ) : null}
         </dl>
       </div>
       <Button
@@ -227,10 +259,24 @@ function AudioControls({
         disabled={
           phase === "stopping" || (phase === "idle" && (!canRecord || connection !== "connected"))
         }
-        onClick={() => void (phase === "idle" ? capture?.start() : capture?.stop())}
+        onClick={async () => {
+          if (phase !== "idle") {
+            await capture?.stop();
+            return;
+          }
+          if (canRecord && (!confirmCanRecord || (await confirmCanRecord())))
+            await capture?.start();
+        }}
       >
         {buttonLabel}
       </Button>
+      <div className="flex min-h-6 items-center">
+        {phase === "idle" && disabledReason ? (
+          <p className="text-sm text-clinical-muted">{disabledReason}</p>
+        ) : phase === "idle" && connection !== "connected" ? (
+          <p className="text-sm text-clinical-muted">Aguardando conexão para liberar a gravação.</p>
+        ) : null}
+      </div>
       {phase !== "idle" ? (
         <output className="flex items-center gap-2.5 text-sm font-medium text-clinical-text">
           <WaveBars
@@ -254,18 +300,17 @@ function AudioControls({
         bars={audioBars}
         silenceSeconds={silenceSeconds}
       />
-      <output data-testid="mobile-wakelock-notice" className={"block " + muted}>
-        {wakeLock === "active"
-          ? "Tela mantida ativa durante a gravação."
-          : wakeLock === "unavailable"
-            ? "Mantenha a tela ligada durante a gravação."
-            : "A tela será mantida ativa quando possível durante a gravação."}
-      </output>
+      {phase === "recording" && wakeLock === "unavailable" ? (
+        <output data-testid="mobile-wakelock-notice" className={"block " + muted}>
+          Mantenha a tela ligada durante a gravação.
+        </output>
+      ) : null}
       {warning && <output className="block text-sm">{warning}</output>}
       {error || connectionError ? (
-        <p className="text-sm text-clinical-danger-ink" role="alert">
-          {error ?? connectionError}
-        </p>
+        <ErrorNotice
+          error={error ?? connectionError}
+          message="A captura encontrou um problema. Confira a conexão e o microfone antes de gravar novamente."
+        />
       ) : null}
     </section>
   );
@@ -337,9 +382,9 @@ function TranscriptPreview({
               <WaveBars animation="idle" size={16} decorative className="text-clinical-primary" />
               <span>Aguardando transcrição.</span>
             </p>
-          ) : (
-            <p className={muted}>Aguardando transcrição.</p>
-          )
+          ) : phase === "stopping" ? (
+            <p className={muted}>Finalizando a transcrição…</p>
+          ) : null
         ) : null}
       </div>
     </section>

@@ -1,5 +1,5 @@
 import { upgradeWebSocket } from "@hono/bun";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { WSContext } from "hono/ws";
 import { AiPipelineError } from "@pluma/ai-pipeline";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -7,6 +7,7 @@ import {
   EncounterClientControl,
   EncounterServerMessage,
   encounterBinaryKind,
+  pcmFlightWindow,
 } from "@pluma/contracts/realtime/protocol";
 import { DateTimeString, UuidString } from "@pluma/contracts/schema";
 import type { PresenceDetails, YjsRoomConnection } from "@pluma/realtime-sync";
@@ -36,12 +37,14 @@ const encodeMessage = Schema.encodeSync(EncounterServerMessage);
 const captureProtocol = /^pluma-capture\.([\w-]{43})$/u;
 const binaryLimit = 256 * 1024;
 const messageLimit = 32;
+let nextAudioConnectionEpoch = 0;
 
 export function registerNativeEncounterWebSocket(
   app: Hono,
   input: {
     readonly runtime: NativeRuntime;
     readonly origins: ReadonlySet<string>;
+    readonly isLoopback: (c: Context) => boolean;
     readonly hasSession: (sessionId: string, userId: string) => Promise<boolean>;
   },
 ) {
@@ -71,6 +74,7 @@ export function registerNativeEncounterWebSocket(
     upgradeWebSocket(async (c) => {
       if (!input.origins.has(c.req.header("origin") ?? ""))
         throw new AppError("Origem não autorizada.", 403);
+      const isLoopback = input.isLoopback(c);
       const id = Schema.decodeUnknownSync(UuidString)(c.req.param("encounterId"));
       const headers = new Headers(c.req.raw.headers);
       const token = captureProtocol.exec(headers.get("sec-websocket-protocol") ?? "")?.[1];
@@ -103,10 +107,12 @@ export function registerNativeEncounterWebSocket(
           expiresAt: session.expiresAt,
         };
       };
+      const connectionEpoch = ++nextAudioConnectionEpoch;
       const initial = await getIdentity(true);
       headers.delete("sec-websocket-protocol");
       const { actor, scope } = initial;
       const audioAccess = {
+        connectionEpoch,
         actor,
         scope,
         sessionId: initial.sessionId,
@@ -190,6 +196,8 @@ export function registerNativeEncounterWebSocket(
                 sessionId: initial.sessionId,
                 userId: initial.actor.id,
                 connectedAt: new Date(),
+                isLoopback,
+                purpose: "encounter",
                 send: () => Effect.void,
                 close: (code, reason) =>
                   Effect.sync(() => close(socket, code ?? 1008, reason ?? "Sessão encerrada.")),
@@ -210,8 +218,8 @@ export function registerNativeEncounterWebSocket(
                   const bus = yield* EncounterEvents;
                   yield* Stream.runForEach(
                     Stream.fromPubSub(bus),
-                    ({ vaultId, actorId, message }) =>
-                      Effect.sync(() => {
+                    ({ vaultId, actorId, grant, message }) =>
+                      Effect.gen(function* () {
                         if (token && message.type !== "transcript") return;
                         if (actorId && (actorId !== actor.id || !canWrite || joinedAsMicrophone))
                           return;
@@ -222,9 +230,16 @@ export function registerNativeEncounterWebSocket(
                           vaultId === initial.scope.vaultId &&
                           payload.encounterId === id &&
                           payload.patientId === initial.scope.patientId
-                        )
-                          send(socket, message);
-                      }),
+                        ) {
+                          const permitted = yield* (yield* EncounterCollaboration).canDeliverAi(
+                            actor,
+                            initial.sessionId,
+                            scope,
+                            grant,
+                          );
+                          if (permitted) send(socket, message);
+                        }
+                      }).pipe(Effect.ignore),
                   );
                 }),
               );
@@ -392,6 +407,12 @@ export function registerNativeEncounterWebSocket(
                   case "mic.command":
                     if (!room || !canWrite)
                       throw new AppError("Acesso colaborativo indisponível.", 403);
+                    if (message.action === "start")
+                      await run(
+                        Effect.flatMap(EncounterCollaboration, (service) =>
+                          service.check(actor, id, true, true),
+                        ),
+                      );
                     return run(
                       room.sendMicCommand({
                         action: message.action,
@@ -475,7 +496,11 @@ export function registerNativeEncounterWebSocket(
                     return send(socket, {
                       version: 1,
                       type: "audio.ack",
-                      payload: { streamId: message.streamId, ...ack },
+                      payload: {
+                        streamId: message.streamId,
+                        ...ack,
+                        maxInFlightFrames: pcmFlightWindow,
+                      },
                     });
                   }
                 }

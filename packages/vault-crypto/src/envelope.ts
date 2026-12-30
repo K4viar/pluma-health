@@ -109,19 +109,39 @@ export function seal(
   }
 }
 
-export function open(key: Uint8Array, value: unknown, context: unknown): Buffer {
+export interface DecodedEnvelope {
+  readonly version: 1 | 2;
+  readonly keyVersion: number;
+  readonly nonce: Buffer;
+  readonly ciphertext: Buffer;
+  readonly tag: Buffer;
+}
+
+export function decodeEnvelope(
+  value: unknown,
+  maxCiphertext = maximumPlaintextBytes,
+): DecodedEnvelope {
+  const envelope = exactObject(value, ["version", "keyVersion", "nonce", "ciphertext", "tag"]);
+  if (envelope.version !== 1 && envelope.version !== 2) throw new VaultCryptoError("format");
+  const keyVersion = positiveVersion(envelope.keyVersion);
+  const nonce = decodeBytes(envelope.nonce, 12, 12);
+  const ciphertext = decodeBytes(envelope.ciphertext, maxCiphertext);
+  const tag = decodeBytes(envelope.tag, 16, 16);
+  return { version: envelope.version, keyVersion, nonce, ciphertext, tag };
+}
+
+export function openDecoded(key: Uint8Array, envelope: DecodedEnvelope, context: unknown): Buffer {
   requireKey(key);
-  const envelope = parseEnvelope(value);
-  const decipher = createDecipheriv("aes-256-gcm", key, decodeBytes(envelope.nonce, 12, 12), {
+  const decipher = createDecipheriv("aes-256-gcm", key, envelope.nonce, {
     authTagLength: 16,
   });
   decipher.setAAD(
     canonicalBytes({ version: envelope.version, keyVersion: envelope.keyVersion, context }, 16384),
   );
-  decipher.setAuthTag(decodeBytes(envelope.tag, 16, 16));
+  decipher.setAuthTag(envelope.tag);
   let pending: Buffer | undefined;
   try {
-    pending = decipher.update(decodeBytes(envelope.ciphertext, maximumPlaintextBytes));
+    pending = decipher.update(envelope.ciphertext);
     const authenticated = Buffer.concat([pending, decipher.final()]);
     if (envelope.version === 1) return authenticated;
     try {
@@ -141,14 +161,32 @@ export function open(key: Uint8Array, value: unknown, context: unknown): Buffer 
   }
 }
 
+export function open(key: Uint8Array, value: unknown, context: unknown): Buffer {
+  requireKey(key);
+  return openDecoded(key, decodeEnvelope(value), context);
+}
+
 export function parseEnvelope(value: unknown): EncryptedEnvelope {
   const envelope = exactObject(value, ["version", "keyVersion", "nonce", "ciphertext", "tag"]);
-  if (envelope.version !== 1 && envelope.version !== 2) throw new VaultCryptoError("format");
+  if (
+    (envelope.version !== 1 && envelope.version !== 2) ||
+    typeof envelope.nonce !== "string" ||
+    typeof envelope.ciphertext !== "string" ||
+    typeof envelope.tag !== "string"
+  ) {
+    throw new VaultCryptoError("format");
+  }
   const keyVersion = positiveVersion(envelope.keyVersion);
-  const nonce = decodeBytes(envelope.nonce, 12, 12).toString("base64url");
-  const ciphertext = decodeBytes(envelope.ciphertext, maximumPlaintextBytes).toString("base64url");
-  const tag = decodeBytes(envelope.tag, 16, 16).toString("base64url");
-  return { version: envelope.version, keyVersion, nonce, ciphertext, tag };
+  decodeBytes(envelope.nonce, 12, 12);
+  decodeBytes(envelope.ciphertext, maximumPlaintextBytes);
+  decodeBytes(envelope.tag, 16, 16);
+  return {
+    version: envelope.version,
+    keyVersion,
+    nonce: envelope.nonce,
+    ciphertext: envelope.ciphertext,
+    tag: envelope.tag,
+  };
 }
 
 export function deriveSubkey(key: Uint8Array, vaultId: string, purpose: KeyPurpose): Buffer {

@@ -15,6 +15,7 @@ test("Android hub syncs active encounter focus and bidirectional remote micropho
     await fixture.login();
     const patient = await fixture.api.patient("52998224725");
     const { consultation } = await fixture.hub.consultations.startConsultation({
+      aiPreference: "informed",
       patientId: patient.id,
       appointmentId: null,
     });

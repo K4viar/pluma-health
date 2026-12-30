@@ -475,9 +475,7 @@ export function ClinicalTrends({
         </ActionRow>
       </View>
 
-      <Message muted>
-        {`Cada ponto é uma medida registrada; valores do mesmo dia compartilham a posição horizontal. As linhas não interpolam valores intermediários nem classificam o quadro clínico.${showReference && referenceNote ? ` ${referenceNote}` : ""}`}
-      </Message>
+      {showReference && referenceNote ? <Message muted>{referenceNote}</Message> : null}
       {allSlots.length > limit ? (
         <Message muted>{`Exibindo as ${limit} medições mais recentes no gráfico.`}</Message>
       ) : null}

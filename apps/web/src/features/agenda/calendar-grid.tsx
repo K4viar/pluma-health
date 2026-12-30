@@ -1,6 +1,7 @@
 import type { Appointment } from "@pluma/contracts/appointment";
 import type { ScheduleBlock } from "@pluma/contracts/clinical/schedule";
 import {
+  bucketCalendarAppointments,
   calendarHours as hours,
   civilDate,
   minutesOfTime as timeMinutes,
@@ -37,6 +38,9 @@ export function CalendarGrid({
   const localNow = localDateTimeInput(now);
   const today = localNow.slice(0, 10);
   const currentMinute = timeMinutes(localNow.slice(11));
+  const appointmentsByDay = bucketCalendarAppointments(days, appointments, (start) =>
+    localDateTimeInput(start).slice(0, 10),
+  );
   const month = view === "Mês";
   const gridColumns = month
     ? "repeat(7, minmax(0, 1fr))"
@@ -89,7 +93,7 @@ export function CalendarGrid({
               month={month}
               today={today}
               currentMinute={currentMinute}
-              appointments={appointments}
+              dayAppointments={appointmentsByDay.get(day) ?? []}
               blocks={blocks}
               holidays={holidays}
               onCreate={onCreate}

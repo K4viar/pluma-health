@@ -18,7 +18,7 @@ export function MedCalcAboutPage() {
         className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-semibold text-sage-800 dark:text-sage-200"
       >
         <ChevronLeft size={18} aria-hidden="true" />
-        Voltar às calculadoras
+        Voltar ao MedCalc
       </Link>
       <h1
         id="medcalc-about-title"
@@ -28,17 +28,16 @@ export function MedCalcAboutPage() {
       </h1>
       <div className="soft-shadow space-y-4 rounded-xl border border-clinical-border bg-clinical-surface p-5 leading-relaxed text-clinical-muted">
         <p>
-          Os cálculos são determinísticos. O motor escrito em Lean 4 executa nativamente no servidor
-          do Pluma Health Desktop (Electron) enquanto a sessão estiver conectada, sem execução em
-          WebAssembly nem modo offline no navegador.
+          As calculadoras apoiam a avaliação clínica. Use os resultados junto aos dados do paciente,
+          às referências do instrumento e ao seu julgamento clínico.
         </p>
         <p>
           Favoritas, histórico de calculadoras e tema ficam no navegador. As preferências guardam
           apenas identificadores de ferramentas, horários de acesso e o modo de exibição.
         </p>
         <p>
-          As calculadoras apoiam a avaliação clínica. Use os resultados junto aos dados do paciente,
-          às referências do instrumento e ao seu julgamento clínico.
+          Os cálculos são determinísticos e executam no servidor do Pluma Health Desktop enquanto a
+          sessão estiver conectada; não há modo offline no navegador.
         </p>
       </div>
     </section>

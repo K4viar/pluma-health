@@ -38,8 +38,8 @@ test("library extracts PDFs locally, saves reviewed text, and preserves drafts f
   await signInAsAdmin(page);
   await openMainNavigation(page, "Biblioteca");
   await page
-    .getByRole("navigation", { name: "Seções da biblioteca" })
-    .getByRole("button", { name: "Bases de conhecimento", exact: true })
+    .getByRole("tablist", { name: "Seções da biblioteca" })
+    .getByRole("tab", { name: "Bases de conhecimento", exact: true })
     .click();
   await page.getByRole("button", { name: "Adicionar base de conhecimento", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Adicionar base de conhecimento", exact: true });

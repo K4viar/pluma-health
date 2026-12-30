@@ -1,0 +1,474 @@
+import { Field, Message, Section, SwitchRow } from "../../ui";
+import { DateField } from "../../date-field";
+import { Choices } from "../controls";
+import {
+  selectDiagnosisDisclosureKind,
+  updateCertificatePurposeField,
+  updateRichPurposeField,
+} from "@pluma/client-runtime/document-review-ui";
+import {
+  renewDiagnosisDisclosure,
+  type CertificatePurpose,
+  type DiagnosisDisclosure,
+  type TypedRichDocumentPurpose,
+} from "@pluma/contracts/clinical/document-purpose-fields";
+
+export function DiagnosisDisclosureFields({
+  value,
+  onChange,
+  disabled,
+  requestOnly = false,
+}: {
+  value: DiagnosisDisclosure;
+  onChange: (value: DiagnosisDisclosure) => void;
+  disabled: boolean;
+  requestOnly?: boolean;
+}) {
+  const choose = (kind: DiagnosisDisclosure["kind"]) =>
+    onChange(selectDiagnosisDisclosureKind(kind, requestOnly));
+  return (
+    <Section title="Divulgação de diagnóstico/CID">
+      <Choices
+        label="Divulgação de diagnóstico/CID"
+        variant="segmented"
+        disabled={disabled}
+        values={
+          requestOnly
+            ? ([
+                ["absent", "Não incluir"],
+                ["requested", "Solicitação expressa"],
+              ] as const)
+            : ([
+                ["absent", "Não incluir"],
+                ["requested", "Solicitação expressa"],
+                ["legal_duty", "Dever legal"],
+                ["just_cause", "Justa causa"],
+              ] as const)
+        }
+        value={value.kind}
+        change={choose}
+      />
+      {value.kind !== "absent" && (
+        <>
+          {value.kind === "requested" ? (
+            <>
+              <Choices
+                label="Quem solicitou a divulgação"
+                variant="segmented"
+                disabled={disabled}
+                values={
+                  [
+                    ["patient", "Paciente"],
+                    ["legal_representative", "Representante legal"],
+                  ] as const
+                }
+                value={value.requester}
+                change={(requester) =>
+                  onChange({ ...value, requester, writtenConsentRecorded: false })
+                }
+              />
+              <SwitchRow
+                label="Solicitação expressa e concordância escrita registradas"
+                value={value.writtenConsentRecorded}
+                onValueChange={(writtenConsentRecorded) => {
+                  if (!disabled) onChange({ ...value, writtenConsentRecorded });
+                }}
+              />
+            </>
+          ) : (
+            <Field
+              label="Justificativa interna da divulgação"
+              value={value.basis}
+              maxLength={2000}
+              multiline
+              editable={!disabled}
+              onChangeText={(basis) => onChange({ ...value, basis })}
+            />
+          )}
+          <Field
+            label="Diagnóstico autorizado"
+            value={value.diagnosisText}
+            maxLength={2000}
+            multiline
+            editable={!disabled}
+            onChangeText={(diagnosisText) =>
+              onChange(renewDiagnosisDisclosure({ ...value, diagnosisText }))
+            }
+          />
+          <Field
+            label="CID informado (opcional)"
+            value={value.code ?? ""}
+            maxLength={60}
+            editable={!disabled}
+            onChangeText={(code) =>
+              onChange(renewDiagnosisDisclosure({ ...value, code: code || null }))
+            }
+          />
+        </>
+      )}
+      <Message muted>
+        O Pluma não deduz diagnóstico, código ou autorização. A decisão refere-se somente a este
+        documento.
+      </Message>
+    </Section>
+  );
+}
+export function MinimumNecessary({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: boolean;
+  onChange: (value: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <SwitchRow
+      label="Revisei e incluí apenas os dados necessários"
+      value={value}
+      onValueChange={(next) => {
+        if (!disabled) onChange(next);
+      }}
+    />
+  );
+}
+export function CertificatePurposeFields({
+  purpose,
+  onChange,
+  daysText,
+  onDays,
+  disabled,
+}: {
+  purpose: CertificatePurpose;
+  onChange: (value: CertificatePurpose) => void;
+  daysText: string;
+  onDays: (value: string) => void;
+  disabled: boolean;
+}) {
+  if (purpose.kind === "internal_legacy")
+    return <Message>Atestado legado interno, sem finalidade estruturada de entrega.</Message>;
+  return (
+    <>
+      {purpose.kind === "attendance" && (
+        <>
+          <DateField
+            label="Data de comparecimento"
+            value={purpose.attendanceDate ?? ""}
+            disabled={disabled}
+            onChangeText={(value) => onChange({ ...purpose, attendanceDate: value || null })}
+          />
+          <DateField
+            label="Entrada (opcional)"
+            format="time"
+            value={purpose.startTime ?? ""}
+            disabled={disabled}
+            onChangeText={(value) => onChange({ ...purpose, startTime: value || null })}
+          />
+          <DateField
+            label="Saída (opcional)"
+            format="time"
+            value={purpose.endTime ?? ""}
+            disabled={disabled}
+            onChangeText={(value) => onChange({ ...purpose, endTime: value || null })}
+          />
+          <Message muted>
+            Declara somente comparecimento, sem afastamento laboral ou diagnóstico.
+          </Message>
+        </>
+      )}
+      {purpose.kind === "medical_leave" && (
+        <>
+          <DateField
+            label="Início"
+            value={purpose.startDate ?? ""}
+            disabled={disabled}
+            onChangeText={(startDate) =>
+              onChange({
+                ...purpose,
+                startDate: startDate || null,
+                diagnosisDisclosure: renewDiagnosisDisclosure(purpose.diagnosisDisclosure),
+              })
+            }
+          />
+          <Field
+            label="Dias de afastamento"
+            value={daysText}
+            keyboardType="number-pad"
+            maxLength={4}
+            editable={!disabled}
+            onChangeText={onDays}
+          />
+          <DiagnosisDisclosureFields
+            value={purpose.diagnosisDisclosure}
+            disabled={disabled}
+            onChange={(diagnosisDisclosure) => onChange({ ...purpose, diagnosisDisclosure })}
+          />
+        </>
+      )}
+      {purpose.kind === "accompaniment" && (
+        <>
+          <DateField
+            label="Data de acompanhamento"
+            value={purpose.attendanceDate ?? ""}
+            disabled={disabled}
+            onChangeText={(value) => onChange({ ...purpose, attendanceDate: value || null })}
+          />
+          <Field
+            label="Dias de acompanhamento"
+            value={daysText}
+            keyboardType="number-pad"
+            maxLength={4}
+            editable={!disabled}
+            onChangeText={onDays}
+          />
+          <Message muted>O titular é o acompanhante conferido, não o paciente.</Message>
+        </>
+      )}
+      {purpose.kind === "health_statement" && (
+        <>
+          <DateField
+            label="Data da avaliação"
+            value={purpose.evaluationDate ?? ""}
+            disabled={disabled}
+            onChangeText={(value) => onChange({ ...purpose, evaluationDate: value || null })}
+          />
+          <Field
+            label="Finalidade concreta"
+            value={purpose.finality}
+            maxLength={500}
+            multiline
+            editable={!disabled}
+            onChangeText={(finality) =>
+              onChange(
+                updateCertificatePurposeField(purpose, { kind: "finality", value: finality }),
+              )
+            }
+          />
+          <Field
+            label="Condição de saúde avaliada"
+            value={purpose.assessment}
+            maxLength={2000}
+            multiline
+            editable={!disabled}
+            onChangeText={(assessment) =>
+              onChange(
+                updateCertificatePurposeField(purpose, { kind: "assessment", value: assessment }),
+              )
+            }
+          />
+          <SwitchRow
+            label="Não é ASO nem avaliação ocupacional regulamentada"
+            value={purpose.ordinaryHealthStatementConfirmed}
+            onValueChange={(ordinaryHealthStatementConfirmed) => {
+              if (!disabled) onChange({ ...purpose, ordinaryHealthStatementConfirmed });
+            }}
+          />
+          <DiagnosisDisclosureFields
+            value={purpose.diagnosisDisclosure}
+            disabled={disabled}
+            onChange={(diagnosisDisclosure) =>
+              onChange({ ...purpose, diagnosisDisclosure, minimumNecessaryConfirmed: false })
+            }
+          />
+          <MinimumNecessary
+            value={purpose.minimumNecessaryConfirmed}
+            disabled={disabled}
+            onChange={(minimumNecessaryConfirmed) =>
+              onChange({ ...purpose, minimumNecessaryConfirmed })
+            }
+          />
+        </>
+      )}
+    </>
+  );
+}
+export function RichPurposeFields({
+  purpose,
+  onChange,
+  disabled,
+}: {
+  purpose: TypedRichDocumentPurpose;
+  onChange: (purpose: TypedRichDocumentPurpose) => void;
+  disabled: boolean;
+}) {
+  return (
+    <>
+      {purpose.kind === "referral" && (
+        <>
+          <Field
+            label="Serviço de destino"
+            value={purpose.destination}
+            maxLength={500}
+            multiline
+            editable={!disabled}
+            onChangeText={(destination) =>
+              onChange(updateRichPurposeField(purpose, { kind: "destination", value: destination }))
+            }
+          />
+          <Field
+            label="Motivo e pergunta clínica"
+            value={purpose.reason}
+            maxLength={2000}
+            multiline
+            editable={!disabled}
+            onChangeText={(reason) =>
+              onChange({ ...purpose, reason, minimumNecessaryConfirmed: false })
+            }
+          />
+          <Field
+            label="Resumo pertinente"
+            value={purpose.summary}
+            maxLength={4000}
+            multiline
+            editable={!disabled}
+            onChangeText={(summary) =>
+              onChange({ ...purpose, summary, minimumNecessaryConfirmed: false })
+            }
+          />
+          <Choices
+            label="Prioridade do encaminhamento"
+            variant="segmented"
+            disabled={disabled}
+            values={
+              [
+                ["not_specified", "Não especificada"],
+                ["routine", "Rotina"],
+                ["urgent", "Urgente"],
+              ] as const
+            }
+            value={purpose.priority}
+            change={(priority) => onChange({ ...purpose, priority })}
+          />
+          <DiagnosisDisclosureFields
+            value={purpose.diagnosisDisclosure}
+            disabled={disabled}
+            onChange={(diagnosisDisclosure) =>
+              onChange({ ...purpose, diagnosisDisclosure, minimumNecessaryConfirmed: false })
+            }
+          />
+        </>
+      )}
+      {(purpose.kind === "circumstantial_report" || purpose.kind === "specialized_report") && (
+        <>
+          <Field
+            label="Destinatário"
+            value={purpose.addressee}
+            maxLength={500}
+            editable={!disabled}
+            onChangeText={(addressee) =>
+              onChange(updateRichPurposeField(purpose, { kind: "addressee", value: addressee }))
+            }
+          />
+          <Field
+            label="Finalidade do relatório"
+            value={purpose.finality}
+            maxLength={500}
+            multiline
+            editable={!disabled}
+            onChangeText={(finality) =>
+              onChange(updateRichPurposeField(purpose, { kind: "finality", value: finality }))
+            }
+          />
+          <DateField
+            label="Início do acompanhamento"
+            value={purpose.followUpStart ?? ""}
+            disabled={disabled}
+            onChangeText={(followUpStart) =>
+              onChange({ ...purpose, followUpStart: followUpStart || null })
+            }
+          />
+          {(
+            [
+              ["course", "Evolução clínica", 4000],
+              ["therapy", "Terapêutica", 4000],
+              ["prognosis", "Prognóstico", 2000],
+            ] as const
+          ).map(([field, label, maxLength]) => (
+            <Field
+              key={field}
+              label={label}
+              value={purpose[field]}
+              maxLength={maxLength}
+              multiline
+              editable={!disabled}
+              onChangeText={(value) =>
+                onChange({ ...purpose, [field]: value, minimumNecessaryConfirmed: false })
+              }
+            />
+          ))}
+          <DiagnosisDisclosureFields
+            value={purpose.diagnosisDisclosure}
+            disabled={disabled}
+            requestOnly
+            onChange={(diagnosisDisclosure) =>
+              onChange({ ...purpose, diagnosisDisclosure, minimumNecessaryConfirmed: false })
+            }
+          />
+          <SwitchRow
+            label="Relatório assistencial, não perícia oficial ou fiscal"
+            value={purpose.notExpertAssessmentConfirmed}
+            onValueChange={(notExpertAssessmentConfirmed) => {
+              if (!disabled) onChange({ ...purpose, notExpertAssessmentConfirmed });
+            }}
+          />
+        </>
+      )}
+      {purpose.kind === "specialized_report" && (
+        <>
+          {(
+            [
+              ["results", "Exames e resultados", 4000],
+              ["discussion", "Discussão técnica", 4000],
+              ["references", "Referências verificadas", 4000],
+              ["legalBasis", "Legislação aplicável ou justificativa de inaplicabilidade", 2000],
+              ["conclusion", "Conclusão", 2000],
+            ] as const
+          ).map(([field, label, maxLength]) => (
+            <Field
+              key={field}
+              label={label}
+              value={purpose[field]}
+              maxLength={maxLength}
+              multiline
+              editable={!disabled}
+              onChangeText={(value) =>
+                onChange({ ...purpose, [field]: value, minimumNecessaryConfirmed: false })
+              }
+            />
+          ))}
+        </>
+      )}
+      {purpose.kind === "guidance" && (
+        <>
+          <Field
+            label="Orientações ao paciente"
+            value={purpose.instructions}
+            maxLength={4000}
+            multiline
+            editable={!disabled}
+            onChangeText={(instructions) =>
+              onChange({ ...purpose, instructions, minimumNecessaryConfirmed: false })
+            }
+          />
+          <Field
+            label="Retorno e sinais de alerta"
+            value={purpose.returnAdvice}
+            maxLength={2000}
+            multiline
+            editable={!disabled}
+            onChangeText={(returnAdvice) =>
+              onChange({ ...purpose, returnAdvice, minimumNecessaryConfirmed: false })
+            }
+          />
+        </>
+      )}
+      <MinimumNecessary
+        value={purpose.minimumNecessaryConfirmed}
+        disabled={disabled}
+        onChange={(minimumNecessaryConfirmed) =>
+          onChange({ ...purpose, minimumNecessaryConfirmed })
+        }
+      />
+    </>
+  );
+}

@@ -136,6 +136,8 @@ export class DesktopServerManager {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       });
+      // Prevent unhandled EPIPE if stdin.end() races with child exit.
+      child.stdin?.on("error", () => undefined);
       this.child = child;
 
       let settled = false;

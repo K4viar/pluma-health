@@ -39,6 +39,7 @@ test("the prescription library supports keyboard consultation and pediatric chec
     await page.keyboard.press("Tab");
     await expect(search).toBeFocused();
     await search.fill("anafilaxia");
+    await page.getByText("Filtrar", { exact: true }).click();
     await page.getByRole("combobox", { name: "Cenário", exact: true }).selectOption("emergency");
     await page.getByLabel("Especialidade", { exact: true }).selectOption("Alergias e anafilaxia");
     await page.getByLabel("Buscar fármaco").fill("Adrenalina");

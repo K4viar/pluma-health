@@ -123,6 +123,16 @@ export const radius = {
   "card-lg": 24,
 } as const;
 
+/**
+ * Concentric corners (details guide #3): a rounded element nested inside
+ * another with gap `g` needs outer radius = inner radius + g, so the curve
+ * distance stays constant. Nested primitives derive their radius from this
+ * instead of picking a value by eye.
+ */
+export function concentricRadius(innerRadius: number, gap: number): number {
+  return innerRadius + gap;
+}
+
 export const layout = {
   pageGutter: 24,
 } as const;
@@ -153,7 +163,27 @@ export const motion = {
     fast: 100,
     normal: 150,
     slow: 210,
+    // Interaction-detail ceilings from the details guide: menus/tooltips
+    // 120-160ms, sliding tabs 180-220ms, delete collapse 200-280ms.
+    menu: 140,
+    tabs: 200,
+    collapse: 240,
+    // Confirmation feedback ceilings (#6/#8/#12/#18/#24): single pulse,
+    // blurred swap, rolling counter, drawn check, error shake.
+    pulse: 300,
+    swap: 180,
+    rolling: 400,
+    checkmark: 600,
+    shake: 300,
   },
+  /** Tooltip: first wait, then a grace window where neighbours are instant (#25). */
+  tooltip: { delayMs: 500, skipDelayMs: 300 },
+  /** Safe triangle: longest a submenu switch may be deferred (#1). */
+  safeTriangleMs: 400,
+  /** Hold to delete: sustained press that confirms, release cancels (#2). */
+  holdMs: 1000,
+  /** Toast lifetimes: plain confirmations, and toasts carrying an action (#16). */
+  toastMs: { plain: 6000, action: 12000 },
   easing: "cubic-bezier(0.2, 0, 0, 1)",
   easings: {
     standard: "cubic-bezier(0.2, 0, 0, 1)",

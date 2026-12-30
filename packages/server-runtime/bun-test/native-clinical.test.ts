@@ -1,24 +1,45 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createVault, openVault, publishSnapshot, restoreSnapshot } from "@pluma/vault-store";
+import {
+  applyDelta,
+  exportDelta,
+  inspectDelta,
+  createVault,
+  openVault,
+  publishSnapshot,
+  restoreSnapshot,
+} from "@pluma/vault-store";
 import type { Vault } from "@pluma/vault-store";
 import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
 import { prepareTranscriptFinal, prepareTranscriptReview } from "@pluma/clinical-facts/record";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { getClinicalRecord } from "@pluma/projections/record";
+import { prescriptionAmendmentPatient } from "../src/services/encounter-ai";
 import { NativeClinicalRepository } from "../src/services/native-clinical";
 import { ClinicalContext } from "../src/native-clinical/context";
 import type { NativeActor } from "@pluma/contracts/native-patient";
-import { AudioStreamId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
+import {
+  AudioStreamId,
+  EncounterId,
+  PatientId,
+  TranscriptTurnId,
+} from "@pluma/contracts/primitives/ids";
 import { TranscriptionEngine, transcriptionEngineLayer } from "@pluma/ai-pipeline";
 import { listEncounterTranscriptTurns } from "@pluma/projections/longitudinal";
 import { Effect, Stream } from "effect";
 import { recognizeNemotronFrames } from "../src/services/nemotron-transcription";
+import { resolveAudioUncertainty } from "../src/services/encounter-audio-review";
 import { RecordingTranscripts } from "../src/services/recording-transcripts";
-import { readLocalAuthState, syncVaultMetaIntoSystemState } from "../src/auth/local-auth";
+import {
+  createInitialLocalAdmin,
+  readLocalAuthState,
+  signInWithPassword,
+  syncVaultMetaIntoSystemState,
+} from "../src/auth/local-auth";
+import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-review";
 import {
   readAudioReviewTelemetry,
   refreshAudioReviewTelemetry,
@@ -59,6 +80,196 @@ async function fixture() {
     vault.transaction(() => work(new NativeClinicalRepository(new ClinicalContext(vault, user))));
   return { directory, vault, perform, patientId: registered.scopeId };
 }
+
+test("encounter and manual prescription contexts preserve renal cutoffs and read only relevant chart projections", async () => {
+  const { vault, patientId } = await fixture();
+  const password = "SYNTHETIC_DOCUMENT_REVIEW_PASSWORD_73a1";
+  const admin = await createInitialLocalAdmin(vault, {
+    name: "Profissional sintético para revisão",
+    email: "clinical-review@example.invalid",
+    password,
+  });
+  const signed = await signInWithPassword(vault, { userId: admin.id, password });
+  const authenticated: NativeActor = {
+    id: signed.user.id,
+    name: signed.user.name,
+    role: signed.user.role,
+  };
+  const perform = <A>(work: (repo: NativeClinicalRepository) => A): A =>
+    vault.transaction(() =>
+      work(
+        new NativeClinicalRepository(
+          new ClinicalContext(vault, authenticated),
+          undefined,
+          signed.sessionId,
+        ),
+      ),
+    );
+  perform((repo) => {
+    const encounter = repo.encounters.start({ patientId });
+    const lab = (analyte: string, value: number, unit: string, measuredAt: string) => {
+      const key = crypto.randomUUID();
+      repo.context.save(
+        "labResult",
+        key,
+        {
+          id: key,
+          patientId,
+          consultationId: null,
+          analyte,
+          value,
+          unit,
+          measuredAt,
+        },
+        null,
+        { reason: "Resultado sintético" },
+      );
+    };
+    lab("egfr", 22, "mL/min/1,73 m²", "2020-01-01T12:00:00Z");
+    lab("egfr", 95, "mL/min/1,73 m²", "2099-01-01T12:00:00Z");
+    for (const [category, label] of [
+      ["allergy", "Alergia sintética"],
+      ["medication", "Medicamento sintético"],
+      ["problem", "Hemodiálise"],
+    ] as const)
+      repo.structured.createSafety({ patientId, category, label });
+    const reads = spyOn(vault, "readProjections");
+    try {
+      expect(prescriptionAmendmentPatient(repo, encounter.id)).toMatchObject({
+        egfrMlMin173m2: 22,
+        kidneyReplacementTherapy: true,
+        activeMedications: [{ name: "Medicamento sintético" }],
+        activeAllergies: [{ substance: "Alergia sintética" }],
+      });
+      const lookups = reads.mock.calls
+        .filter(([ns]) => ns === "clinical-record-patient/v1")
+        .map(([, token]) => token);
+      expect(lookups.filter((key) => key === "patientSafety:" + patientId)).toHaveLength(1);
+      expect(lookups).not.toContain("acceptedScore:" + patientId);
+    } finally {
+      reads.mockRestore();
+    }
+    const preview = () =>
+      repo.documents.previewPrescription({
+        patientId,
+        consultationId: encounter.id,
+        medications: [
+          {
+            medicationName: "metformina",
+            dosage: "simulada",
+            route: "oral",
+            frequency: "simulada",
+            duration: "simulada",
+            quantity: "1",
+          },
+        ],
+      });
+    const input = (medicationName: string): PrepareDocumentReview => ({
+      target: { operation: "create" },
+      editorScope: {
+        kind: "active",
+        patientId,
+        consultationId: encounter.id,
+        expectedEncounterUpdatedAt: encounter.updatedAt,
+        expectedDraftRevision: null,
+      },
+      mode: "clinical_record",
+      content: {
+        kind: "prescription",
+        purpose: { kind: "prescription" },
+        medications: [
+          {
+            medicationName,
+            dosage: "simulada",
+            route: "oral",
+            frequency: "simulada",
+            duration: "simulada",
+            quantity: "1",
+            instructions: "",
+          },
+        ],
+        notes: "",
+        outsideEncounterReason: null,
+      },
+    });
+    const unauthenticated = new NativeClinicalRepository(new ClinicalContext(vault, authenticated));
+    expect(() => unauthenticated.documentReviews.prepare(input("metformina"))).toThrow(
+      "Autenticação",
+    );
+    expect(preview()).toMatchObject({
+      blocked: true,
+      alerts: expect.arrayContaining([
+        expect.objectContaining({ code: "metformin_egfr", severity: "blocking" }),
+      ]),
+    });
+    expect(repo.documentReviews.prepare(input("metformina"))).toMatchObject({
+      status: "blocked",
+      reviewId: null,
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "metformin_egfr", severity: "blocking" }),
+      ]),
+    });
+    lab("creatinine", 1.4, "mg/dL", "2020-01-02T12:00:00Z");
+    expect(preview()).toMatchObject({
+      blocked: true,
+      alerts: expect.arrayContaining([
+        expect.objectContaining({ code: "renal_data_missing", severity: "blocking" }),
+      ]),
+    });
+    expect(repo.documentReviews.prepare(input("metformina"))).toMatchObject({
+      status: "blocked",
+      reviewId: null,
+      issues: expect.arrayContaining([
+        expect.objectContaining({ code: "renal_data_missing", severity: "blocking" }),
+      ]),
+    });
+    expect(repo.documents.prescriptions(patientId)).toHaveLength(0);
+    const ordinaryInput = input("paracetamol");
+    const ordinaryContent = ordinaryInput.content;
+    if (ordinaryContent.kind !== "prescription") throw new Error("Unexpected document kind.");
+    expect(() =>
+      repo.documents.createPrescription({
+        patientId,
+        consultationId: encounter.id,
+        medications: ordinaryContent.medications,
+      }),
+    ).toThrow("Revise e confirme");
+    const review = repo.documentReviews.prepare(ordinaryInput);
+    expect(review.status).toBe("reviewable");
+    if (review.status !== "reviewable") throw new Error("Synthetic ordinary review blocked.");
+    const warningMessages = [
+      ...new Set(
+        review.issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message),
+      ),
+    ];
+    const command = {
+      kind: "prescription",
+      reviewId: review.reviewId,
+      requestId: crypto.randomUUID(),
+      approved: true,
+      ...(warningMessages.length
+        ? {
+            warningOverride: {
+              acknowledged: true,
+              reviewedWarnings: warningMessages,
+              reason: "Revisão clínica sintética documentada",
+            },
+          }
+        : {}),
+    };
+    const issued = repo.documentReviews.confirm(command);
+    expect(issued.kind).toBe("prescription");
+    if (issued.kind !== "prescription") throw new Error("Unexpected document kind.");
+    expect(issued.entity.issue).toMatchObject({
+      mode: "clinical_record",
+      reviewedByUserId: authenticated.id,
+      regimeAssessment: { kind: "single", regime: "ordinary" },
+    });
+    expect(repo.documentReviews.confirm(command)).toEqual(issued);
+    expect(repo.documents.prescriptions(patientId)).toHaveLength(1);
+    expect(getClinicalRecord(vault, "prescription", issued.entity.id)?.revision.version).toBe(1);
+  });
+}, 15000);
 
 function appointment(patientId: string | null) {
   return {
@@ -138,16 +349,25 @@ test("a stalled refinement drain saves each known greedy final once and rejects 
     const layer = transcriptionEngineLayer({
       recognize: ({ frames }) => recognizeNemotronFrames(sidecar.port!, "synthetic", frames),
     });
-    const transcripts = new RecordingTranscripts();
+    const streamId = AudioStreamId.make(crypto.randomUUID());
+    const transcripts = new RecordingTranscripts({
+      streamId,
+      encounterId: EncounterId.make(encounterId),
+      patientId: PatientId.make(patientId),
+    });
     const received = await Effect.runPromise(
       Effect.gen(function* () {
         const engine = yield* TranscriptionEngine;
         return yield* engine
           .transcribe({
-            streamId: AudioStreamId.make(crypto.randomUUID()),
+            streamId,
             encounterId: EncounterId.make(encounterId),
             patientId: PatientId.make(patientId),
-            frames: Stream.succeed(new Uint8Array(8000)),
+            frames: Stream.succeed(
+              readFileSync(
+                join(import.meta.dir, "../../../apps/local-ai/portable/speech-test.pcm"),
+              ).subarray(0, 8000),
+            ),
           })
           .pipe(
             Stream.map((event) => {
@@ -169,12 +389,26 @@ test("a stalled refinement drain saves each known greedy final once and rejects 
     expect(
       listEncounterTranscriptTurns(vault, patientId, encounterId).map(({ text }) => text),
     ).toEqual(["Fala refinada", "Segunda fala"]);
-    perform(({ context }) => transcripts.finish(context, patientId, encounterId));
+    perform(({ context }) => transcripts.finish(context));
     const turns = listEncounterTranscriptTurns(vault, patientId, encounterId);
     expect(turns.map(({ text }) => text)).toEqual(["Fala refinada", "Segunda fala"]);
     expect(received[0]).toMatchObject({ turnId: turns[0]!.turnId });
     expect(turns[0]!.uncertainties?.[0]?.id).not.toBe("u_2-1_0");
     expect(turns[1]!.uncertainties).toBeUndefined();
+    const latest = received.find((e) => e?.kind === "refined");
+    if (!latest || latest.kind !== "refined") throw Error("Falta revisão acústica.");
+    expect(
+      perform(({ context }) =>
+        transcripts.accept(
+          context,
+          { ...latest, patientId: PatientId.make(crypto.randomUUID()) },
+          true,
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      perform(({ context }) => transcripts.forDiarization(context)).map((t) => t.text),
+    ).toEqual(["Fala refinada", "Segunda fala"]);
     const factTypes: string[] = [];
     vault.visitFacts(({ content }) => {
       if (content.type.startsWith("Transcript")) factTypes.push(content.type);
@@ -189,10 +423,118 @@ test("a stalled refinement drain saves each known greedy final once and rejects 
       funnel1Count: 1,
       resolvedByNoteCount: 0,
     });
+    const point = turns[0]!.uncertainties![0]!;
+    const reviewed = perform((repo) =>
+      resolveAudioUncertainty(repo, encounterId, point.id, {
+        status: "edited_manual",
+        chosenText: "revisada",
+        reviewTimeMs: 150,
+      }),
+    );
+    expect(reviewed.status).toBe("edited_manual");
+    expect(
+      perform(({ context }) =>
+        transcripts.accept(
+          context,
+          { ...latest, revision: latest.revision + 1, text: "Alteração atrasada" },
+          true,
+        ),
+      ),
+    ).toBeNull();
+    // The job cannot read or commit its original target after human review changed the head.
+    expect(
+      perform(({ context }) => transcripts.forDiarization(context)).map((t) => t.text),
+    ).toEqual(["Segunda fala"]);
+    expect(
+      listEncounterTranscriptTurns(vault, patientId, encounterId)[0]?.uncertainties?.[0]
+        ?.chosenText,
+    ).toBe("revisada");
   } finally {
     await sidecar.stop(true);
   }
 }, 15000);
+
+test("peer disagreement excludes the common transcript ancestor from acoustic rereads and late writes", async () => {
+  const { vault, perform, patientId, directory } = await fixture();
+  const scope = {
+    streamId: AudioStreamId.make(crypto.randomUUID()),
+    patientId: PatientId.make(patientId),
+    encounterId: EncounterId.make(perform((repo) => repo.encounters.start({ patientId })).id),
+  };
+  const session = new RecordingTranscripts(scope);
+  const greedy = {
+    ...scope,
+    kind: "final",
+    turnId: TranscriptTurnId.make(crypto.randomUUID()),
+    sequence: 0,
+    segment: { id: "s1", speakerId: "v1", revision: 1 },
+    speaker: "unknown",
+    startedAtMs: 0,
+    endedAtMs: 250,
+    recordedAt: new Date().toISOString(),
+    diarizationReconciled: false,
+    text: "Nega febre.",
+  } as const;
+  const saved = perform(({ context }) => session.accept(context, greedy, true));
+  if (!saved || saved.kind !== "final") throw Error("Falta o turno final.");
+  const snapshot = await publishSnapshot(vault, directory, directory);
+  const peerPath = join(directory, "peer.plumavault");
+  await restoreSnapshot(snapshot.path, secret, peerPath, snapshot);
+  const peer = await openVault(peerPath, secret);
+  handles.push(peer);
+  peer.beginSnapshotImport();
+  peer.finishSnapshotImport();
+  for (const [branch, speaker] of [
+    [vault, "clinician"],
+    [peer, "companion"],
+  ] as const) {
+    const previous = getClinicalRecord(branch, "transcriptFinal", saved.turnId)!;
+    branch.append(
+      prepareTranscriptFinal(
+        actor,
+        { ...previous.entity, speaker, diarizationReconciled: true },
+        crypto.randomUUID(),
+        previous,
+      ),
+      nativeVaultReducer,
+    );
+  }
+  const path = exportDelta(peer, { directory }).path;
+  await applyDelta(
+    vault,
+    path,
+    { projection: nativeVaultReducer },
+    {
+      ...inspectDelta(vault, path, { projection: nativeVaultReducer }),
+      confirmation: "APLICAR",
+      safetyDirectory: directory,
+    },
+  );
+  const ancestor = getClinicalRecord(vault, "transcriptFinal", saved.turnId)!;
+  expect(vault.readStreamConflict(ancestor.streamId)?.commonAncestor.contentHash).toBe(
+    ancestor.revision.head,
+  );
+  expect(perform(({ context }) => session.forDiarization(context))).toEqual([]);
+  expect(
+    perform(({ context }) =>
+      session.accept(
+        context,
+        {
+          ...greedy,
+          kind: "refined",
+          segmentId: "s1",
+          speakerId: "v1",
+          revision: 2,
+          segment: { ...greedy.segment, revision: 2 },
+          text: "Nova interpretação",
+          uncertainties: [],
+        },
+        true,
+      ),
+    ),
+  ).toBeNull();
+  expect(vault.readStreamConflict(ancestor.streamId)?.alternatives).toHaveLength(2);
+}, 20000);
 
 test("encounter audio review counters survive replay and restart without rewriting authentication", async () => {
   const { directory, vault, perform, patientId } = await fixture();
@@ -396,7 +738,10 @@ test("native agenda, encounters, actor-scoped drafts and history rebuild enforce
   expect(getClinicalRecord(vault, "consultation", encounter.id)).toEqual(before);
   expect(before?.revision.version).toBe(3);
   const reopened = perform((r) =>
-    r.encounters.reopen(encounter.id, { reason: "Correção clínica sintética" }),
+    r.encounters.reopen(encounter.id, {
+      expectedUpdatedAt: completed.updatedAt,
+      reason: "Correção clínica sintética",
+    }),
   );
   expect(reopened.status).toBe("in_progress");
   expect(reopened.completedAt).toBe(null);
@@ -479,10 +824,18 @@ test("native clinical writes enforce linkage, viewer denial, audit reasons, roll
     r.structured.createSafety({ patientId, category: "allergy", label: "SYNTHETIC_ALLERGY" }),
   );
   expect(() =>
-    perform((r) => r.structured.updateSafety(entry.id, { status: "resolved" })),
+    perform((r) =>
+      r.structured.updateSafety(entry.id, {
+        expectedUpdatedAt: entry.updatedAt,
+        requestId: crypto.randomUUID(),
+        status: "resolved",
+      }),
+    ),
   ).toThrow();
   const resolved = perform((r) =>
     r.structured.updateSafety(entry.id, {
+      expectedUpdatedAt: entry.updatedAt,
+      requestId: crypto.randomUUID(),
       status: "resolved",
       statusChangeReason: "Revisão clínica sintética",
     }),
@@ -516,3 +869,106 @@ test("native clinical writes enforce linkage, viewer denial, audit reasons, roll
     }
   }
 }, 15000);
+
+test("concurrent safety edits replay only identical actor and intent and never resurrect an obsolete review", async () => {
+  const { perform, patientId } = await fixture();
+  // Persist the legacy summary shape: no review or narrative metadata existed in old vaults.
+  perform((r) =>
+    r.context.save(
+      "clinicalSummary",
+      patientId,
+      {
+        patientId,
+        activeProblems: "",
+        allergies: "Nega alergias.",
+        currentMedications: "",
+        relevantHistory: "",
+        importantNotes: "",
+        updatedAt: "2025-01-01T12:00:00.000Z",
+      },
+      {},
+      { reason: "Fixture legado" },
+    ),
+  );
+  const legacy = perform((r) => r.structured.safetyChart(patientId));
+  expect(legacy.entries).toEqual([]);
+  expect(legacy.reviews).toMatchObject([
+    { category: "allergy", state: "needs_review", hasActive: false, lastReview: null },
+    { category: "medication", state: "unknown", lastReview: null },
+  ]);
+  const old = perform((r) =>
+    r.structured.createSafety({
+      patientId,
+      category: "allergy",
+      label: "Teste",
+      details: "Original",
+    }),
+  );
+  const update = {
+    expectedUpdatedAt: old.updatedAt,
+    requestId: crypto.randomUUID(),
+    details: "Confirmação sintética",
+  };
+  const first = perform((r) => r.structured.updateSafety(old.id, update));
+  expect(perform((r) => r.structured.updateSafety(old.id, update))).toEqual(first);
+  expect(() =>
+    perform((r) => r.structured.updateSafety(old.id, update), { ...actor, id: "peer" }),
+  ).toThrow("idempotência");
+  expect(() =>
+    perform((r) => r.structured.updateSafety(old.id, { ...update, details: "Outra intenção" })),
+  ).toThrow("idempotência");
+  expect(() =>
+    perform((r) =>
+      r.structured.updateSafety(old.id, {
+        ...update,
+        requestId: crypto.randomUUID(),
+        details: "Edição concorrente",
+      }),
+    ),
+  ).toThrow("outra sessão");
+  expect(perform((r) => r.history("patientSafetyEntry", old.id))).toHaveLength(2);
+  const review = (category: "allergy" | "medication") =>
+    perform((r) =>
+      r.structured.safetyChart(patientId).reviews.find((v) => v.category === category),
+    );
+  const snapshot = review("medication");
+  if (!snapshot) throw Error("Missing medication state");
+  const command = {
+    requestId: crypto.randomUUID(),
+    category: "medication",
+    expectedRevision: snapshot.revision,
+    disposition: "none_known",
+  };
+  const saved = perform((r) => r.structured.reviewSafety(patientId, command));
+  expect(saved.safetyReviews?.medication).toMatchObject({
+    reviewedBy: actor.id,
+    revision: snapshot.revision,
+    disposition: "none_known",
+  });
+  expect(perform((r) => r.structured.reviewSafety(patientId, command))).toEqual(saved);
+  expect(() =>
+    perform((r) => r.structured.reviewSafety(patientId, command), { ...actor, id: "peer" }),
+  ).toThrow("idempotência");
+  const moved = perform((r) =>
+    r.structured.updateSafety(old.id, {
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: first.updatedAt,
+      category: "medication",
+    }),
+  );
+  perform((r) =>
+    r.structured.updateSafety(old.id, {
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: moved.updatedAt,
+      category: "allergy",
+    }),
+  );
+  expect(review("medication")).toMatchObject({ state: "needs_review", hasActive: false });
+  expect(() =>
+    perform((r) =>
+      r.structured.reviewSafety(patientId, { ...command, requestId: crypto.randomUUID() }),
+    ),
+  ).toThrow("outra sessão");
+  expect(perform((r) => r.structured.reviewSafety(patientId, command))).toEqual(saved);
+  expect(review("medication")?.state).toBe("needs_review");
+});

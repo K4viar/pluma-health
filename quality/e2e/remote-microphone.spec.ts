@@ -75,6 +75,11 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
       desktop.getByRole("button", { name: "Iniciar atendimento" }).click(),
     ]);
     expect(startARes.status()).toBe(201);
+    await desktop.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+    await desktop.getByLabel("Escolha sobre IA neste atendimento").selectOption("informed");
+    await expect(
+      desktop.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
+    ).toBeVisible();
     const { consultation: consultA } = Schema.decodeUnknownSync(consultationOutputSchema)(
       await startARes.json(),
     );
@@ -131,6 +136,11 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
       desktop.getByRole("button", { name: "Iniciar atendimento" }).click(),
     ]);
     expect(startBRes.status()).toBe(201);
+    await desktop.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+    await desktop.getByLabel("Escolha sobre IA neste atendimento").selectOption("informed");
+    await expect(
+      desktop.getByText("Uso de IA · Paciente informado sobre o uso de IA", { exact: true }),
+    ).toBeVisible();
     const { consultation: consultB } = Schema.decodeUnknownSync(consultationOutputSchema)(
       await startBRes.json(),
     );

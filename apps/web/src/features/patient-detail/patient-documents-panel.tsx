@@ -1,3 +1,4 @@
+import { useChartCommitGuard } from "./chart-commit-guard";
 import { useMutation } from "@tanstack/react-query";
 import {
   type CreatePatientDocumentInput,
@@ -20,7 +21,7 @@ import {
   Select,
   Textarea,
 } from "../../components/ui/primitives";
-import { createPatientDocument, updateArchiveGovernance } from "../../lib/api";
+import { uploadPatientDocument, updateArchiveGovernance } from "../../lib/api";
 import { fileToBase64, formatFileSize } from "./helpers";
 import { RecordList } from "./record-list";
 import { SignedPdfActions } from "../signed-pdf-actions";
@@ -105,6 +106,7 @@ function ArchiveGovernancePanel({
                 <Field label="Data de revisão">
                   <Input
                     type="date"
+                    lang="pt-BR"
                     value={reviewDate}
                     onChange={(e) => setReviewDate(e.target.value)}
                   />
@@ -196,13 +198,18 @@ export function PatientDocumentsPanel({
       ? `Máximo de ${formatFileSize(maxPatientDocumentBytes)}.`
       : "";
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const guard = useChartCommitGuard();
   const mutation = useMutation({
     mutationFn: async () => {
       if (!form.file) {
         throw new Error("Selecione um arquivo.");
       }
 
-      return createPatientDocument({
+      const target = { patientId, consultationId };
+      guard(target);
+      const contentBase64 = await fileToBase64(form.file);
+      guard(target);
+      return uploadPatientDocument({
         requestId,
         patientId,
         consultationId,
@@ -211,7 +218,7 @@ export function PatientDocumentsPanel({
         fileName: form.file.name,
         mimeType: form.file.type || "application/octet-stream",
         sizeBytes: form.file.size,
-        contentBase64: await fileToBase64(form.file),
+        contentBase64,
         resultText: form.resultText,
         notes: form.notes,
       });
@@ -373,7 +380,15 @@ export function PatientDocumentsPanel({
                 <SignedPdfActions
                   documentId={document.id}
                   sha256={document.signedPdf.sha256}
+                  patientId={document.patientId}
+                  sourceHead={document.signedPdf.sourceHead}
+                  historical={
+                    document.signedPdf.sourceOrigin === "external_reviewed" ||
+                    (document.signedPdf.sourceKind !== "consultation" &&
+                      !document.signedPdf.issueReviewDigest)
+                  }
                   detachedSignatureDocumentId={document.signedPdf.detachedSignatureDocumentId}
+                  detachedSignature={document.signedPdf.detachedSignature}
                 />
               ) : (
                 <a

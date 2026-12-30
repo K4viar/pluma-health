@@ -1,8 +1,9 @@
 import { Effect, Option, Schema } from "effect";
-import { calculatorCategorySchema } from "./contracts";
-import { calculatorIntents } from "./navigation";
-import { CATALOG_BY_KEY } from "./catalog";
+import { calculatorCategorySchema, calculatorIntents } from "./contracts";
 
+// Route search parsing stays free of the calculator catalog so the app shell
+// can validate MedCalc URLs without downloading every instrument's metadata.
+// Catalog-backed validation lives in ./hubReturn, loaded with the hub.
 function optionalSearchField<S extends Schema.Top>(schema: S) {
   const optional = Schema.optional(schema);
   return optional.pipe(
@@ -10,7 +11,7 @@ function optionalSearchField<S extends Schema.Top>(schema: S) {
   );
 }
 
-const hubSearchSchema = Schema.Struct({
+export const hubSearchSchema = Schema.Struct({
   q: optionalSearchField(Schema.String.check(Schema.isMaxCodePoints(200))),
   category: optionalSearchField(calculatorCategorySchema),
   intent: optionalSearchField(Schema.Literals(calculatorIntents)),
@@ -34,16 +35,6 @@ export interface HubReturn {
   search: HubSearch;
   entryKey: string;
   origin?: "frequent" | undefined;
-}
-
-const hubReturnSchema = Schema.Struct({
-  search: hubSearchSchema,
-  entryKey: Schema.String.check(Schema.makeFilter((key) => CATALOG_BY_KEY.has(key))),
-  origin: Schema.optional(Schema.Literal("frequent")),
-});
-const decodeHubReturn = Schema.decodeUnknownOption(hubReturnSchema);
-export function parseHubReturn(value: unknown): HubReturn | undefined {
-  return Option.getOrUndefined(decodeHubReturn(value));
 }
 
 declare module "@tanstack/history" {

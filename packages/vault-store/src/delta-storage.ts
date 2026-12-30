@@ -40,6 +40,24 @@ export function assertPortableFact({ type, payload }: DecodedFact["content"]) {
     throw new VaultError("integrity");
 }
 
+// The only fact types that can reference a durable blob. Keep this list
+// exhaustive: durableBlobReferences filters by these type tokens before
+// decrypting, and delta transfer relies on factBlob finding every
+// reference. A new blob-referencing type must be added here.
+export const blobReferencingFactTypes = [
+  "PatientDocumentArchived.v1",
+  "AssistantThreadTurnAppended.v1",
+  "AssistantThreadUpdated.v1",
+  "AssistantThreadTrashed.v1",
+  "AssistantThreadRestored.v1",
+  "ConsultationCompleted.v1",
+  "ConsultationReopened.v1",
+  "ConsultationRestored.v1",
+  "ConsultationStarted.v1",
+  "ConsultationTrashed.v1",
+  "ConsultationUpdated.v1",
+] as const;
+
 export function factBlob(fact: DecodedFact): string | undefined {
   const { type, payload } = fact.content;
   if (!payload || typeof payload !== "object") return undefined;
@@ -49,8 +67,19 @@ export function factBlob(fact: DecodedFact): string | undefined {
     typeof payload.entityId === "string"
   )
     return payload.entityId;
-  if (!type.startsWith("Consultation") || !("entity" in payload)) return undefined;
+  if (!(blobReferencingFactTypes as readonly string[]).includes(type) || !("entity" in payload))
+    return undefined;
   const entity = payload.entity;
+  if (type.startsWith("AssistantThread")) {
+    if (!entity || typeof entity !== "object" || !("history" in entity)) {
+      if (type === "AssistantThreadTurnAppended.v1") throw new VaultError("integrity");
+      return undefined; // Historical inline conversation.
+    }
+    const head = entity.history;
+    if (!head || typeof head !== "object" || !("blobId" in head) || typeof head.blobId !== "string")
+      throw new VaultError("integrity");
+    return head.blobId;
+  }
   if (
     entity &&
     typeof entity === "object" &&

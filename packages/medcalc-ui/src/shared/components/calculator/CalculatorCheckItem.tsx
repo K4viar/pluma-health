@@ -91,7 +91,7 @@ export function CalculatorCheckItem({
           onChange={(event) => onCheckedChange(event.target.checked)}
           onBlur={onBlur}
           className={cx(
-            "mt-0.5 h-4 w-4 shrink-0 rounded accent-sage-700",
+            "mt-0.5 h-4 w-4 shrink-0 rounded accent-clinical-primary",
             calculatorInteractiveFocusClassName,
             inputClassName,
           )}

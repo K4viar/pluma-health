@@ -1,13 +1,18 @@
+import { labUnitCompatible } from "@pluma/contracts/clinical/lab-measurement";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import {
   labAnalyteLabel,
   labApproval,
+  labReviewNotices,
   reviewRows,
   type LabReviewRow,
 } from "@pluma/client-runtime/lab-review";
-import type { LabExtractionProposal } from "@pluma/contracts/ai/ocr";
+import {
+  labReviewNeedsPartialAcknowledgement,
+  type LabExtractionProposal,
+} from "@pluma/contracts/ai/ocr";
 import type { Hub } from "../../hub";
 import { chooseLabReport } from "../../patient-files";
 import { Action, Dialog, Field, Message, Section, SwitchRow } from "../../ui";
@@ -17,6 +22,7 @@ type Scope = {
   hub: Hub;
   patientId: string;
   consultationId: string | undefined;
+  assertEncounterCurrent: () => void;
   onSaved: () => Promise<void>;
 };
 
@@ -34,6 +40,7 @@ function LabImportDialog({
   hub,
   patientId,
   consultationId,
+  assertEncounterCurrent,
   onSaved,
   close,
 }: Scope & { close: () => void }) {
@@ -45,10 +52,13 @@ function LabImportDialog({
   const [openPage, setOpenPage] = useState<number>();
   const request = useFileRead();
   const stacked = useWindowDimensions().width < 640;
-  const approval = proposal ? labApproval(rows, proposal.revision) : null;
+  const [acknowledged, setAcknowledged] = useState(false);
+  const approval = proposal ? labApproval(rows, proposal, acknowledged) : null;
   const save = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: NonNullable<typeof approval> }) =>
-      hub.clinical.approveExtractedLabs(patientId, id, input),
+    mutationFn: ({ id, input }: { id: string; input: NonNullable<typeof approval> }) => {
+      assertEncounterCurrent();
+      return hub.clinical.approveExtractedLabs(patientId, id, input);
+    },
     onSuccess: async () => {
       await onSaved();
       close();
@@ -68,13 +78,17 @@ function LabImportDialog({
     setError("");
     save.reset();
     const work = async () => {
+      assertEncounterCurrent();
       const file = await chooseLabReport(hub);
       if (!file || signal.aborted) return;
+      assertEncounterCurrent();
       if (proposal?.rows.length) await discard(proposal.proposalId);
       if (signal.aborted) return;
       setProposal(undefined);
       setRows([]);
+      setAcknowledged(false);
       setOpenPage(undefined);
+      assertEncounterCurrent();
       const result = await hub.clinical.extractLabs(
         patientId,
         {
@@ -87,6 +101,12 @@ function LabImportDialog({
       if (signal.aborted) {
         if (result.rows.length) void discard(result.proposalId);
         return;
+      }
+      try {
+        assertEncounterCurrent();
+      } catch (cause) {
+        if (result.rows.length) void discard(result.proposalId);
+        throw cause;
       }
       setProposal(result);
       setRows(reviewRows(result));
@@ -132,7 +152,7 @@ function LabImportDialog({
         onPress={() => void choose()}
       />
       <SwitchRow
-        label="Revisar rótulos incomuns com IA após desidentificação local (nuvem ZDR)"
+        label="Revisar rótulos incomuns com IA local ou enviar só rótulos pseudonimizados à nuvem sem retenção configurada"
         value={refineLabels}
         onValueChange={setRefineLabels}
         disabled={reading || save.isPending}
@@ -159,6 +179,23 @@ function LabImportDialog({
               <Message>
                 Ao confirmar, o laudo original será arquivado com os exames selecionados.
               </Message>
+              <Message>Inclua somente os resultados atuais que você conferiu no original.</Message>
+              {labReviewNotices(proposal).map((notice) => (
+                <Message key={notice} muted>
+                  {notice}
+                </Message>
+              ))}
+              {proposal.reviewSummary.unlistedNotices > 0 && (
+                <Message>{`Mais ${proposal.reviewSummary.unlistedNotices} avisos não exibidos. Confira as páginas acima.`}</Message>
+              )}
+              {labReviewNeedsPartialAcknowledgement(proposal.reviewSummary) && (
+                <SwitchRow
+                  label="Conferi a leitura parcial e as omissões no original."
+                  value={acknowledged}
+                  disabled={save.isPending}
+                  onValueChange={setAcknowledged}
+                />
+              )}
               {!rows.length && (
                 <Message>
                   Nenhum exame compatível foi reconhecido. Confira o texto do laudo.
@@ -175,6 +212,14 @@ function LabImportDialog({
                   <Message
                     muted
                   >{`Página ${source.evidence.page} · ${source.evidence.excerpt}`}</Message>
+                  {source.priorResultText && (
+                    <Message muted>{`Anterior (não importado): ${source.priorResultText}`}</Message>
+                  )}
+                  {source.referenceRange && (
+                    <Message
+                      muted
+                    >{`Referência (não importada): ${source.referenceRange}`}</Message>
+                  )}
                   {source.collectionEvidence && (
                     <Message
                       muted
@@ -193,7 +238,9 @@ function LabImportDialog({
                         value={unit}
                         editable={!save.isPending}
                         error={
-                          source.unit === null && !unit ? "Unidade ausente no laudo." : undefined
+                          !labUnitCompatible(source.analyte, source.value, unit)
+                            ? "Confira a unidade no laudo."
+                            : undefined
                         }
                         onChangeText={(text) => edit(source.id, { unit: text })}
                       />

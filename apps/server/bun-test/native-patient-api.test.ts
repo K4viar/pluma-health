@@ -114,6 +114,22 @@ test("native HTTP enforces unlock/setup/auth gates, concurrent initial admin rac
   expect((await api.get("/api/patients")).status).toBe(423);
   expect((await api.post("/api/auth/sign-up/email", admin)).status).toBe(403);
   expect((await api.post("/api/vault/create", { passphrase: "short" })).status).toBe(400);
+  expect(
+    (
+      await api.post("/api/vault/create", {
+        masterPassword: passphrase,
+        profile: { name: admin.name },
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await api.post("/api/vault/create", {
+        passphrase,
+        profile: { ...admin, password: passphrase },
+      })
+    ).status,
+  ).toBe(400);
   expect((await api.post("/api/vault/create", { passphrase })).status).toBe(201);
   expect((await api.post("/api/vault/create", { passphrase })).status).toBe(409);
   expect(await (await api.get("/api/setup/status")).json()).toEqual({ needsSetup: true });

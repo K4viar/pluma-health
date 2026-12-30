@@ -20,6 +20,7 @@ import {
   CalculatorSegmentedControl,
   CalculatorResultNavigation,
   useAsyncClinicalEvaluation,
+  CalculatorChartSkeleton,
 } from "../../../../shared/components/calculator/index";
 import CopyButton from "../../../../shared/components/ui/CopyButton";
 import { AAP_RISK_FACTOR_LABELS } from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
@@ -76,9 +77,10 @@ const RESULT_TONE_BY_URGENCY: Record<UrgencyLevel, "success" | "info" | "warning
 
 interface AapModeProps {
   shared: SharedBilirubinState;
+  version: string;
 }
 
-export default function AapMode({ shared }: AapModeProps) {
+export default function AapMode({ shared, version }: AapModeProps) {
   const {
     ga,
     setGa,
@@ -177,7 +179,7 @@ export default function AapMode({ shared }: AapModeProps) {
         : "Não disponível (apenas uma medição)";
 
     const lines = [
-      `Resumo de Tratamento — AAP 2022`,
+      `Resumo de Tratamento — AAP 2022 (versão ${version})`,
       "",
       "RESUMO DO PACIENTE:",
       `Idade Gestacional: ${ga ?? "não informada"} semanas`,
@@ -201,7 +203,9 @@ export default function AapMode({ shared }: AapModeProps) {
       ),
       ...clinicalResult.interpretation.warnings.map((warning) => `- ${warning.message}`),
       "",
-      `Gerado por MedCalc (${dateStr})`,
+      "Fonte: Kemper AR, et al. Clinical Practice Guideline Revision: Management of Hyperbilirubinemia in the Newborn Infant 35 or More Weeks of Gestation. Pediatrics. 2022;150(3):e2022058859.",
+      "",
+      `Gerado por MedCalc — neonatal-bilirubin v${version} (${dateStr})`,
     ];
     return lines.join("\n");
   }, [
@@ -216,6 +220,7 @@ export default function AapMode({ shared }: AapModeProps) {
     activeExchangeThreshold,
     clinicalResult,
     evaluationReason,
+    version,
   ]);
 
   const reviewState = clinicalResult
@@ -517,7 +522,9 @@ export default function AapMode({ shared }: AapModeProps) {
             tone="periwinkle"
           >
             {chart?.ok && chart.value.protocol === "aap" ? (
-              <React.Suspense fallback={<output>Carregando gráfico…</output>}>
+              <React.Suspense
+                fallback={<CalculatorChartSkeleton label="Carregando gráfico de bilirrubina" />}
+              >
                 <ThresholdChart
                   chartMode="aap"
                   currentAgeHours={clinicalResult.latestMeasurement.ageHours}
@@ -526,8 +533,10 @@ export default function AapMode({ shared }: AapModeProps) {
                   exchange={chart.value.exchange}
                 />
               </React.Suspense>
+            ) : chart?.ok === false ? (
+              <p role="alert">{chart.reason}</p>
             ) : (
-              <p aria-live="polite">{chart?.ok === false ? chart.reason : "Carregando curva..."}</p>
+              <CalculatorChartSkeleton label="Carregando curva de bilirrubina" />
             )}
           </CalculatorChartPanel>
         ) : null}

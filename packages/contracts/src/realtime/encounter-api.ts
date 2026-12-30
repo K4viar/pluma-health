@@ -1,10 +1,10 @@
 import { Struct, Schema } from "effect";
-import { vitalSignsSchema } from "../clinical/clinical-summary";
+import { vitalSignsViewSchema } from "../clinical/clinical-summary";
 import { patientSafetyEntrySchema } from "../clinical/safety";
 import { AcceptedScoreFact } from "../medcalc/accepted-score";
 import { ComputableScoreCard } from "../medcalc/extraction";
-import { LabValue, OcrLabSource } from "../ai/ocr";
-import { calendarDateSchema, isoDateTimeSchema } from "../shared";
+import { OcrLabSource } from "../ai/ocr";
+import { LabValue, LabMeasuredAt } from "../clinical/lab-measurement";
 import { TranscriptFinalPayload, TranscriptSpeaker } from "./audio-stream";
 import { prescriptionSchema, prescriptionWarningOverrideSchema } from "../clinical/prescription";
 import { NativeRevisionSchema } from "../native-patient";
@@ -44,7 +44,10 @@ export const ApprovePrescriptionInput = Schema.Struct({
   warningOverride: Schema.optional(prescriptionWarningOverrideSchema),
 });
 export const ApprovedPrescription = prescriptionSchema;
-export const CommitYjsInput = Schema.Struct({ expectedUpdatedAt: DateTimeString });
+export const CommitYjsInput = Schema.Struct({
+  expectedUpdatedAt: DateTimeString,
+  scribeReceiptIds: Schema.optionalKey(Schema.Array(UuidString).check(Schema.isMaxLength(32))),
+});
 export const EncounterCaptureSession = Schema.Struct({
   token: Schema.String,
   expiresAt: DateTimeString,
@@ -149,30 +152,39 @@ export const EncounterLabResult = Schema.Struct({
   analyte: Schema.NonEmptyString,
   value: LabValue,
   unit: Schema.NullOr(Schema.NonEmptyString),
-  measuredAt: Schema.Union([isoDateTimeSchema, calendarDateSchema]),
+  measuredAt: LabMeasuredAt,
   ocrSource: Schema.optional(OcrLabSource),
 });
 
+const pendingLabConflict = Schema.Struct({
+  analytes: Schema.Array(Schema.NonEmptyString),
+  alternativeHeads: Schema.Array(NativeRevisionSchema.fields.head),
+});
 export const VersionedEncounterLabResult = EncounterLabResult.pipe(
-  Schema.fieldsAssign({ revision: NativeRevisionSchema.fields.version }),
+  Schema.fieldsAssign({
+    revision: NativeRevisionSchema.fields.version,
+    sourceHead: Schema.optionalKey(NativeRevisionSchema.fields.head),
+    pendingConflict: Schema.optionalKey(pendingLabConflict),
+  }),
 );
 
 export const CreateLabResultInput = Schema.Struct({
   requestId: Schema.optional(UuidString),
   consultationId: Schema.optional(Schema.NullOr(UuidString)),
   analyte: Schema.NonEmptyString,
-  value: Schema.Finite.check(Schema.isGreaterThan(0)),
-  unit: Schema.NonEmptyString,
-  measuredAt: Schema.optional(isoDateTimeSchema),
+  value: LabValue,
+  unit: Schema.NullOr(Schema.NonEmptyString),
+  measuredAt: Schema.optional(LabMeasuredAt),
 });
 
 export const CorrectLabResultInput = Schema.Struct({
   requestId: Schema.optional(UuidString),
   expectedRevision: NativeRevisionSchema.fields.version,
+  expectedSourceHead: Schema.optionalKey(NativeRevisionSchema.fields.head),
   analyte: Schema.optional(Schema.NonEmptyString),
   value: Schema.optional(LabValue),
   unit: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
-  measuredAt: Schema.optional(Schema.Union([isoDateTimeSchema, calendarDateSchema])),
+  measuredAt: Schema.optional(LabMeasuredAt),
   reason: Schema.Trim.check(Schema.isMinLength(3), Schema.isMaxLength(500)),
 }).check(
   Schema.makeFilter((value) =>
@@ -201,7 +213,7 @@ export type ResolveAcousticUncertaintyInput = typeof ResolveAcousticUncertaintyI
 export const PatientLongitudinalContext = Schema.Struct({
   labs: Schema.Array(VersionedEncounterLabResult),
   latestCreatinine: Schema.NullOr(VersionedEncounterLabResult),
-  vitals: Schema.Array(vitalSignsSchema),
+  vitals: Schema.Array(vitalSignsViewSchema),
   activeAllergies: Schema.Array(patientSafetyEntrySchema),
   activeMedications: Schema.Array(patientSafetyEntrySchema),
   acceptedScores: Schema.Array(AcceptedEncounterScore),

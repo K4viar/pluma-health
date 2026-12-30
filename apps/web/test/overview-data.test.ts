@@ -6,6 +6,7 @@ import {
   labTrends,
   vitalTrends,
   latestVitalValues,
+  vitalSummarySourceVersion,
 } from "../src/features/patient-detail/overview-data";
 
 const vital = (id: string, takenAt: string, values: Partial<VitalSigns>): VitalSigns => ({
@@ -77,6 +78,33 @@ test("latest laboratory values preserve distinct units, distinct analytes, and d
   ]);
 });
 
+test("latest results keep input order across tied series after replacing older candidate days", () => {
+  const first = lab("first", "2026-01-12T11:00:00", "mg/dL");
+  const sameTime = lab("second", first.measuredAt, null, "glucose");
+  const earlier = lab("third", "2026-01-12T08:00:00", "mg/dL");
+  const sameTimeAgain = lab("fourth", first.measuredAt, "mg/dL");
+  const dateOnly = lab("fifth", "2026-01-12", "mg/dL");
+  const input = [
+    lab("old", "2025-12-30", null, "glucose"),
+    first,
+    sameTime,
+    earlier,
+    sameTimeAgain,
+    lab("older", "2026-01-11", "mg/dL"),
+    dateOnly,
+    lab("oldest", "2024-11-10", "mg/dL"),
+  ];
+  const winners = [first, sameTime, earlier, sameTimeAgain, dateOnly].toSorted(
+    (a, b) => Date.parse(b.measuredAt) - Date.parse(a.measuredAt),
+  );
+  expect(latestMeasurements(input)).toEqual(winners);
+  expect(latestMeasurements(input.filter((entry) => entry !== dateOnly))).toEqual([
+    first,
+    sameTime,
+    sameTimeAgain,
+  ]);
+});
+
 test("large trends retain original values and separate units and calendar dates", () => {
   const labs = Array.from({ length: 500 }, (_, index) => ({
     ...lab(
@@ -103,4 +131,16 @@ test("large trends retain original values and separate units and calendar dates"
     ["PAD", [80, 85]],
     ["Peso", [70, 71]],
   ]);
+});
+
+test("summary freshness follows vital corrections, including a hub without exposed revisions", () => {
+  const original = vital("same", "2026-12-01T12:00:00Z", { bloodPressure: "180/110" });
+  const corrected = { ...original, bloodPressure: "120/80" };
+  expect(vitalSummarySourceVersion([{ ...corrected, revision: 2 }])).not.toEqual(
+    vitalSummarySourceVersion([{ ...original, revision: 1 }]),
+  );
+  expect(vitalSummarySourceVersion([corrected])).not.toEqual(vitalSummarySourceVersion([original]));
+  expect(vitalSummarySourceVersion([{ ...corrected }])).toEqual(
+    vitalSummarySourceVersion([corrected]),
+  );
 });

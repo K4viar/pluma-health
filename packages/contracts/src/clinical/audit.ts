@@ -22,6 +22,7 @@ const auditEventTypeSchema = Schema.Union([
     "appointment.updated",
     "clinicalSummary.updated",
     "vitalSigns.created",
+    "vitalSigns.corrected",
     "prescription.created",
     "prescription.warningAcknowledged",
     "prescription.updated",
@@ -56,7 +57,7 @@ const auditEventTypeSchema = Schema.Union([
   ),
 ]);
 
-const auditEntityTypeSchema = Schema.Literals([
+export const auditEntityTypeSchema = Schema.Literals([
   "user",
   "patient",
   "consultation",
@@ -66,6 +67,7 @@ const auditEntityTypeSchema = Schema.Literals([
   "savedPrompt",
   "assistantMemory",
   "knowledgeDocument",
+  "clinicalLibraryReview",
   "assistantThread",
   "clinicService",
   "clinicLocation",
@@ -83,6 +85,7 @@ const auditEntityTypeSchema = Schema.Literals([
   "googleCalendarBinding",
   "prescription",
   "examRequest",
+  "examOrderItem",
   "patientDocument",
   "patientSafetyEntry",
   "medicalCertificate",
@@ -93,6 +96,8 @@ const auditEntityTypeSchema = Schema.Literals([
   "vitalSigns",
   "labResult",
   "acceptedScore",
+  "scribeGeneration",
+  "scribeDecision",
   "transcriptFinal",
   "settings",
   "session",
@@ -120,6 +125,10 @@ export const auditEventListQuerySchema = Schema.Struct({
   patientId: Schema.optional(idSchema),
   actorUserId: Schema.optional(Schema.String),
   type: Schema.optional(auditEventTypeSchema),
+  entityType: Schema.optional(auditEntityTypeSchema),
+  search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  excludeReads: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literals(["true", "false"])])),
+  cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(160))),
   from: Schema.optional(isoDateTimeSchema),
   to: Schema.optional(isoDateTimeSchema),
   limit: withFieldDefault(
@@ -134,6 +143,8 @@ export const auditEventListQuerySchema = Schema.Struct({
 
 export const auditEventListOutputSchema = Schema.Struct({
   auditEvents: Schema.Array(auditEventSchema).pipe(Schema.mutable),
+  nextCursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  hasMore: Schema.optionalKey(Schema.Boolean),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export type AuditEventType = Schema.Schema.Type<typeof auditEventTypeSchema>;

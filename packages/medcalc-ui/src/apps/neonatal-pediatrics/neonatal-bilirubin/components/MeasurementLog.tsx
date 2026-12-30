@@ -14,8 +14,13 @@ import {
   calculatorLegendClassName,
   cx,
 } from "../../../../shared/components/calculator/index";
-import { parseFiniteNumber, parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import { ageHours as toAgeHours } from "@pluma/medcalc-core/shared/lib/units";
+import {
+  BILIRUBIN_MAX_AGE_HOURS,
+  BILIRUBIN_MAX_MG_DL,
+  parseBilirubinAgeHours,
+  parseBilirubinValue,
+} from "@pluma/medcalc-presentation/instruments/neonatal-bilirubin";
 
 import { createMeasurement, getLatestMeasurement, sortMeasurementsByAge } from "../lib/sharedState";
 import {
@@ -64,17 +69,16 @@ export default function MeasurementLog({
     pendingAgeFocusRef.current = null;
     document.getElementById(`measurement-age-${id}`)?.focus();
   }, [measurements, measurementAgeDrafts]);
+  const parsedBilirubin = parseBilirubinValue(currentValue);
   const { fieldProps, resetTouchedFields } = useFormFieldErrors({
-    bilirubin:
-      currentValue.trim() !== "" && parsePositiveNumber(currentValue) === null
-        ? "Bilirrubina: informe um número válido maior que zero em mg/dL."
-        : undefined,
+    bilirubin: parsedBilirubin.error,
   });
   const hasExplicitAge = Boolean(birthDateTime) || (days !== "" && hours !== "");
   const canAddMeasurement =
-    parsePositiveNumber(currentValue) !== null &&
+    parsedBilirubin.value !== null &&
     ageHours !== null &&
     ageHours >= 0 &&
+    ageHours <= BILIRUBIN_MAX_AGE_HOURS &&
     hasExplicitAge;
 
   const handleAddMeasurement = () => {
@@ -122,8 +126,8 @@ export default function MeasurementLog({
   const handleApplyMeasurementAge = (id: string) => {
     const rawValue = measurementAgeDrafts[id];
     if (rawValue === undefined) return;
-    const nextAge = parseFiniteNumber(rawValue);
-    if (nextAge === null || nextAge < 0) return;
+    const nextAge = parseBilirubinAgeHours(rawValue).value;
+    if (nextAge === null) return;
 
     pendingAgeFocusRef.current = id;
     handleUpdateMeasurementAge(id, nextAge);
@@ -161,6 +165,7 @@ export default function MeasurementLog({
                 data-testid="bilirubin-value-input"
                 inputMode="decimal"
                 min={0}
+                max={BILIRUBIN_MAX_MG_DL}
                 step="0.1"
                 placeholder="Ex: 8.5"
                 value={currentValue}
@@ -206,8 +211,10 @@ export default function MeasurementLog({
                 const isSelected = highlightedId === measurement.id;
                 const ageDraft = measurementAgeDrafts[measurement.id];
                 const hasAgeDraft = ageDraft !== undefined;
-                const parsedDraftAge = ageDraft === undefined ? null : parseFiniteNumber(ageDraft);
-                const canApplyAgeDraft = parsedDraftAge !== null && parsedDraftAge >= 0;
+                const parsedAgeDraft =
+                  ageDraft === undefined ? null : parseBilirubinAgeHours(ageDraft);
+                const parsedDraftAge = parsedAgeDraft?.value ?? null;
+                const canApplyAgeDraft = parsedDraftAge !== null;
                 const ageStatusId = `measurement-age-status-${measurement.id}`;
 
                 return (
@@ -241,7 +248,7 @@ export default function MeasurementLog({
                           aria-label={`Idade em horas da medição ${measurement.value.toFixed(1)} mg/dL`}
                           inputMode="decimal"
                           min={0}
-                          max={720}
+                          max={BILIRUBIN_MAX_AGE_HOURS}
                           step="any"
                           size="compact"
                           value={ageDraft ?? String(measurement.ageHours)}
@@ -268,7 +275,7 @@ export default function MeasurementLog({
                           >
                             {canApplyAgeDraft
                               ? `Rascunho pendente: ${parsedDraftAge} h. Idade vigente: ${measurement.ageHours} h.`
-                              : `Edição não aplicada. Idade vigente: ${measurement.ageHours} h. Informe um número finito não negativo.`}
+                              : `Edição não aplicada. Idade vigente: ${measurement.ageHours} h. ${parsedAgeDraft?.error ?? `Informe um número entre 0 e ${BILIRUBIN_MAX_AGE_HOURS} horas.`}`}
                           </output>
                           <CalculatorActionButton
                             size="sm"

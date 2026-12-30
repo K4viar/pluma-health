@@ -1,3 +1,5 @@
+import { ScribeGrounding } from "./scribe-claim";
+export { ScribeClaim, ScribeClaimEvidence, ScribeGrounding } from "./scribe-claim";
 import { Schema } from "effect";
 import { SemanticFieldReview } from "./semantic-fields";
 import { acousticProposalReviewFields } from "../realtime/acoustic-review";
@@ -19,9 +21,12 @@ export type SourceConflict = Schema.Schema.Type<typeof SourceConflict>;
 export const ScribeDraftProposal = Schema.Struct({
   ...acousticProposalReviewFields,
   proposalId: ProposalId,
+  aiChoiceAt: Schema.optional(Schema.NullOr(isoDateTimeSchema)),
   encounterId: EncounterId,
   patientId: PatientId,
   generation: Schema.Literals(["sources", "model"]),
+  grounding: Schema.optionalKey(ScribeGrounding),
+  // Presentation preview for old records and acoustic review; never an insertion authority.
   sections: Schema.Record(Schema.String, Schema.String),
   fieldReviews: Schema.optional(Schema.Record(Schema.String, SemanticFieldReview)),
   conflicts: Schema.Array(SourceConflict),

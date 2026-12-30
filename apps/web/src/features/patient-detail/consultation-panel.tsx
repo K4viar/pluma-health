@@ -1,21 +1,19 @@
+import { ScribeReviewHistory } from "./scribe-review-history";
 import {
   clinicalReviewFields,
   clinicalReviewOptions,
   type RxSuggestionContext,
 } from "@pluma/client-runtime/rx-library";
-import {
-  clinicalTemplateFields,
-  clinicalTemplateFieldKey,
-  readClinicalTemplateField,
-  countClinicalTemplateFields,
-  hasClinicalTemplatePolicy,
-  richTextToPlainText,
-} from "@pluma/shared/rich-text";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
 import { useToast } from "@pluma/ui";
 import type { RefObject } from "react";
 import { withAsyncCleanup } from "../../lib/async-cleanup";
 import { readRichText, toEditorContent } from "../../lib/rich-text";
-import { listLibraryTemplates, recordLibraryTemplateUse } from "../../lib/api/library";
+import {
+  getLibraryTemplate,
+  listLibraryTemplates,
+  recordLibraryTemplateUse,
+} from "../../lib/api/library";
 import type { UseQueryResult } from "@tanstack/react-query";
 import {
   consultationAllowsAi,
@@ -38,10 +36,10 @@ import {
   useImperativeHandle,
   type Ref,
 } from "react";
-import type { Editor, EditorEvents, JSONContent } from "@tiptap/react";
+import type { Editor, EditorEvents } from "@tiptap/react";
 import type { EncounterRealtimeClient } from "@pluma/client-runtime";
 import type { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
-import { ClinicalEditor } from "../../components/clinical-editor";
+import { ClinicalEditor, flushClinicalEditor } from "../../components/clinical-editor";
 import { useConfirmDialog } from "../../components/confirm-dialog";
 import {
   ActivityIcon,
@@ -58,14 +56,23 @@ import {
   type getEncounterDraft,
   clinicalApi,
   completeConsultation,
+  getConsultation,
   getSession,
-  listConsultations,
+  type listConsultations,
   queryKeys,
   saveEncounterDraft,
   updateConsultation,
 } from "../../lib/api";
 import { consultationDraftLabel } from "./helpers";
-import { scribeSectionBlocks } from "@pluma/client-runtime/acoustic-review";
+import {
+  collectPendingScribeReceiptIds,
+  finishNoteReceipts,
+  insertScribeDecision,
+  scribeNoteVersion,
+  withheldScribeReceiptIds,
+  withheldScribeReceiptsNotice,
+  type ReviewDestination,
+} from "@pluma/client-runtime/scribe-review";
 import { getAccessEpoch } from "../../lib/access-scope";
 import { structureClinicalNote } from "../../lib/clinical-note-structuring";
 import {
@@ -73,7 +80,8 @@ import {
   buildClinicalEditorVariables,
   buildClinicalVariableMap,
   resolveTemplateVariables,
-} from "../../lib/template-variables";
+} from "@pluma/client-runtime/template-sections";
+import { ClinicalDraftShortcut, ReturnPlanCopy } from "./return-plan-copy";
 import { EncounterCompletionReview } from "./encounter-completion-review";
 import type { Patient } from "./types";
 
@@ -119,6 +127,8 @@ async function persistEncounterDraft(input: EncounterDraftPersistence): Promise<
     return;
   }
 
+  const epoch = getAccessEpoch();
+  const draftKey = queryKeys.encounterDraft(encounterId);
   const capturedVersion = editVersionRef.current;
   setDraftStatus("saving");
   setDraftError(null);
@@ -136,9 +146,11 @@ async function persistEncounterDraft(input: EncounterDraftPersistence): Promise<
     async () => {
       try {
         const saved = await request;
+        if (epoch === null || epoch !== getAccessEpoch())
+          throw new Error("O acesso ao atendimento mudou.");
         draftRevisionRef.current = saved.revision;
         savedDraftVersionRef.current = capturedVersion;
-        queryClient.setQueryData(queryKeys.encounterDraft(encounterId), { draft: saved });
+        queryClient.setQueryData(draftKey, { draft: saved });
         if (editVersionRef.current === capturedVersion) {
           setDraftStatus("autosaved");
         } else {
@@ -161,7 +173,7 @@ async function persistEncounterDraft(input: EncounterDraftPersistence): Promise<
 }
 
 export interface EncounterNoteActions {
-  applyScribe: (proposal: ScribeDraftProposal) => boolean;
+  scribeDestination: (proposal: ScribeDraftProposal) => ReviewDestination | null;
   append: (lines: string[]) => boolean;
   insertScore: (summary: string) => boolean;
   canEdit: () => boolean;
@@ -309,6 +321,7 @@ function EncounterNoteEditor({
   const initializedEditor = useRef<Editor | null>(null);
   const [dirty, setDirty] = useState(Boolean(initialDraft));
   const [protectingBeforeLeave, setProtectingBeforeLeave] = useState(false);
+  const [scribeWithheldNotice, setScribeWithheldNotice] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<DraftStatus>(initialDraft ? "recovered" : "saved");
   const [draftError, setDraftError] = useState<string | null>(null);
   const [editVersion, setEditVersion] = useState(initialDraft ? 1 : 0);
@@ -360,7 +373,8 @@ function EncounterNoteEditor({
   }, [review, summaryExpanded, view]);
 
   const saveMutation = useMutation({
-    mutationFn: async (complete: boolean) => {
+    onMutate: () => setScribeWithheldNotice(null),
+    mutationFn: async (complete: boolean): Promise<readonly string[]> => {
       if (savingRef.current) throw new Error("O salvamento já está em andamento.");
       if (!canWrite) throw new Error("Você não tem permissão para alterar a evolução.");
       if (!editor || !realtime || realtime.getConnectionState() !== "connected")
@@ -379,19 +393,56 @@ function EncounterNoteEditor({
       const reviewedRichContent = readRichText(editor.getJSON());
       const plainText = realtime.doc.getText("note").toString();
       const draftKey = queryKeys.encounterDraft(encounter.id);
+      const consultationsKey = queryKeys.consultations(encounter.patientId);
+      let finalConsultation: Consultation | null = null;
+      let withheldReceiptIds: string[] = [];
       await withAsyncCleanup(
         async () => {
           await pendingDraftRef.current;
-          if (epoch !== getAccessEpoch() || realtime.getConnectionState() !== "connected")
+          if (
+            epoch === null ||
+            epoch !== getAccessEpoch() ||
+            realtime.getConnectionState() !== "connected"
+          )
             throw new Error("O editor perdeu a conexão antes do salvamento.");
+          const receiptIds = await collectPendingScribeReceiptIds(
+            realtime.doc,
+            { epoch, choiceAt: encounter.aiPreferenceRecordedAt ?? null },
+            encounter.id,
+            encounter.patientId,
+            () => clinicalApi.scribeReceipts(encounter.id),
+          );
           const snapshot = await clinicalApi.commitYjsSnapshot(encounter.id, {
             expectedUpdatedAt: encounter.updatedAt,
+            ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),
           });
-          const { consultations } = await listConsultations(encounter.patientId);
+          withheldReceiptIds = withheldScribeReceiptIds(
+            receiptIds,
+            snapshot.recordedScribeReceiptIds,
+          );
+          if (receiptIds.length) {
+            finishNoteReceipts(realtime.doc, receiptIds);
+            void queryClient.invalidateQueries({
+              queryKey: [...queryKeys.reviewedEncounterProposal(encounter.id, "scribe-receipts")],
+            });
+          }
+          const persistedAfterSnapshot = await getConsultation(encounter.id).then(
+            ({ consultation }) => consultation,
+            (error: unknown) => {
+              if (
+                typeof error === "object" &&
+                error !== null &&
+                "status" in error &&
+                error.status === 404
+              )
+                return null;
+              throw error;
+            },
+          );
           if (epoch !== getAccessEpoch()) throw new Error("O acesso ao atendimento mudou.");
-          const persistedAfterSnapshot = consultations.find((item) => item.id === encounter.id);
           if (
             !persistedAfterSnapshot ||
+            persistedAfterSnapshot.patientId !== encounter.patientId ||
             persistedAfterSnapshot.status !== "in_progress" ||
             persistedAfterSnapshot.yjsSnapshotBlobId !== snapshot.snapshotBlobId ||
             persistedAfterSnapshot.title !== encounter.title ||
@@ -429,6 +480,7 @@ function EncounterNoteEditor({
             expectedUpdatedAt: persistedAfterSnapshot.updatedAt,
             expectedDraftRevision: draftRevisionRef.current,
           });
+          finalConsultation = saved;
           draftRevisionRef.current = null;
           savedDraftVersionRef.current = version;
           queryClient.setQueryData(draftKey, { draft: null });
@@ -447,36 +499,81 @@ function EncounterNoteEditor({
               !editor.state.doc.eq(editorDocument(editor, reviewedRichContent))
             )
               throw new Error("A evolução mudou durante o salvamento. Revise antes de concluir.");
-            await completeConsultation(encounter.id, { expectedUpdatedAt: saved.updatedAt });
+            const { consultation: completed } = await completeConsultation(encounter.id, {
+              expectedUpdatedAt: saved.updatedAt,
+            });
+            finalConsultation = completed;
           }
         },
         async () => {
           savingRef.current = false;
+          if (finalConsultation && epoch === getAccessEpoch()) {
+            const committed = finalConsultation;
+            let updatedInPlace = false;
+            queryClient.setQueryData<Awaited<ReturnType<typeof listConsultations>>>(
+              consultationsKey,
+              (current) => {
+                if (!current) return current;
+                updatedInPlace = true;
+                const replaced = current.consultations.some((item) => item.id === committed.id);
+                return {
+                  consultations: replaced
+                    ? current.consultations.map((item) =>
+                        item.id === committed.id ? committed : item,
+                      )
+                    : [committed, ...current.consultations],
+                };
+              },
+            );
+            if (updatedInPlace) {
+              if (complete) {
+                void Promise.all([
+                  queryClient.invalidateQueries({ queryKey: queryKeys.dashboard }),
+                  queryClient.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.clinicalSummary(encounter.patientId),
+                  }),
+                ]);
+              }
+              return;
+            }
+          }
           await onSaved();
         },
       );
+      return withheldReceiptIds;
     },
-    onSuccess: (_, complete) => {
+    onSuccess: (withheld, complete) => {
+      if (withheld.length) {
+        const notice = withheldScribeReceiptsNotice(withheld.length);
+        setScribeWithheldNotice(notice);
+        if (complete) toast({ title: notice, tone: "warning" });
+      }
       if (complete) review?.onClose();
     },
   });
 
-  const persistDraft = useCallback(
-    () =>
-      persistEncounterDraft({
-        encounterId: encounter.id,
-        queryClient,
-        savingRef,
-        editVersionRef,
-        savedDraftVersionRef,
-        pendingDraftRef,
-        latestDraftRef,
-        draftRevisionRef,
-        setDraftStatus,
-        setDraftError,
-      }),
-    [encounter.id, queryClient],
-  );
+  const persistDraft = useCallback(() => {
+    // The editor coalesces serialization; a draft write must never capture
+    // the snapshot from before the last keystrokes.
+    const flushed = flushClinicalEditor(editor);
+    if (flushed) {
+      latestDraftRef.current = { ...latestDraftRef.current, richTextContentJson: flushed };
+      setContent(flushed);
+    }
+    return persistEncounterDraft({
+      encounterId: encounter.id,
+      queryClient,
+      savingRef,
+      editVersionRef,
+      savedDraftVersionRef,
+      pendingDraftRef,
+      latestDraftRef,
+      draftRevisionRef,
+      setDraftStatus,
+      setDraftError,
+    });
+  }, [encounter.id, queryClient, editor]);
 
   useEffect(() => {
     if (saveMutation.isPending || editVersion <= savedDraftVersionRef.current) {
@@ -487,6 +584,15 @@ function EncounterNoteEditor({
     }, 600);
     return () => window.clearTimeout(timeout);
   }, [editVersion, persistDraft, saveMutation.isPending]);
+
+  const markDirty = () => {
+    const version = editVersionRef.current + 1;
+    editVersionRef.current = version;
+    setEditVersion(version);
+    setDirty(true);
+    setDraftStatus("unsaved");
+    setDraftError(null);
+  };
 
   const canEdit = () =>
     Boolean(
@@ -510,6 +616,11 @@ function EncounterNoteEditor({
       ),
     );
   };
+  const manual = () => ({
+    motivo: latestDraftRef.current.reasonForEncounter,
+    avaliação: latestDraftRef.current.assessment,
+    conduta: latestDraftRef.current.plan,
+  });
   useImperativeHandle(actionsRef, () => ({
     canEdit,
     prepareProposals: async () => {
@@ -548,73 +659,33 @@ function EncounterNoteEditor({
           : [paragraph],
       );
     },
-    applyScribe: (proposal) => {
-      if (!editor || !canEdit() || (!proposal.fieldReviews && proposal.pendingReview?.length))
-        return false;
-      const original = readRichText(editor.getJSON());
-      const fields = clinicalTemplateFields(original);
-      if (countClinicalTemplateFields(original) || hasClinicalTemplatePolicy(original)) {
-        const replacements: { from: number; to: number; replacement: JSONContent[] }[] = [];
-        editor.state.doc.descendants((node, position) => {
-          const field = readClinicalTemplateField(node.toJSON());
-          if (!field || fields.filter(({ id }) => id === field.id).length !== 1) return;
-          const key = clinicalTemplateFieldKey(field);
-          const value = proposal.sections[key]?.trim();
-          if (
-            !value ||
-            (proposal.fieldReviews && proposal.fieldReviews[key]?.status !== "filled") ||
-            proposal.pendingReview?.some((item) => item.targetPath === key) ||
-            proposal.conflicts.some(({ field: conflict }) => conflict === key)
-          )
-            return;
-          const marks = node.marks.map((mark) => mark.toJSON());
-          const replacement = value
-            .split(/\r?\n/u)
-            .flatMap((text, index): JSONContent[] => [
-              ...(index ? [{ type: "hardBreak" }] : []),
-              ...(text ? [{ type: "text", text, marks }] : []),
-            ]);
-          replacements.push({ from: position, to: position + node.nodeSize, replacement });
-        });
-        if (!replacements.length) return false;
-        // Replace individual ranges, not the full Yjs document.
-        const transaction = editor.state.tr;
-        for (const { from, to, replacement } of replacements.toReversed()) {
-          transaction.replaceWith(
-            from,
-            to,
-            replacement.map((node) => editor.schema.nodeFromJSON(node)),
-          );
-        }
-        editor.view.dispatch(transaction);
-        return true;
-      }
-      // A semantic proposal that has no remaining matching fields is stale, not a free-text note.
-      if (Object.keys(proposal.sections).some((key) => / \[campo:[0-9a-f-]{36}\]$/iu.test(key)))
-        return false;
-      const blocks = scribeSectionBlocks(proposal, {
-        motivo: reasonForEncounter,
-        avaliação: assessment,
-        conduta: plan,
-        evolução: [editor.getText(), realtime?.doc.getText("note").toString()]
-          .filter(Boolean)
-          .join("\n"),
-      });
-      if (!blocks.length) return false;
-      return editor.commands.insertContentAt(
-        editor.state.doc.content.size,
-        blocks.flatMap(({ title: titleLocal, paragraphs }) => {
-          const nodes: JSONContent[] = [
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: titleLocal }] },
-          ];
-          return nodes.concat(
-            paragraphs.map((text) => ({
-              type: "paragraph",
-              content: [{ type: "text", text }],
-            })),
-          );
-        }),
-      );
+    scribeDestination: (draft) => {
+      if (
+        !realtime ||
+        !editor ||
+        !canEdit() ||
+        encounter.id !== draft.encounterId ||
+        encounter.patientId !== draft.patientId
+      )
+        return null;
+      const epoch = getAccessEpoch();
+      if (epoch === null) return null;
+      const scope = { epoch, choiceAt: encounter.aiPreferenceRecordedAt ?? null };
+      const version = scribeNoteVersion(realtime.doc, manual());
+      const current = () =>
+        canEdit() &&
+        scope.epoch === getAccessEpoch() &&
+        version === scribeNoteVersion(realtime.doc, manual());
+      return {
+        current,
+        insert: (result) => {
+          if (!current() || !insertScribeDecision(realtime.doc, draft, result, manual(), scope))
+            return false;
+          // The editor receives this local decision through Yjs, not a typing transaction.
+          markDirty();
+          return true;
+        },
+      };
     },
   }));
 
@@ -647,15 +718,6 @@ function EncounterNoteEditor({
     enableBeforeUnload: hasUnprotectedChanges,
   });
 
-  const markDirty = () => {
-    const version = editVersionRef.current + 1;
-    editVersionRef.current = version;
-    setEditVersion(version);
-    setDirty(true);
-    setDraftStatus("unsaved");
-    setDraftError(null);
-  };
-
   const handleEditorReady = useCallback(
     (next: Editor | null) => {
       setEditor(next);
@@ -685,9 +747,9 @@ function EncounterNoteEditor({
       return withAsyncCleanup(
         async () => {
           await pendingDraftRef.current?.catch(() => undefined);
-          const { consultations } = await listConsultations(encounter.patientId);
-          const saved = consultations.find(({ id }) => id === encounter.id);
-          if (!saved) throw new Error("Atendimento não encontrado.");
+          const { consultation: saved } = await getConsultation(encounter.id);
+          if (saved.patientId !== encounter.patientId)
+            throw new Error("Atendimento não encontrado.");
           await deleteEncounterDraft(encounter.id, draftRevisionRef.current);
           return saved;
         },
@@ -844,6 +906,34 @@ function EncounterNoteEditor({
               }}
             />
           </Field>
+          {canWrite && (
+            <>
+              <ClinicalDraftShortcut
+                encounterId={encounter.id}
+                patientId={encounter.patientId}
+                visitType={encounter.visitType}
+                assessment={assessment}
+                plan={plan}
+                disabled={saveMutation.isPending}
+                change={(field, value) => {
+                  if (field === "plan") setPlan(value);
+                  else setAssessment(value);
+                  markDirty();
+                }}
+              />
+              <ReturnPlanCopy
+                key={encounter.id}
+                consultationId={encounter.id}
+                patientId={encounter.patientId}
+                disabled={saveMutation.isPending}
+                plan={plan}
+                onApply={(value) => {
+                  setPlan(value);
+                  markDirty();
+                }}
+              />
+            </>
+          )}
         </div>
         <div
           hidden={view !== "information"}
@@ -862,6 +952,7 @@ function EncounterNoteEditor({
             <Input
               value={date}
               type="date"
+              lang="pt-BR"
               onChange={(event) => {
                 setDate(event.target.value);
                 setClinicalReview(undefined);
@@ -911,6 +1002,7 @@ function EncounterNoteEditor({
                 <ClinicalTemplatePicker
                   editor={editor}
                   disabled={!canWrite || saveMutation.isPending || recoverRichDraft}
+                  visitType={encounter.visitType ?? null}
                   context={variableContext}
                   label="Aplicar modelo de evolução"
                   placeholder="Modelo"
@@ -920,13 +1012,20 @@ function EncounterNoteEditor({
             </div>
             {synced && realtime ? (
               <ClinicalEditor
+                clinicalShortcuts
                 yjsDoc={realtime.doc}
                 editable={canWrite}
                 allowDictation={consultationAllowsAi(encounter.aiPreference)}
                 variables={editorVariables}
                 onReady={handleEditorReady}
-                onChange={(value, remote) => {
+                onChange={(value) => {
+                  latestDraftRef.current = {
+                    ...latestDraftRef.current,
+                    richTextContentJson: value,
+                  };
                   setContent(value);
+                }}
+                onEdit={(remote) => {
                   if (!remote) markDirty();
                 }}
               />
@@ -940,6 +1039,11 @@ function EncounterNoteEditor({
                 Evolução desconectada. Aguarde a reconexão para salvar no prontuário.
               </output>
             ) : null}
+            <ScribeReviewHistory
+              key={encounter.id}
+              encounterId={encounter.id}
+              patientId={encounter.patientId}
+            />
             {recoverRichDraft ? (
               <div className="mt-2 grid gap-2 rounded-md border border-clinical-warning p-3 text-sm">
                 <p>Há diferenças entre o rascunho protegido e a evolução compartilhada.</p>
@@ -983,6 +1087,11 @@ function EncounterNoteEditor({
             {(saveMutation.error ?? discardMutation.error)?.message}
           </p>
         ) : null}
+        {scribeWithheldNotice ? (
+          <output className="block text-sm text-clinical-warning-ink">
+            {scribeWithheldNotice}
+          </output>
+        ) : null}
         {draftError ? (
           <div
             className="rounded-md border border-clinical-border bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
@@ -1017,7 +1126,7 @@ function EncounterNoteEditor({
             </div>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2 border-t border-clinical-border py-2">
+        <div className="sticky bottom-0 z-[5] flex flex-wrap items-center gap-2 border-t border-clinical-border bg-clinical-surface py-2">
           <Button
             title="Salvar atendimento (Ctrl+S)"
             disabled={!canSave}
@@ -1113,7 +1222,9 @@ export function ClinicalTemplatePicker({
   label,
   placeholder,
   replacementPrompt,
+  visitType,
 }: {
+  visitType?: Consultation["visitType"];
   editor: Editor | null;
   context: Parameters<typeof buildClinicalVariableMap>[0] | undefined;
   disabled: boolean;
@@ -1130,13 +1241,57 @@ export function ClinicalTemplatePicker({
     queryFn: () => listLibraryTemplates(),
   });
   const [insertAtCursor, setInsertAtCursor] = useState(false);
-  const orderedTemplates = templates.data?.toSorted(
-    (a, b) =>
-      Number(b.isDefault) - Number(a.isDefault) || Number(b.isFavorite) - Number(a.isFavorite),
-  );
+  const [specialty, setSpecialty] = useState("");
+  const [notice, setNotice] = useState("");
+  const live = useRef<string | null>(null);
+  const stamp = JSON.stringify([
+    context?.patient.id,
+    context?.patient.revision.head,
+    context?.consultationDate,
+    context && buildClinicalVariableMap(context),
+    disabled,
+    visitType,
+  ]);
+  useLayoutEffect(() => {
+    live.current = stamp;
+    return () => {
+      live.current = null;
+    };
+  }, [stamp]);
+  const orderedTemplates = templates.data
+    ?.filter(
+      (item) =>
+        !item.purposeTemplate &&
+        (!specialty || item.specialty === specialty) &&
+        (!item.workflow ||
+          (visitType !== undefined &&
+            item.workflow.kind !== "exam_request" &&
+            (!("visitTypes" in item.workflow) ||
+              !item.workflow.visitTypes.length ||
+              (!!visitType && item.workflow.visitTypes.includes(visitType))))),
+    )
+    .toSorted(
+      (a, b) =>
+        Number(b.isDefault) - Number(a.isDefault) || Number(b.isFavorite) - Number(a.isFavorite),
+    );
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {notice && <p role="alert">{notice}</p>}
+      <Select
+        value={specialty}
+        aria-label="Especialidade do modelo"
+        onChange={(e) => setSpecialty(e.target.value)}
+      >
+        <option value="">Todas as especialidades</option>
+        {[...new Set(templates.data?.map((t) => t.specialty).filter(Boolean))]
+          .toSorted()
+          .map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+      </Select>
       <Select
         disabled={disabled || !editor || templates.isPending}
         aria-label={label}
@@ -1144,29 +1299,57 @@ export function ClinicalTemplatePicker({
         value=""
         onChange={async (event) => {
           const template = templates.data?.find(({ id }) => id === event.target.value);
-          if (!template || !editor || editor.isDestroyed) return;
-          if (
-            !insertAtCursor &&
-            !editor.isEmpty &&
-            !(await confirm({
-              title: replacementPrompt,
-              description: "O conteúdo atual será substituído pelo modelo selecionado.",
-              confirmLabel: "Substituir",
-              tone: "danger",
-            }))
-          )
-            return;
-          if (editor.isDestroyed || !editor.isEditable) return;
-
+          if (!template || template.purposeTemplate || !editor || editor.isDestroyed) return;
+          const doc = editor.state.doc,
+            cursor = editor.state.selection,
+            epoch = getAccessEpoch();
+          if (epoch === null || !template.contentRevision) return;
           const content = context
             ? resolveTemplateVariables(template.contentJson, buildClinicalVariableMap(context))
             : template.contentJson;
+          setNotice("");
+          if (
+            !(await confirm({
+              title:
+                !insertAtCursor && !editor.isEmpty
+                  ? replacementPrompt
+                  : "Conferir conteúdo do modelo",
+              description: richTextToPlainText(content) || "Estrutura sem texto clínico.",
+              confirmLabel:
+                !insertAtCursor && !editor.isEmpty ? "Substituir" : "Aplicar ao rascunho",
+              tone: !insertAtCursor && !editor.isEmpty ? "danger" : "primary",
+            }))
+          )
+            return;
+          const current = await getLibraryTemplate(template.id).catch((e: unknown) => {
+            setNotice(errorMessage(e));
+            return null;
+          });
+          if (!current) return;
+          {
+            if (
+              current.contentRevision !== template.contentRevision ||
+              epoch !== getAccessEpoch() ||
+              live.current !== stamp ||
+              editor.isDestroyed ||
+              !editor.isEditable ||
+              editor.state.doc !== doc ||
+              !editor.state.selection.eq(cursor)
+            ) {
+              setNotice("O contexto, o modelo ou a evolução mudou. Confira novamente.");
+              return;
+            }
+          }
           const nodes = toEditorContent(content).content;
           const applied = insertAtCursor
             ? nodes?.length &&
               editor.chain().focus().insertContentAt(editor.state.selection.from, nodes).run()
             : editor.commands.setContent(editorDocument(editor, content));
           if (applied) {
+            // Emit template replacement/insertion synchronously so controlled
+            // parent validation (pending AI fields, save/certify gates) updates
+            // immediately instead of waiting for the 250 ms coalesce timer.
+            flushClinicalEditor(editor);
             toast({
               title: insertAtCursor ? "Modelo inserido no cursor" : "Modelo aplicado",
               tone: "success",

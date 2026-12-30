@@ -26,6 +26,7 @@ import {
   CalculatorFormStatus,
   CalculatorResultNavigation,
   useAsyncClinicalEvaluation,
+  CalculatorChartSkeleton,
 } from "../../../../shared/components/calculator/index";
 import CopyButton from "../../../../shared/components/ui/CopyButton";
 import {
@@ -37,7 +38,12 @@ import MeasurementLog from "./MeasurementLog";
 import SampleResultNotices from "./SampleResultNotices";
 import SbpGestationalAgeSelector from "./SbpGestationalAgeSelector";
 import { buildTherapyInputFromSharedState } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/adapters";
-import { getSuspensionBadgeLabel, MEASURE_TYPE_LABELS, SUSPENSION_STATUS_LABELS } from "../content";
+import {
+  getSuspensionBadgeLabel,
+  MEASURE_TYPE_LABELS,
+  parseBilirubinIntegerInput,
+  SUSPENSION_STATUS_LABELS,
+} from "../content";
 import {
   evaluateNeonatalBilirubin,
   loadNeonatalBilirubinChart,
@@ -49,7 +55,6 @@ import {
 } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/types";
 import { parseBilirubinAgeFields } from "../lib/sharedState";
 import type { SbpGaBucket } from "@pluma/medcalc-core/apps/neonatal-pediatrics/neonatal-bilirubin/schema";
-import { parseFiniteNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 
 const ThresholdChart = React.lazy(() => import("./ThresholdChart"));
 
@@ -97,9 +102,10 @@ const RESULT_TONE_BY_URGENCY: Record<UrgencyLevel, "success" | "info" | "warning
 
 interface SbpModeProps {
   shared: SharedBilirubinState;
+  version: string;
 }
 
-export default function SbpMode({ shared }: SbpModeProps) {
+export default function SbpMode({ shared, version }: SbpModeProps) {
   const {
     ga,
     setGa,
@@ -128,13 +134,18 @@ export default function SbpMode({ shared }: SbpModeProps) {
 
   const [phototherapyStatus, setPhototherapyStatus] = React.useState<"yes" | "no" | null>(null);
 
+  const [gaDraft, setGaDraft] = React.useState(() => (ga === null ? "" : String(ga)));
   const [gestationalDays, setGestationalDays] = React.useState("");
+  const parsedGa = parseBilirubinIntegerInput(gaDraft, "Idade gestacional", { min: 22, max: 45 });
   const isPreterm = ga !== null && ga < 35;
   const factorOptions = isPreterm ? PRETERM_FACTORS : TERM_FACTORS;
-  const birthDays = isPreterm ? parseFiniteNumber(gestationalDays) : null;
+  const parsedBirthDays = isPreterm
+    ? parseBilirubinIntegerInput(gestationalDays, "Dias adicionais de gestação", { min: 0, max: 6 })
+    : { value: null, error: undefined };
+  const birthDays = parsedBirthDays.value;
   const chartInput = useMemo(
     () =>
-      ga === null
+      ga === null || parsedBirthDays.error
         ? null
         : {
             protocol: "sbp" as const,
@@ -142,7 +153,7 @@ export default function SbpMode({ shared }: SbpModeProps) {
             ...(birthDays === null ? {} : { birthGestationalDays: birthDays }),
             risk: { factors: epiRiskFactors, confirmedAbsent: isEpiRiskStatusConfirmed },
           },
-    [ga, birthDays, epiRiskFactors, isEpiRiskStatusConfirmed],
+    [ga, birthDays, parsedBirthDays.error, epiRiskFactors, isEpiRiskStatusConfirmed],
   );
   const { evaluation: chart } = useAsyncClinicalEvaluation(loadNeonatalBilirubinChart, chartInput);
   const isUnderPhototherapy = phototherapyStatus === null ? null : phototherapyStatus === "yes";
@@ -202,7 +213,7 @@ export default function SbpMode({ shared }: SbpModeProps) {
         : "Não disponível";
 
     const lines = [
-      `Resumo de Tratamento Clínico — SBP/MS 2021`,
+      `Resumo de Tratamento Clínico — SBP/MS 2021 (versão ${version})`,
       "",
       "RESUMO DO PACIENTE:",
       `Faixa gestacional de referência: ${gaLabel} semanas`,
@@ -227,7 +238,9 @@ export default function SbpMode({ shared }: SbpModeProps) {
       ),
       ...clinicalResult.interpretation.warnings.map((warning) => `- ${warning.message}`),
       "",
-      `Gerado por MedCalc (${dateStr})`,
+      "Fonte: Sociedade Brasileira de Pediatria (SBP). Hiperbilirrubinemia Indireta no Período Neonatal (Atualização 2021) / Ministério da Saúde.",
+      "",
+      `Gerado por MedCalc — neonatal-bilirubin v${version} (${dateStr})`,
     ];
     return lines.join("\n");
   }, [
@@ -243,23 +256,28 @@ export default function SbpMode({ shared }: SbpModeProps) {
     clinicalResult,
     evaluationReason,
     urgency,
+    version,
   ]);
 
   const reviewState = clinicalResult
     ? "current"
     : isLoading
       ? "calculating"
-      : evaluation && !evaluation.ok && !awaitingRiskConfirmation
+      : (evaluation && !evaluation.ok && !awaitingRiskConfirmation) ||
+          parsedGa.error ||
+          parsedBirthDays.error
         ? "invalid"
         : !risk && ga !== null && latestMeasurement
           ? "awaiting-confirmation"
           : "incomplete";
   const statusMessage =
-    !risk && ga !== null && latestMeasurement
+    parsedGa.error ??
+    parsedBirthDays.error ??
+    (!risk && ga !== null && latestMeasurement
       ? "Confirme os fatores agravantes ou sua ausência."
       : phototherapyStatus === null
         ? "Informe a idade gestacional, a idade da amostra, os fatores agravantes, a medição e o estado atual de fototerapia."
-        : evaluationReason;
+        : evaluationReason);
 
   return (
     <CalculatorGrid variant="aside-main">
@@ -267,12 +285,21 @@ export default function SbpMode({ shared }: SbpModeProps) {
         <CalculatorFormStatus
           state={reviewState}
           items={[
-            ...(ga === null
+            ...(ga === null || parsedGa.error
               ? [
                   {
-                    controlId: "ga-sbp-select",
+                    controlId: "sbp-birth-weeks",
                     label: "Idade gestacional",
-                    kind: "missing" as const,
+                    kind: gaDraft.trim() ? ("invalid" as const) : ("missing" as const),
+                  },
+                ]
+              : []),
+            ...(parsedBirthDays.error
+              ? [
+                  {
+                    controlId: "sbp-birth-days",
+                    label: "Dias adicionais de gestação",
+                    kind: "invalid" as const,
                   },
                 ]
               : []),
@@ -322,16 +349,24 @@ export default function SbpMode({ shared }: SbpModeProps) {
         <CalculatorPanel title="Dados Clínicos (SBP)" tone="sage">
           <form aria-label="Dados do paciente" className="space-y-3">
             <SbpGestationalAgeSelector
-              ga={ga}
+              gaDraft={gaDraft}
+              gaError={parsedGa.error}
+              showGestationalDays={isPreterm}
               gestationalDays={gestationalDays}
+              gestationalDaysError={parsedBirthDays.error}
               setGestationalDays={setGestationalDays}
-              setGa={(value) => {
-                if (isPreterm !== (value !== null && value < 35)) {
+              onGaDraftChange={(raw) => {
+                setGaDraft(raw);
+                const nextGa = parseBilirubinIntegerInput(raw, "Idade gestacional", {
+                  min: 22,
+                  max: 45,
+                }).value;
+                if (isPreterm !== (nextGa !== null && nextGa < 35)) {
                   setEpiRiskFactors(INITIAL_EPI_RISK_FACTORS);
                   setIsEpiRiskStatusConfirmed(false);
                   setGestationalDays("");
                 }
-                setGa(value);
+                setGa(nextGa);
               }}
             />
 
@@ -600,7 +635,9 @@ export default function SbpMode({ shared }: SbpModeProps) {
           tone="periwinkle"
         >
           {clinicalResult && chart?.ok && chart.value.protocol === "sbp" ? (
-            <React.Suspense fallback={<output>Carregando gráfico…</output>}>
+            <React.Suspense
+              fallback={<CalculatorChartSkeleton label="Carregando gráfico de bilirrubina" />}
+            >
               <ThresholdChart
                 chartMode="sbp"
                 stepThresholds={isPreterm}
@@ -610,8 +647,10 @@ export default function SbpMode({ shared }: SbpModeProps) {
                 exchange={chart.value.exchange}
               />
             </React.Suspense>
+          ) : clinicalResult && chart?.ok !== false ? (
+            <CalculatorChartSkeleton label="Carregando curva de bilirrubina" />
           ) : (
-            <p className="text-sm text-clinical-muted" aria-live="polite">
+            <p className="text-sm text-clinical-muted" role={clinicalResult ? "alert" : undefined}>
               {clinicalResult
                 ? chart?.ok === false
                   ? chart.reason

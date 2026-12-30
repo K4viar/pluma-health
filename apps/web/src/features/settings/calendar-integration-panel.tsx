@@ -18,11 +18,11 @@ import {
   Badge,
   Button,
   Field,
-  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 
 export function CalendarPanel({ canBind }: { canBind: boolean }) {
@@ -46,13 +46,19 @@ export function CalendarPanel({ canBind }: { canBind: boolean }) {
   return (
     <Panel>
       <SectionHeader title="Google Agenda" description={googleCalendarPrivacy} />
-      {calendar.isPending && <LoadingNotice kind="load">Carregando vínculo…</LoadingNotice>}
+      {calendar.isPending && <RowsSkeleton label="Carregando vínculo" rows={2} />}
       {data && (
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-            <Badge tone={data.status === "connected" ? "green" : "slate"}>
-              {googleCalendarStatusLabels[data.status]}
-            </Badge>
+            {data.status === "connected" || data.status === "disconnected" ? (
+              <span className="text-sm text-clinical-muted">
+                {data.status === "disconnected"
+                  ? "Não conectado"
+                  : googleCalendarStatusLabels[data.status]}
+              </span>
+            ) : (
+              <Badge tone="amber">{googleCalendarStatusLabels[data.status]}</Badge>
+            )}
             {data.syncing && (
               <span className="inline-flex items-center gap-1.5 text-sm text-clinical-text">
                 <ActivityIcon kind="sync" size={18} />
@@ -71,7 +77,16 @@ export function CalendarPanel({ canBind }: { canBind: boolean }) {
               Última sincronização em {new Date(data.binding.lastSyncedAt).toLocaleString("pt-BR")}
             </p>
           )}
-          {data.lastError && <p className="text-sm text-clinical-muted">{data.lastError}</p>}
+          {data.lastError &&
+            (data.configured && linked ? (
+              <p role="alert" className="text-sm text-clinical-danger-ink">
+                Última sincronização falhou: {data.lastError}
+              </p>
+            ) : !data.configured ? (
+              <p className="text-sm text-clinical-muted">
+                O Google Agenda ainda não foi configurado neste servidor.
+              </p>
+            ) : null)}
           {data.configured && canBind && linked && (
             <CalendarSettings
               key={data.binding?.calendarId + "/" + data.binding?.direction}
@@ -124,11 +139,12 @@ export function CalendarPanel({ canBind }: { canBind: boolean }) {
           )}
         </div>
       )}
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-clinical-danger">
-          {error.message}
-        </p>
-      )}
+      <ErrorNotice
+        error={error}
+        message="Não foi possível concluir a operação com o Google Agenda."
+        onRetry={calendar.error ? () => void calendar.refetch() : undefined}
+        className="mt-2"
+      />
     </Panel>
   );
 }

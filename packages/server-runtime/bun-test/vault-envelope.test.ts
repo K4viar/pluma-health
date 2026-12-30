@@ -408,3 +408,38 @@ test("OS keyring unavailability fails closed and Layer-2 user PIN lockout preser
   manager.lock();
   expect(() => readVaultSession(created.vault, headers)).toThrow("closed");
 }, 15000);
+
+test("onboarding secrets stay separate: profile password signs in, master password unlocks, neither crosses over", async () => {
+  const { manager } = makeWorkspace(false);
+  const masterPassword = "SYNTHETIC_MASTER_DISTINCT_5d21";
+  const profilePassword = "SYNTHETIC_PROFILE_DISTINCT_8e04";
+
+  const created = await manager.createVault({ masterPassword });
+  const admin = await createInitialLocalAdmin(created.vault, {
+    name: "Dra. Senhas Distintas",
+    email: "senhas-distintas@example.invalid",
+    password: profilePassword,
+  });
+
+  const signed = await signInWithPassword(created.vault, {
+    userId: admin.id,
+    password: profilePassword,
+  });
+  expect(signed.user.id).toBe(admin.id);
+  // The master password is not a profile credential.
+  await expect(
+    signInWithPassword(created.vault, { userId: admin.id, password: masterPassword }),
+  ).rejects.toThrow();
+
+  manager.lock();
+  // The profile password does not unlock the vault.
+  await expect(manager.unlockWithMasterPassword(profilePassword)).rejects.toThrow();
+  const unlocked = await manager.unlockWithMasterPassword(masterPassword);
+  expect(unlocked.status.state).toBe("unlocked");
+  // And the profile still signs in with its own password after relock.
+  const again = await signInWithPassword(unlocked.vault, {
+    userId: admin.id,
+    password: profilePassword,
+  });
+  expect(again.user.id).toBe(admin.id);
+}, 15000);

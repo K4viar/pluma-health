@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { openMainNavigation, signInAsAdmin } from "./helpers";
 
 test("Settings test signature downloads the returned bytes and does not write clinical records", async ({
@@ -63,6 +64,7 @@ test("Settings test signature downloads the returned bytes and does not write cl
   await action.click();
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe("pluma-teste-assinatura.pdf");
+  expect(await readFile(await download.path())).toEqual(pdf);
   await expect(group.getByText(/PDF de teste assinado e verificado localmente/u)).toBeVisible();
   await expect(group.getByText(/validar\.iti\.gov\.br/u)).toBeVisible();
   expect(submission).toEqual({

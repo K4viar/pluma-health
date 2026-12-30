@@ -27,6 +27,7 @@ export interface MedicationSafetyDrug {
 }
 
 export interface MedicationSafetyContext {
+  readonly requiresSafetyReview?: boolean;
   readonly egfrMlMin173m2?: number | null;
   readonly egfrNeedsReview?: boolean;
   readonly sex?: "female" | "male";
@@ -43,6 +44,8 @@ export interface MedicationSafetyContext {
     readonly dcb?: string;
     readonly drugClass?: string;
     readonly route?: string;
+    readonly verifiedIngredients?: readonly string[];
+    readonly ingredientsComplete?: boolean;
   }>;
 }
 
@@ -94,8 +97,10 @@ export function evaluateMedicationSafety(
   }
 
   const active = patient.activeMedications.map(
-    ({ name, dcb: dcbLocal, drugClass: drugClassLocal2 }) =>
-      [name, dcbLocal ?? "", drugClassLocal2 ?? ""].map(normalizeDrugName),
+    ({ name, dcb: dcbLocal, drugClass: drugClassLocal2, verifiedIngredients }) =>
+      [name, dcbLocal ?? "", drugClassLocal2 ?? "", ...(verifiedIngredients ?? [])].map(
+        normalizeDrugName,
+      ),
   );
   if (
     active.some(
@@ -145,7 +150,7 @@ export function evaluateManualPrescriptionSafety(
     const values = valuesFor(drug);
     const direct = patient.activeAllergies.some(({ substance, normalizedDcb }) =>
       sharedIngredient(
-        [drug.name, drug.dcb ?? ""].map(normalizeDrugName),
+        [drug.name, drug.dcb ?? "", ...(drug.verifiedIngredients ?? [])].map(normalizeDrugName),
         [substance, normalizedDcb ?? ""].map(normalizeDrugName),
       ),
     );

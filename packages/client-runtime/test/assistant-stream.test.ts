@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { AssistantThread } from "@pluma/contracts/ai/assistant";
 import {
   createAssistantStreamDecoder,
+  mayApplyAssistantSnapshot,
+  assistantMessagesPath,
   readAssistantMessageStream,
   sendAssistantMessageWithXhr,
   type AssistantXmlHttpRequest,
@@ -307,3 +309,98 @@ test.each(["eof", "error", "timeout"])(
     expect(request.listenerCount).toBe(0);
   },
 );
+
+test("a pinned compact receipt preserves the prefix; stale/foreign/incomplete receipts fail closed and full fallbacks still work", async () => {
+  const message = (role: "user" | "assistant", content: string) => ({
+    id: crypto.randomUUID(),
+    role,
+    content,
+    effort: "low" as const,
+    quickAction: "general" as const,
+    citations: [],
+    attachments: [],
+    createdAt: thread.createdAt,
+  });
+  const base = {
+    ...thread,
+    revision: crypto.randomUUID(),
+    messages: [message("user", "legado"), message("assistant", "anterior")],
+  };
+  const [user, assistant] = [message("user", "agora"), message("assistant", "ação 🫀")];
+  const { messages: _prior, ...metadata } = thread;
+  const receipt = {
+    kind: "assistant.turn.v1",
+    baseRevision: base.revision,
+    messageCount: 4,
+    thread: { ...metadata, revision: crypto.randomUUID() },
+    messages: [user, assistant],
+  };
+  const expected = { ...receipt.thread, messages: [...base.messages, ...receipt.messages] };
+  const decoder = () =>
+    createAssistantStreamDecoder({
+      threadId: thread.id,
+      baseThread: base,
+      onDelta: current,
+      assertCurrent: current,
+    });
+  const frameText = frame("done", receipt).replaceAll("\n", "\r\n");
+  const result = decoder();
+  for (let i = 0; i < frameText.length; i += 7) result.push(frameText.slice(i, i + 7));
+  expect(result.finish()).toEqual(expected);
+  expect(result.finish().messages[0]).toBe(base.messages[0]);
+  for (const invalid of [
+    { ...receipt, baseRevision: crypto.randomUUID() },
+    { ...receipt, messageCount: 5 },
+    { ...receipt, thread: { ...receipt.thread, ownerUserId: "outro" } },
+    { ...receipt, thread: { ...receipt.thread, patientId: crypto.randomUUID() } },
+    { ...receipt, thread: { ...receipt.thread, consultationId: crypto.randomUUID() } },
+    { ...receipt, thread: { ...receipt.thread, revision: base.revision } },
+    { ...receipt, messages: [assistant, user] },
+    { ...receipt, messages: [base.messages[0], assistant] },
+  ])
+    expect(() => decoder().push(frame("done", invalid))).toThrow("Resposta inválida");
+  expect(decoder().push(frame("done", expected))).toEqual(expected);
+  expect(decoder().push(frame("done", thread))).toEqual(thread);
+  const xhr = new XmlHttpStream();
+  const done = sendAssistantMessageWithXhr(
+    endpoint,
+    { ...input, attachments: [] },
+    {
+      threadId: thread.id,
+      baseThread: base,
+      onDelta: current,
+      assertCurrent: current,
+      onStatus: current,
+      headers: {},
+    },
+    () => xhr,
+  );
+  xhr.receiveHeaders();
+  xhr.receive(frameText);
+  expect(await done).toEqual(expected);
+});
+
+test("SSE bounds unterminated delta lines without rescanning prior fragments", () => {
+  const decoder = createAssistantStreamDecoder({
+    threadId: thread.id,
+    onDelta: current,
+    assertCurrent: current,
+  });
+  decoder.push("event: delta\r\ndata: ");
+  const chunk = "x".repeat(1024 * 1024);
+  for (let i = 0; i < 7; i++) decoder.push(chunk);
+  expect(() => decoder.push(chunk)).toThrow("Resposta inválida");
+});
+
+test("receipt cache writes do not replace a newer cache revision and legacy transports need no revision", () => {
+  const base = { ...thread, revision: crypto.randomUUID() };
+  const saved = { ...base, revision: crypto.randomUUID() };
+  expect(mayApplyAssistantSnapshot(base, base, saved)).toBe(true);
+  expect(mayApplyAssistantSnapshot({ ...base }, base, saved)).toBe(true);
+  expect(mayApplyAssistantSnapshot({ ...saved }, base, saved)).toBe(true);
+  expect(mayApplyAssistantSnapshot({ ...base, revision: crypto.randomUUID() }, base, saved)).toBe(
+    false,
+  );
+  expect(assistantMessagesPath(thread.id, base)).toContain("baseRevision=" + base.revision);
+  expect(assistantMessagesPath(thread.id, thread)).not.toContain("baseRevision");
+});

@@ -1,3 +1,4 @@
+import { clinicTimeZone } from "@pluma/shared/agenda-calendar";
 import { Schema } from "effect";
 import { requestJson, type RpcMethod, type RpcRequestInput } from "@pluma/client-runtime/rpc";
 import { TransportError } from "@pluma/contracts/errors";
@@ -31,8 +32,6 @@ export const scheduleKeys = {
   resource: (name: string, ...parameters: readonly unknown[]) =>
     [...scheduleKeys.root, name, ...parameters] as const,
 };
-
-const scheduleTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 type DeleteResult = { deleted: true };
 const deleted = Schema.Struct({ deleted: Schema.Literal(true) });
@@ -105,7 +104,7 @@ export const updateScheduleAvailability = (
 
 export const listScheduleBlocks = (scope: "active" | "ended" | "all") =>
   apiFetch("blocks", Schema.Array(scheduleBlockSchema), "$get", {
-    query: { scope, timeZone: scheduleTimeZone },
+    query: { scope, timeZone: clinicTimeZone },
   });
 export const createScheduleBlock = (json: typeof createScheduleBlockInputSchema.Encoded) =>
   apiFetch("blocks", scheduleBlockSchema, "$post", { json });
@@ -131,19 +130,20 @@ export type ScheduleSlotQuery = {
 };
 export const listAvailableSlots = (query: ScheduleSlotQuery) =>
   apiFetch("slots", Schema.Array(availableSlotSchema), "$get", {
-    query: { ...query, timeZone: scheduleTimeZone },
+    query: { ...query, timeZone: clinicTimeZone },
   });
 export type ScheduleConflictInput = {
   startsAt: string;
   durationMinutes: number;
-  clinicianUserId: string;
+  clinicianUserId?: string;
+  status?: "scheduled" | "in_progress" | "completed";
   locationId?: string | null;
   serviceId?: string | null;
   appointmentId?: string;
 };
 export const checkScheduleConflicts = (input: ScheduleConflictInput) =>
   apiFetch("conflicts", Schema.Array(scheduleConflictSchema), "$post", {
-    json: { ...input, timeZone: scheduleTimeZone },
+    json: { ...input, timeZone: clinicTimeZone },
   });
 
 export const listWaitlist = () => apiFetch("waitlist", Schema.Array(waitlistEntrySchema));

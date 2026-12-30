@@ -3,7 +3,12 @@ export { keyedJsonItems } from "./keyed-json-items";
 export { Avatar } from "./primitives/avatar";
 export { Dialog, type DialogProps } from "./primitives/dialog";
 export { Drawer } from "./primitives/drawer";
-export { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "./primitives/dropdown-menu";
+export {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSubmenu,
+} from "./primitives/dropdown-menu";
 export { EmptyState } from "./primitives/empty-state";
 export { PerformanceModeProvider, usePerformanceMode } from "./primitives/performance-mode";
 export { PlumaMark } from "./primitives/pluma-mark";
@@ -29,3 +34,16 @@ export { Skeleton } from "./primitives/skeleton";
 export { Switch } from "./primitives/switch";
 export { Tabs, type TabItem } from "./primitives/tabs";
 export { ToastProvider, useToast, type ToastInput } from "./primitives/toast";
+export { Tooltip, TooltipProvider } from "./primitives/tooltip";
+export { HoldToDeleteButton } from "./primitives/hold-to-delete";
+export { CollapseItem } from "./primitives/collapse-item";
+export { SlidingIndicator } from "./primitives/sliding-indicator";
+export { runOptimistic } from "./primitives/interaction-logic";
+export {
+  BlurSwap,
+  CheckmarkDraw,
+  ErrorShake,
+  PulseOnChange,
+  RollingNumber,
+  StaggerItem,
+} from "./primitives/feedback-motion";

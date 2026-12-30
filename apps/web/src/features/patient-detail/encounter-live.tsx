@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { Atom } from "effect/reactivity";
 import {
   makeEncounterState,
   encounterTranscriptTimeline,
@@ -13,7 +14,8 @@ import { Dialog, WaveBars } from "@pluma/ui";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mic, QrCode, Smartphone } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { ListSkeleton } from "../../components/page-skeleton";
 import {
   Badge,
   Button,
@@ -44,13 +46,14 @@ import { formatDateTime } from "./helpers";
 
 export type { EncounterProposalEvent };
 
-export function useEncounterLive(encounterId: string, patientId: string) {
+export function useEncounterLive(encounterId: string, patientId: string, choiceAt: string | null) {
   const access = useAccessScope();
   const authorizedEpoch = access.identity && !access.blocked ? access.epoch : null;
   const encounter = useMemo(
     () => makeEncounterState({ encounterId, patientId, registry: clientRuntime.atoms }),
     [encounterId, patientId],
   );
+  useLayoutEffect(() => encounter.resetAiChoice(choiceAt), [encounter, choiceAt]);
   const snapshot = useAtomValue(encounter.live);
   useEffect(() => {
     if (authorizedEpoch === null || getAccessEpoch() !== authorizedEpoch) return undefined;
@@ -64,7 +67,11 @@ export function useEncounterLive(encounterId: string, patientId: string) {
       browserLifecycle,
     );
   }, [encounter, authorizedEpoch]);
-  return { ...snapshot, receiveProposal: encounter.receiveProposal };
+  return {
+    ...snapshot,
+    interimsAtom: encounter.interims,
+    receiveProposal: (event: EncounterProposalEvent) => encounter.receiveProposal(event, choiceAt),
+  };
 }
 
 const speakerLabels = {
@@ -83,6 +90,24 @@ const speakers: readonly TranscriptSpeaker[] = [
 ];
 const emptyPeers: readonly RoomPresence[] = [];
 
+function EncounterInterimTranscripts({
+  interimsAtom,
+}: {
+  interimsAtom: Atom.Atom<TranscriptFeed["interims"]>;
+}) {
+  const interims = useAtomValue(interimsAtom);
+  return (
+    <>
+      {Object.entries(interims).map(([key, turn]) => (
+        <p key={key} className="whitespace-pre-wrap break-words text-sm italic text-clinical-muted">
+          {turn.segment ? `Falante ${turn.segment.speakerId}` : speakerLabels[turn.speaker]} ·
+          Prévia — {turn.text}
+        </p>
+      ))}
+    </>
+  );
+}
+
 export function EncounterTranscripts({
   encounterId,
   recording,
@@ -91,7 +116,7 @@ export function EncounterTranscripts({
   canWrite,
   connected,
   finals,
-  interims,
+  interimsAtom,
 }: {
   encounterId: string;
   recording: boolean;
@@ -99,7 +124,8 @@ export function EncounterTranscripts({
   remoteRecorder?: RoomPresence | undefined;
   canWrite: boolean;
   connected: boolean;
-} & Pick<TranscriptFeed, "finals" | "interims">) {
+  interimsAtom: Atom.Atom<TranscriptFeed["interims"]>;
+} & Pick<TranscriptFeed, "finals">) {
   const client = useQueryClient();
   const transcriptKey = queryKeys.encounterTranscripts(encounterId);
   const turns = useQuery({
@@ -122,6 +148,7 @@ export function EncounterTranscripts({
     () => encounterTranscriptTimeline(finals, turns.data ?? []),
     [finals, turns.data],
   );
+  const [editingRoleTurnId, setEditingRoleTurnId] = useState<string | null>(null);
   return (
     <Panel>
       <SectionHeader
@@ -200,32 +227,47 @@ export function EncounterTranscripts({
                 {turn.segment ? (
                   <span className="font-medium">Falante {turn.segment.speakerId}</span>
                 ) : null}
-                <Select
-                  className="w-fit"
-                  aria-label={
-                    turn.segment
-                      ? `Papel clínico do trecho ${index + 1}`
-                      : `Falante do trecho ${index + 1}`
-                  }
-                  disabled={!canWrite || updateSpeaker.isPending}
-                  value={
-                    updateSpeaker.isPending && updateSpeaker.variables?.turnId === turn.turnId
-                      ? updateSpeaker.variables.speaker
-                      : turn.speaker
-                  }
-                  onChange={(event) => {
-                    const speaker = speakers.find((item) => item === event.target.value);
-                    if (speaker) updateSpeaker.mutate({ turnId: turn.turnId, speaker });
-                  }}
-                >
-                  {speakers.map((speaker) => (
-                    <option key={speaker} value={speaker}>
-                      {turn.segment && speaker === "unknown"
-                        ? "Papel clínico não atribuído"
-                        : speakerLabels[speaker]}
-                    </option>
-                  ))}
-                </Select>
+                {editingRoleTurnId === turn.turnId ? (
+                  <Select
+                    className="w-fit"
+                    aria-label={
+                      turn.segment
+                        ? `Papel clínico do trecho ${index + 1}`
+                        : `Falante do trecho ${index + 1}`
+                    }
+                    disabled={!canWrite || updateSpeaker.isPending}
+                    value={
+                      updateSpeaker.isPending && updateSpeaker.variables?.turnId === turn.turnId
+                        ? updateSpeaker.variables.speaker
+                        : turn.speaker
+                    }
+                    onChange={(event) => {
+                      const speaker = speakers.find((item) => item === event.target.value);
+                      setEditingRoleTurnId(null);
+                      if (speaker) updateSpeaker.mutate({ turnId: turn.turnId, speaker });
+                    }}
+                  >
+                    {speakers.map((speaker) => (
+                      <option key={speaker} value={speaker}>
+                        {turn.segment && speaker === "unknown"
+                          ? "Papel clínico não atribuído"
+                          : speakerLabels[speaker]}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <button
+                    type="button"
+                    className="w-fit min-h-10 text-left text-sm font-medium text-clinical-primary underline-offset-4 hover:underline disabled:text-clinical-muted lg:min-h-8"
+                    disabled={!canWrite}
+                    aria-label={`Alterar papel clínico do trecho ${index + 1}: ${turn.segment && turn.speaker === "unknown" ? "Papel clínico não atribuído" : speakerLabels[turn.speaker]}`}
+                    onClick={() => setEditingRoleTurnId(turn.turnId)}
+                  >
+                    {turn.segment && turn.speaker === "unknown"
+                      ? "Papel clínico não atribuído"
+                      : speakerLabels[turn.speaker]}
+                  </button>
+                )}
                 {updateSpeaker.error && updateSpeaker.variables?.turnId === turn.turnId ? (
                   <p className="text-clinical-danger-ink" role="alert">
                     {updateSpeaker.error.message}
@@ -237,20 +279,12 @@ export function EncounterTranscripts({
           </ol>
         ) : !turns.isError ? (
           turns.isFetching ? (
-            <LoadingNotice kind="read">Carregando transcrição...</LoadingNotice>
+            <ListSkeleton rows={3} />
           ) : (
             <p className="text-sm text-clinical-muted">Nenhum trecho transcrito.</p>
           )
         ) : null}
-        {Object.entries(interims).map(([key, turn]) => (
-          <p
-            key={key}
-            className="whitespace-pre-wrap break-words text-sm italic text-clinical-muted"
-          >
-            {turn.segment ? `Falante ${turn.segment.speakerId}` : speakerLabels[turn.speaker]} ·
-            Prévia — {turn.text}
-          </p>
-        ))}
+        <EncounterInterimTranscripts interimsAtom={interimsAtom} />
       </div>
     </Panel>
   );

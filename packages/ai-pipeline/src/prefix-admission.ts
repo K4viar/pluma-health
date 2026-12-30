@@ -122,6 +122,63 @@ export function makePrefixAdmission(options: {
   };
 }
 
+/** Forward an upstream stream without buffering and invoke `onFinish` once on close, error, cancel, or abort. */
+export function leaseStream<T>(
+  source: ReadableStream<T>,
+  signal: AbortSignal | undefined,
+  onFinish: () => void,
+): ReadableStream<T> {
+  const reader = source.getReader();
+  let ended = false;
+  let aborting = false;
+  let output: ReadableStreamDefaultController<T> | undefined;
+  const finish = () => {
+    if (ended) return;
+    ended = true;
+    signal?.removeEventListener("abort", onAbort);
+    onFinish();
+  };
+  const onAbort = () => {
+    if (ended || aborting) return;
+    aborting = true;
+    output?.error(signal?.reason);
+    // Cancel the upstream reader even if the downstream consumer has not read its first chunk.
+    void reader
+      .cancel(signal?.reason)
+      .catch(() => {})
+      .finally(finish);
+  };
+  const stream = new ReadableStream<T>({
+    start(controller) {
+      output = controller;
+    },
+    async pull(controller) {
+      try {
+        const part = await reader.read();
+        if (aborting) return;
+        if (part.done) {
+          finish();
+          controller.close();
+        } else controller.enqueue(part.value);
+      } catch (error) {
+        if (aborting) return;
+        finish();
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason);
+      } finally {
+        finish();
+      }
+    },
+  });
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (signal?.aborted) onAbort();
+  return stream;
+}
+
 /** Keep admission until the response has been consumed/cancelled, not just headers.
  * No tee, buffering, replay, or modification of response bytes. */
 export async function admittedResponse(
@@ -138,54 +195,7 @@ export async function admittedResponse(
       release();
       return response;
     }
-    const reader = response.body.getReader();
-    let ended = false;
-    let aborting = false;
-    let output: ReadableStreamDefaultController<Uint8Array> | undefined;
-    const finish = () => {
-      if (ended) return;
-      ended = true;
-      signal?.removeEventListener("abort", onAbort);
-      release();
-    };
-    const onAbort = () => {
-      if (ended || aborting) return;
-      aborting = true;
-      output?.error(signal?.reason);
-      // Fetch's own signal also cancels the upstream connection.
-      void reader
-        .cancel(signal?.reason)
-        .catch(() => {})
-        .finally(finish);
-    };
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        output = controller;
-      },
-      async pull(controller) {
-        try {
-          const part = await reader.read();
-          if (aborting) return;
-          if (part.done) {
-            finish();
-            controller.close();
-          } else controller.enqueue(part.value);
-        } catch (error) {
-          if (aborting) return;
-          finish();
-          controller.error(error);
-        }
-      },
-      async cancel(reason) {
-        try {
-          await reader.cancel(reason);
-        } finally {
-          finish();
-        }
-      },
-    });
-    signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) onAbort();
+    const body = leaseStream(response.body, signal, release);
     return new Response(body, {
       status: response.status,
       statusText: response.statusText,

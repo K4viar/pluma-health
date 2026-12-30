@@ -12,7 +12,7 @@ export type CalculatorActionButtonVariant = "neutral" | "primary" | "danger" | "
 export type CalculatorActionButtonSize = "sm" | "md" | "icon";
 export type CalculatorActionButtonContentAlign = "center" | "between";
 
-interface CalculatorActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+interface CalculatorActionButtonProps extends React.ComponentPropsWithRef<"button"> {
   variant?: CalculatorActionButtonVariant;
   size?: CalculatorActionButtonSize;
   tone?: CalculatorTone;

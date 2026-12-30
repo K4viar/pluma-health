@@ -1,3 +1,12 @@
+import {
+  attestSyntheticPatient,
+  configureSyntheticProfessional,
+  readActiveSyntheticEditorScope,
+  syntheticExamRequestContent,
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  confirmSyntheticDocument,
+} from "../../../quality/fixtures/document-review";
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
@@ -153,16 +162,19 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     expect((await request("/healthz")).status).toBe(200);
-    const pdfAssets = [
+    const staticAssets = [
       ["pdfjs/pdf.worker.min.mjs", "text/javascript"],
       ["pdfjs/cmaps/78-EUC-H.bcmap", "application/octet-stream"],
       ["pdfjs/standard_fonts/FoxitDingbats.pfb", "application/octet-stream"],
       ["pdfjs/standard_fonts/LiberationSans-Regular.ttf", "font/ttf"],
       ["pdfjs/standard_fonts/LICENSE_FOXIT", "text/plain"],
       ["pdfjs/standard_fonts/LICENSE_LIBERATION", "text/plain"],
+      ["ocr/tesseract-core-lstm.wasm", "application/wasm"],
+      ["ocr/tesseract-core-simd-lstm.wasm", "application/wasm"],
+      ["ocr/tesseract-core-relaxedsimd-lstm.wasm", "application/wasm"],
     ] as const;
     await Promise.all(
-      pdfAssets.map(async ([path, contentType]) => {
+      staticAssets.map(async ([path, contentType]) => {
         const response = await request("/" + path);
         expect(response.status).toBe(200);
         expect(response.headers.get("Content-Type")).toStartWith(contentType);
@@ -176,6 +188,18 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         expect(actual).toBe(expected);
       }),
     );
+    const discovery = await request("/api/medcalc/calculators");
+    expect(discovery.status).toBe(200);
+    expect(discovery.headers.get("cache-control")).toBe("public, max-age=300");
+    const etag = discovery.headers.get("etag");
+    if (!etag) throw new Error("Missing catalog ETag");
+    await discovery.body?.cancel();
+    const revalidated = await fetch(origin + "/api/medcalc/calculators", {
+      headers: { Origin: origin, "If-None-Match": etag },
+    });
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.headers.get("cache-control")).toBe("public, max-age=300");
+    expect(revalidated.headers.get("etag")).toBe(etag);
     const medcalc = await request("/api/medcalc/health");
     expect(medcalc.status).toBe(200);
     expect(await medcalc.json()).toMatchObject({ status: "ok", engineRuntime: "lean-native" });
@@ -233,11 +257,13 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
     expect((await fetch(origin + "/api/vault/create", { method: "POST" })).status).toBe(403);
     const web = await request("/");
     expect(web.status).toBe(200);
+    expect(web.headers.get("Cache-Control")).toBe("no-store");
     expect(web.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     const html = await web.text(),
       asset = html.match(/src="([^"]+\.js)"/u)?.[1];
     expect(asset).toBeTruthy();
     if (!asset) throw new Error("Embedded application module missing");
+    expect(asset).toMatch(/^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.js$/u);
     const original = readFileSync(join(root, "apps/web/dist", asset));
     const encoded = (accept: string) =>
       fetch(origin + asset, {
@@ -256,7 +282,7 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         expect(response.status).toBe(200);
         expect(response.headers.get("Content-Encoding")).toBe(encoding);
         expect(response.headers.get("Vary")).toContain("Accept-Encoding");
-        expect(response.headers.get("Cache-Control")).toContain("no-store");
+        expect(response.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
         const wire = Buffer.from(await response.arrayBuffer());
         if (encoding) expect(wire.byteLength).toBeLessThan(original.byteLength);
         expect(decode(wire).equals(original)).toBe(true);
@@ -321,19 +347,32 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
       ).status,
     ).toBe(200);
     // The signing renderer and its fonts must load on first use with no packages on disk.
-    const exam = await request(
-      "/api/exam-requests",
-      "POST",
-      {
-        patientId: patient.id,
-        consultationId: consultation.id,
-        requestedExams: ["Exame sintético"],
-        clinicalIndication: "Indicação sintética",
-      },
-      cookie,
+    const actorRequest = (path: string, method = "GET", body?: unknown) =>
+      request(path, method, body, cookie);
+    await configureSyntheticProfessional(actorRequest);
+    const review = requireReviewableDocument(
+      await prepareSyntheticDocument(actorRequest, {
+        target: { operation: "create" },
+        editorScope: await readActiveSyntheticEditorScope(
+          actorRequest,
+          patient.id,
+          consultation.id,
+          "examRequest",
+        ),
+        mode: "electronic_candidate",
+        identityCheck: await attestSyntheticPatient(actorRequest, patient.id),
+        content: syntheticExamRequestContent({
+          requestedExams: ["Exame sintético"],
+          clinicalIndication: "Indicação sintética",
+          minimumNecessaryConfirmed: true,
+        }),
+      }),
     );
-    expect(exam.status).toBe(201);
-    const { examRequest } = await exam.json();
+    const issued = await confirmSyntheticDocument(actorRequest, review, {
+      requestId: crypto.randomUUID(),
+    });
+    if (issued.kind !== "examRequest") throw new Error("Expected synthetic exam.");
+    const examRequest = { ...issued.entity, sourceHead: issued.sourceHead };
     const prepared = await request(
       "/api/vidaas/prepare",
       "POST",
@@ -343,6 +382,9 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
         cpf: "12345678909",
         sourceId: examRequest.id,
         expectedUpdatedAt: examRequest.updatedAt,
+        expectedSourceHead: examRequest.sourceHead,
+        patientId: patient.id,
+        confirmIdentityBinding: true,
       },
       cookie,
     );

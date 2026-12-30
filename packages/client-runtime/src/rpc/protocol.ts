@@ -28,6 +28,8 @@ export interface RpcClientNode extends RpcEndpoint {
 interface ApiRpcNode extends RpcEndpoint {
   readonly appointments: RpcEndpoint & { readonly ":id": RpcEndpoint };
   readonly "audit-events": RpcEndpoint;
+  readonly "document-reviews": { readonly prepare: RpcEndpoint; readonly confirm: RpcEndpoint };
+  readonly "document-output": RpcEndpoint;
   readonly certificates: RpcEndpoint & { readonly ":id": RpcEndpoint };
   readonly "clinical-references": {
     readonly cid: RpcEndpoint & { readonly search: RpcEndpoint };
@@ -62,9 +64,13 @@ interface ApiRpcNode extends RpcEndpoint {
   readonly patients: RpcEndpoint & {
     readonly search: RpcEndpoint;
     readonly ":id": RpcEndpoint & {
+      readonly "exam-tracking": RpcEndpoint & {
+        readonly orders: { readonly ":orderId": RpcEndpoint };
+        readonly items: { readonly ":itemId": RpcEndpoint };
+      };
       readonly "clinical-summary": RpcEndpoint;
-      readonly safety: RpcEndpoint;
-      readonly "vital-signs": RpcEndpoint;
+      readonly safety: RpcEndpoint & { readonly review: RpcEndpoint };
+      readonly "vital-signs": RpcEndpoint & { readonly ":vitalId": RpcEndpoint };
     };
   };
   readonly "pairing-tokens": RpcEndpoint & {

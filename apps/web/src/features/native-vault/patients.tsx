@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -16,7 +17,6 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   SectionHeader,
   Textarea,
@@ -25,6 +25,8 @@ import { nativeVault, NativeVaultHttpError } from "../../lib/api/native-vault";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import { useNativeScope } from "./layout";
 import { nativeKeys, nativeScopeIsActive } from "../../lib/native-private-state";
+import { useToast } from "@pluma/ui";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 
 export function NativePatientsPage() {
   const { user, vaultId } = useNativeScope();
@@ -60,36 +62,42 @@ export function NativePatientsPage() {
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         {roleHasPermission(user.role, "patients:write") ? (
-          <Panel className="lg:order-1">
-            <SectionHeader title="Cadastrar paciente" />
-            <form
-              autoComplete="off"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (validPatientBirthDate(form.dateOfBirth)) create.mutate();
-              }}
-            >
-              <PatientForm form={form} setForm={setForm} />
-              {create.error ? (
-                <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-                  {create.error.message}
-                </p>
-              ) : null}
-              <Button
-                className="mt-4"
-                disabled={
-                  create.isPending ||
-                  !isValidCpf(form.documentId) ||
-                  form.fullName.trim().length < 2 ||
-                  !validPatientBirthDate(form.dateOfBirth)
-                }
-              >
+          <Panel className="lg:order-2">
+            <details>
+              <summary className="cursor-pointer text-base font-semibold">
                 Cadastrar paciente
-              </Button>
-            </form>
+              </summary>
+              <div className="mt-4">
+                <form
+                  autoComplete="off"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (validPatientBirthDate(form.dateOfBirth)) create.mutate();
+                  }}
+                >
+                  <PatientForm form={form} setForm={setForm} />
+                  <ErrorNotice
+                    error={create.error}
+                    message="Não foi possível cadastrar o paciente. Confira os dados e tente novamente."
+                    className="mt-3"
+                  />
+                  <Button
+                    className="mt-4"
+                    disabled={
+                      create.isPending ||
+                      !isValidCpf(form.documentId) ||
+                      form.fullName.trim().length < 2 ||
+                      !validPatientBirthDate(form.dateOfBirth)
+                    }
+                  >
+                    Cadastrar paciente
+                  </Button>
+                </form>
+              </div>
+            </details>
           </Panel>
         ) : null}
-        <Panel className="order-first lg:order-2">
+        <Panel className="order-first lg:order-1">
           <SectionHeader
             title="Localizar paciente"
             description="Buscas são auditadas; o texto pesquisado não é salvo."
@@ -106,27 +114,40 @@ export function NativePatientsPage() {
             />
           </Field>
           {patients.error ? (
-            <p role="alert" className="mt-4 text-sm text-clinical-danger-ink">
-              {patients.error.message}
-            </p>
+            <ErrorNotice
+              error={patients.error}
+              message="Não foi possível buscar pacientes."
+              onRetry={() => void patients.refetch()}
+              className="mt-4"
+            />
           ) : patients.isPending ? (
-            <LoadingNotice kind="search" className="mt-4 text-sm text-clinical-muted">
-              Buscando pacientes...
-            </LoadingNotice>
+            <div className="mt-4">
+              <RowsSkeleton label="Buscando pacientes" rows={4} />
+            </div>
           ) : patients.data?.patients.length ? (
             <ul className="mt-4 divide-y divide-clinical-border">
               {patients.data.patients.map((patient) => (
-                <li key={patient.id} className="py-3">
-                  <Link
-                    to="/vault/patients/$patientId"
-                    params={{ patientId: patient.id }}
-                    className="break-words font-medium text-clinical-primary underline underline-offset-4"
-                  >
-                    {patient.fullName}
-                  </Link>
-                  <p className="mt-1 text-sm text-clinical-muted">
-                    CPF {formatCpf(patient.documentId)}
-                  </p>
+                <li
+                  key={patient.id}
+                  className="relative -mx-2 flex items-center gap-2 rounded-md px-2 py-3 transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle focus-within:bg-clinical-surface-subtle focus-within:ring-2 focus-within:ring-clinical-primary/40"
+                >
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to="/vault/patients/$patientId"
+                      params={{ patientId: patient.id }}
+                      className="break-words font-medium text-clinical-primary underline underline-offset-4 after:absolute after:inset-0 after:rounded-md focus-visible:outline-none"
+                    >
+                      {patient.fullName}
+                    </Link>
+                    <p className="mt-1 text-sm text-clinical-muted">
+                      CPF {formatCpf(patient.documentId)}
+                    </p>
+                  </div>
+                  <ChevronRight
+                    size={18}
+                    aria-hidden="true"
+                    className="shrink-0 text-clinical-muted"
+                  />
                 </li>
               ))}
             </ul>
@@ -167,9 +188,11 @@ export function NativePatientPage({ patientId }: { patientId: string }) {
   if (query.error)
     return (
       <div className="mx-auto grid max-w-3xl gap-3">
-        <p role="alert" className="text-sm text-clinical-danger-ink">
-          {query.error.message}
-        </p>
+        <ErrorNotice
+          error={query.error}
+          message="Não foi possível carregar o cadastro do paciente."
+          onRetry={() => void query.refetch()}
+        />
         <Link
           to="/vault/patients"
           className="text-sm font-medium text-clinical-primary underline underline-offset-4"
@@ -178,7 +201,12 @@ export function NativePatientPage({ patientId }: { patientId: string }) {
         </Link>
       </div>
     );
-  if (!query.data) return <LoadingNotice kind="load">Carregando cadastro...</LoadingNotice>;
+  if (!query.data)
+    return (
+      <div className="mx-auto max-w-3xl">
+        <RowsSkeleton label="Carregando cadastro do paciente" rows={5} />
+      </div>
+    );
   return <NativePatientEditor key={patientId} patient={query.data.patient} />;
 }
 function patientForm(patient: NativePatient): CreatePatientInput {
@@ -196,6 +224,7 @@ function patientForm(patient: NativePatient): CreatePatientInput {
 function NativePatientEditor({ patient }: { patient: NativePatient }) {
   const { user, vaultId } = useNativeScope();
   const client = useQueryClient();
+  const { toast } = useToast();
   const [base, setBase] = useState(patient);
   const [form, setForm] = useState(() => patientForm(patient));
   const [reason, setReason] = useState("");
@@ -215,6 +244,7 @@ function NativePatientEditor({ patient }: { patient: NativePatient }) {
       setForm(patientForm(next));
       setReason("");
       client.setQueryData(nativeKeys.patient(next.id), { patient: next });
+      toast({ title: "Cadastro atualizado.", tone: "success" });
     },
   });
   const reload = useMutation({
@@ -244,6 +274,11 @@ function NativePatientEditor({ patient }: { patient: NativePatient }) {
         <p className="mb-5 text-sm text-clinical-muted">
           Correções preservam o histórico e exigem um motivo.
         </p>
+        {!writable ? (
+          <p className="mb-4 text-sm font-medium text-clinical-text">
+            Acesso somente para leitura. Os campos abaixo não podem ser alterados.
+          </p>
+        ) : null}
         <form
           autoComplete="off"
           onSubmit={(event) => {
@@ -267,21 +302,16 @@ function NativePatientEditor({ patient }: { patient: NativePatient }) {
               </div>
             ) : null}
           </fieldset>
-          {save.error ? (
-            <p role="alert" className="mt-4 text-sm text-clinical-danger-ink">
-              {save.error.message}
-            </p>
-          ) : null}
-          {reload.error ? (
-            <p role="alert" className="mt-4 text-sm text-clinical-danger-ink">
-              {reload.error.message}
-            </p>
-          ) : null}
-          {save.isSuccess ? (
-            <output className="block mt-4 text-sm text-clinical-success-ink">
-              Cadastro atualizado.
-            </output>
-          ) : null}
+          <ErrorNotice
+            error={save.error}
+            message="Não foi possível salvar a correção. O cadastro continua como estava."
+            className="mt-4"
+          />
+          <ErrorNotice
+            error={reload.error}
+            message="Não foi possível recarregar o cadastro."
+            className="mt-4"
+          />
           {writable ? (
             <div className="mt-4 flex flex-wrap gap-3">
               <Button
@@ -306,9 +336,7 @@ function NativePatientEditor({ patient }: { patient: NativePatient }) {
                 </Button>
               ) : null}
             </div>
-          ) : (
-            <p className="mt-4 text-sm text-clinical-muted">Acesso somente para leitura.</p>
-          )}
+          ) : null}
         </form>
       </Panel>
     </div>

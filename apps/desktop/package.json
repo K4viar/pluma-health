@@ -12,13 +12,11 @@
     "typecheck": "bun check",
     "test": "bun test"
   },
-  "dependencies": {
-    "@pluma/contracts": "workspace:*",
-    "effect": "catalog:",
-    "@pluma/shared": "workspace:*"
-  },
   "devDependencies": {
+    "@pluma/contracts": "workspace:*",
+    "@pluma/shared": "workspace:*",
     "@types/node": "catalog:",
+    "effect": "catalog:",
     "electron": "45.5.0",
     "typescript": "catalog:"
   }

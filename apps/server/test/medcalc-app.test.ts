@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { Schema } from "effect";
 
 import {
@@ -30,6 +31,42 @@ afterAll(async () => {
 });
 
 describe("MedCalc Lean Native HTTP API", () => {
+  it("negotiates byte-equivalent discovery variants under the same ETag, including a cold 304", async () => {
+    const catalog = { engineVersion: "synthetic", count: 0, calculators: [] };
+    const makeHandler = () =>
+      createMedCalcRoutes(async () => ({
+        ...adapter,
+        getCatalog: async () => catalog,
+      })).fetch;
+    const url = "http://localhost/api/medcalc/calculators";
+    const host = makeHandler();
+    const identity = await host(new Request(url));
+    expect(identity.status).toBe(200);
+    expect(identity.headers.get("content-encoding")).toBeNull();
+    const plain = Buffer.from(await identity.arrayBuffer());
+    const etag = identity.headers.get("etag");
+    expect(etag).toBeTruthy();
+    const restarted = makeHandler();
+    const conditional = await restarted(
+      new Request(url, {
+        headers: { "accept-encoding": "gzip", "if-none-match": etag! },
+      }),
+    );
+    expect(conditional.status).toBe(304);
+    expect(conditional.body).toBeNull();
+    for (const [encoding, decompress] of [
+      ["gzip", gunzipSync],
+      ["br", brotliDecompressSync],
+    ] as const) {
+      const headers = { "accept-encoding": encoding };
+      const response = await restarted(new Request(url, { headers }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("etag")).toBe(etag);
+      expect(response.headers.get("content-encoding")).toBe(encoding);
+      expect(decompress(Buffer.from(await response.arrayBuffer()))).toEqual(plain);
+    }
+  });
+
   it("exposes health, catalog, priority, docs, OpenAPI 3.1, tools and same-origin MCP CORS", async () => {
     const healthRes = await handleRequest(new Request("http://localhost/api/medcalc/health"));
     expect(healthRes.status).toBe(200);
@@ -43,6 +80,26 @@ describe("MedCalc Lean Native HTTP API", () => {
 
     const catalogRes = await handleRequest(new Request("http://localhost/api/medcalc/calculators"));
     expect(catalogRes.status).toBe(200);
+    expect(catalogRes.headers.get("etag")).toBeTruthy();
+    expect(catalogRes.headers.get("vary")).toContain("Accept-Encoding");
+    expect(catalogRes.headers.get("cache-control")).toContain("public");
+
+    const brCatalogRes = await handleRequest(
+      new Request("http://localhost/api/medcalc/calculators", {
+        headers: { "accept-encoding": "br, gzip" },
+      }),
+    );
+    expect(brCatalogRes.status).toBe(200);
+    expect(brCatalogRes.headers.get("content-encoding")).toBe("br");
+    const catalogEtag = brCatalogRes.headers.get("etag");
+    expect(catalogEtag).toBeTruthy();
+
+    const notModifiedRes = await handleRequest(
+      new Request("http://localhost/api/medcalc/calculators", {
+        headers: { "if-none-match": catalogEtag! },
+      }),
+    );
+    expect(notModifiedRes.status).toBe(304);
     const catalog = Schema.decodeUnknownSync(
       Schema.Struct({
         calculators: Schema.Array(
@@ -306,4 +363,69 @@ for await (const line of createInterface({input: process.stdin})) {
       await rm(directory, { recursive: true, force: true });
     }
   }, 20_000);
+
+  it("rejects spoofed calculatorId from native adapter on single, batch and spec endpoints", async () => {
+    const spoofedEnvelope = {
+      ok: true,
+      calculatorId: "cage",
+      clinicalVersion: "1.0.0",
+      engineVersion: "1.0.0",
+      verification: { status: "compiled-only", provenProperties: [], unverifiedScope: [] },
+      value: { mapMmHg: 93 },
+    };
+    const badHost = createMedCalcRoutes(async () => ({
+      ...adapter,
+      evaluate: async () => spoofedEnvelope,
+      evaluateJson: async () => spoofedEnvelope,
+      getCatalog: async () => ({ engineVersion: "1.0.0", count: 0, calculators: [] }),
+      getCalculatorSpec: async () => ({
+        ok: true,
+        calculator: {
+          id: "cage",
+          name: "CAGE",
+          category: "habits-screening-prevention",
+          description: "CAGE",
+          clinicalVersion: "1.0.0",
+          engineVersion: "1.0.0",
+          verification: { status: "compiled-only", provenProperties: [], unverifiedScope: [] },
+          references: [],
+          inputSchema: { type: "object" },
+          resultSchema: { type: "object" },
+        },
+      }),
+    })).fetch;
+
+    const singleRes = await badHost(
+      new Request("http://localhost/api/medcalc/calculators/pressao-arterial-media-pam/evaluate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ systolicBpMmHg: 120, diastolicBpMmHg: 80 }),
+      }),
+    );
+    expect(singleRes.status).toBe(500);
+
+    const batchRes = await badHost(
+      new Request("http://localhost/api/medcalc/evaluate/batch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              calculatorId: "pressao-arterial-media-pam",
+              input: { systolicBpMmHg: 120, diastolicBpMmHg: 80 },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(batchRes.status).toBe(200);
+    expect(await batchRes.json()).toMatchObject({
+      results: [{ calculatorId: "pressao-arterial-media-pam", ok: false, status: 500 }],
+    });
+
+    const specRes = await badHost(
+      new Request("http://localhost/api/medcalc/calculators/pressao-arterial-media-pam"),
+    );
+    expect(specRes.status).toBe(500);
+  });
 });

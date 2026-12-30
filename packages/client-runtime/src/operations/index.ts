@@ -11,3 +11,6 @@ export { createSettingsOperations } from "./settings";
 export { createUserOperations } from "./users";
 export { createVaultBackupOperations } from "./vault";
 export { createVaultDeltaOperations } from "./vault-delta";
+export { invalidateDirectorySnapshot } from "../state/directory-snapshot";
+export { invalidateDraftSnapshot } from "../state/draft-snapshot";
+export { readClosedPrivateDrafts } from "./closed-private-drafts";

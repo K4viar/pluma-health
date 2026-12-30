@@ -1,17 +1,32 @@
+import { useChartCommitGuard } from "./chart-commit-guard";
 import { buildLabChartGroups } from "@pluma/client-runtime/clinical-trends";
 import {
-  absoluteRenalAnalytes,
-  editedLabValue,
-  labAnalyteLabel,
   labCollectionDateLabel,
+  labOutsideReferenceRange,
   labValueLabel,
-  labValueText,
-  lipidAnalytes,
 } from "@pluma/client-runtime/lab-review";
+import { labAnalyteLabel } from "@pluma/contracts/clinical/lab-measurement";
+import type { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
+import {
+  censorOperators,
+  dateKinds,
+  labFormChanges,
+  manualLabForm,
+  manualLabPresets,
+  needsUnitChoice,
+  readLabForm,
+  selectLabDateKind,
+  valueKinds,
+  type LabForm,
+} from "@pluma/client-runtime/lab-measurement";
 import { useAccessScope } from "../../lib/access-scope";
 import { LabImport } from "./lab-import";
 import { OverviewTrends } from "./overview-trends";
+import { CalculatorDateInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateInput.tsx";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ellipsis } from "lucide-react";
 import { useState } from "react";
 import {
   Badge,
@@ -22,24 +37,10 @@ import {
   LoadingNotice,
   Panel,
   SectionHeader,
+  Select,
   Textarea,
 } from "../../components/ui/primitives";
 import { clinicalApi, queryKeys } from "../../lib/api";
-
-const creatinineLabel = "Creatinina sérica";
-const presets = [
-  [creatinineLabel, "mg/dL"],
-  ["TFGe", "mL/min/1.73 m²"],
-  ...absoluteRenalAnalytes.map(([, label]) => [label, "mL/min"] as const),
-  ["Ureia", "mg/dL"],
-  ["Potássio (K+)", "mEq/L"],
-  ["Sódio (Na+)", "mEq/L"],
-  ["HbA1c", "%"],
-  ["Hemoglobina", "g/dL"],
-  ["Glicemia", "mg/dL"],
-  ["TSH", "mUI/L"],
-  ...lipidAnalytes.map(([, label]) => [label, "mg/dL"] as const),
-] as const;
 
 function normalizeLabSearch(value: string) {
   return value
@@ -49,60 +50,125 @@ function normalizeLabSearch(value: string) {
     .trim();
 }
 
-function normalizeLabAnalyte(input: string): string {
-  const trimmed = input.trim();
-  const absolute = absoluteRenalAnalytes.find(([, label]) => label === trimmed);
-  if (absolute) return absolute[0];
-  const lipid = lipidAnalytes.find(
-    ([, label]) => label.toLocaleLowerCase("pt-BR") === trimmed.toLocaleLowerCase("pt-BR"),
-  );
-  if (lipid) return lipid[0];
-  if (/^(?:tfge|egfr)$/iu.test(trimmed)) return "egfr";
-  if (/^tsh$/iu.test(trimmed)) return "tsh";
-  if (/^hba1c$/iu.test(trimmed)) return "hba1c";
-  if (/^hemoglobina$/iu.test(trimmed)) return "hemoglobin";
-  return trimmed.toLocaleLowerCase("pt-BR") === creatinineLabel.toLocaleLowerCase("pt-BR")
-    ? "creatinine"
-    : trimmed;
-}
-
-function toLocalDateTimeInput(value: Date): string {
-  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-function initialForm() {
-  return { analyte: "", value: "", unit: "", measuredAt: toLocalDateTimeInput(new Date()) };
-}
-
-type LabForm = ReturnType<typeof initialForm>;
 type LabCorrection = LabForm & {
+  original: typeof VersionedEncounterLabResult.Type;
   labId: string;
   requestId: string;
   reason: string;
-  revision: number;
-  original: LabForm;
-  qualitative: boolean;
 };
 
-function parseMeasurement(form: LabForm) {
-  const analyte = normalizeLabAnalyte(form.analyte);
-  const unit = form.unit.trim();
-  const value = Number(form.value);
-  const measuredAt = new Date(form.measuredAt);
-  if (
-    !analyte ||
-    !unit ||
-    !Number.isFinite(value) ||
-    value <= 0 ||
-    !Number.isFinite(measuredAt.getTime())
-  ) {
-    return null;
-  }
-  return { analyte, unit, value, measuredAt: measuredAt.toISOString() };
+function LabFields({ form, update }: { form: LabForm; update: (patch: Partial<LabForm>) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Analito">
+        <Input
+          required
+          value={form.analyte}
+          onChange={(e) => update({ analyte: e.target.value, unit: "", value: "", noUnit: false })}
+        />
+      </Field>
+      <Field label="Tipo de valor">
+        <Select
+          aria-label="Tipo de valor"
+          value={form.kind}
+          onChange={(e) => {
+            const next = valueKinds.find(([kind]) => kind === e.target.value);
+            if (next) update({ kind: next[0], value: "" });
+          }}
+        >
+          {valueKinds.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {form.kind === "censored" && (
+        <Field label="Comparador">
+          <Select
+            aria-label="Comparador"
+            value={form.operator}
+            onChange={(e) => {
+              const next = censorOperators.find(([id]) => id === e.target.value);
+              if (next) update({ operator: next[0] });
+            }}
+          >
+            {censorOperators.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      <Field label="Valor">
+        <Input
+          required
+          inputMode={form.kind === "qualitative" ? "text" : "decimal"}
+          value={form.value}
+          onChange={(e) => update({ value: e.target.value })}
+        />
+      </Field>
+      <Field label="Unidade">
+        <Input
+          value={form.unit}
+          onChange={(e) => update({ unit: e.target.value, noUnit: false })}
+        />
+      </Field>
+      {needsUnitChoice(form) && (
+        <label>
+          <input
+            type="checkbox"
+            checked={form.noUnit}
+            onChange={(e) => update({ noUnit: e.target.checked })}
+          />{" "}
+          Sem unidade, conforme o laudo
+        </label>
+      )}
+      <Field label="Precisão da coleta">
+        <Select
+          aria-label="Precisão da coleta"
+          value={form.dateKind}
+          onChange={(e) => {
+            const next = dateKinds.find(([id]) => id === e.target.value);
+            if (next) update(selectLabDateKind(form, next[0]));
+          }}
+        >
+          {dateKinds.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {form.dateKind === "date" ? (
+        <CalculatorDateInput
+          label="Data da coleta"
+          required
+          value={form.measuredAt}
+          onChange={(measuredAt) => update({ measuredAt })}
+        />
+      ) : (
+        <CalculatorDateTimeInput
+          label="Data e hora da medição (São Paulo)"
+          required
+          value={form.measuredAt}
+          onChange={(measuredAt) => update({ measuredAt })}
+        />
+      )}
+    </div>
+  );
 }
-
-export function LabsPanel({
+export function LabsPanel(props: Parameters<typeof ScopedLabsPanel>[0]) {
+  const { epoch } = useAccessScope();
+  return (
+    <ScopedLabsPanel
+      key={JSON.stringify([epoch, props.patientId, props.consultationId ?? null])}
+      {...props}
+    />
+  );
+}
+function ScopedLabsPanel({
   patientId,
   consultationId = null,
   allowOcr = true,
@@ -132,14 +198,14 @@ export function LabsPanel({
   const labs = context.data?.labs ?? [];
   const labGroups = showTrends ? buildLabChartGroups(labs) : [];
   const latestCreatinine = context.data?.latestCreatinine;
-  const [form, setForm] = useState(initialForm);
+  const [form, setForm] = useState(() => manualLabForm());
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [correction, setCorrection] = useState<LabCorrection | null>(null);
   const [labSearch, setLabSearch] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(20);
   const normalizedLabSearch = normalizeLabSearch(labSearch);
   const filteredLabs = labs
-    .toSorted((a, b) => Date.parse(b.measuredAt) - Date.parse(a.measuredAt))
+    .toReversed()
     .filter(
       (lab) =>
         normalizeLabSearch(
@@ -155,48 +221,22 @@ export function LabsPanel({
     ? filteredLabs.find((lab) => lab.id === correction.labId)
     : undefined;
   if (editingLab && !visibleLabs.includes(editingLab)) visibleLabs.push(editingLab);
-  const measurement = parseMeasurement(form);
-  const correctedValue = correction && editedLabValue(correction.value, correction.qualitative);
-  const correctedDate =
-    correction &&
-    (correction.measuredAt.length === 10
-      ? correction.measuredAt
-      : Number.isFinite(Date.parse(correction.measuredAt))
-        ? new Date(correction.measuredAt).toISOString()
-        : null);
-  const changes =
-    correction &&
-    correctedDate &&
-    correction.value.trim() &&
-    correction.analyte.trim() &&
-    (correction.qualitative || (correction.unit.trim() && Number.isFinite(correctedValue)))
-      ? {
-          ...(correction.analyte !== correction.original.analyte && {
-            analyte: normalizeLabAnalyte(correction.analyte),
-          }),
-          ...(correction.value !== correction.original.value && {
-            value: editedLabValue(correction.value, correction.qualitative),
-          }),
-          ...(correction.unit !== correction.original.unit && {
-            unit: correction.unit.trim() || null,
-          }),
-          ...(correction.measuredAt !== correction.original.measuredAt && {
-            measuredAt: correctedDate,
-          }),
-        }
-      : null;
-  const hasChanges = changes !== null && Object.keys(changes).length > 0;
-
+  const measurement = readLabForm(form);
+  const changes = correction ? labFormChanges(correction, correction.original) : null;
+  const hasChanges = changes !== null;
   const updateCorrection = (patch: Partial<LabForm & { reason: string }>) => {
     setCorrection((current) => (current ? { ...current, ...patch } : current));
   };
 
+  const guard = useChartCommitGuard();
   const save = useMutation({
-    mutationFn: (input: Parameters<typeof clinicalApi.createLabResult>[1]) =>
-      clinicalApi.createLabResult(patientId, input),
+    mutationFn: (input: Parameters<typeof clinicalApi.createLabResult>[1]) => {
+      guard({ patientId, consultationId: input.consultationId });
+      return clinicalApi.createLabResult(patientId, input);
+    },
     onSuccess: async () => {
       setRequestId(crypto.randomUUID());
-      setForm(initialForm());
+      setForm(manualLabForm());
       await onSaved();
     },
   });
@@ -208,7 +248,10 @@ export function LabsPanel({
     }: {
       labId: string;
       input: Parameters<typeof clinicalApi.correctLabResult>[2];
-    }) => clinicalApi.correctLabResult(patientId, labId, input),
+    }) => {
+      guard();
+      return clinicalApi.correctLabResult(patientId, labId, input);
+    },
     onError: () => context.refetch(),
     onSuccess: async (_result, { labId, input }) => {
       setCorrection((current) => (current?.requestId === input.requestId ? null : current));
@@ -246,51 +289,23 @@ export function LabsPanel({
         >
           <fieldset disabled={save.isPending} className="grid gap-3">
             <div className="flex flex-wrap gap-2">
-              {presets.map(([analyte, unit]) => (
+              {manualLabPresets.map(({ label: analyte, unit }) => (
                 <Button
                   key={analyte}
                   type="button"
                   variant="secondary"
-                  onClick={() => setForm({ ...form, analyte, unit })}
+                  onClick={() => setForm({ ...form, analyte, unit, value: "", noUnit: false })}
                 >
                   {analyte}
                 </Button>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Analito">
-                <Input
-                  required
-                  value={form.analyte}
-                  onChange={(event) => setForm({ ...form, analyte: event.target.value })}
-                />
-              </Field>
-              <Field label="Unidade">
-                <Input
-                  required
-                  value={form.unit}
-                  onChange={(event) => setForm({ ...form, unit: event.target.value })}
-                />
-              </Field>
-              <Field label="Valor">
-                <Input
-                  required
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={form.value}
-                  onChange={(event) => setForm({ ...form, value: event.target.value })}
-                />
-              </Field>
-              <Field label="Data e hora da medição">
-                <Input
-                  required
-                  type="datetime-local"
-                  value={form.measuredAt}
-                  onChange={(event) => setForm({ ...form, measuredAt: event.target.value })}
-                />
-              </Field>
-            </div>
+            <LabFields form={form} update={(patch) => setForm({ ...form, ...patch })} />
+            {form.value && !measurement && (
+              <output className="text-sm">
+                Confira o tipo de valor, a unidade e a data da coleta.
+              </output>
+            )}
             <Button className="justify-self-start" type="submit" disabled={!measurement}>
               {save.isPending ? "Salvando…" : "Registrar resultado"}
             </Button>
@@ -369,13 +384,35 @@ export function LabsPanel({
             <ul className="mt-2 grid gap-2 text-sm">
               {visibleLabs.map((lab) => {
                 const editForm = correction?.labId === lab.id ? correction : null;
+                const outsideRange = labOutsideReferenceRange(
+                  lab.value,
+                  lab.ocrSource?.referenceRange,
+                  lab.unit,
+                );
                 return (
                   <li key={lab.id} className="rounded-md border border-clinical-border p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <strong>{labAnalyteLabel(lab.analyte)}</strong>
-                          <span>{labValueLabel(lab.value, lab.unit)}</span>
+                          <span
+                            className={
+                              outsideRange ? "font-semibold text-clinical-danger-ink" : undefined
+                            }
+                          >
+                            {labValueLabel(lab.value, lab.unit)}
+                          </span>
+                          {outsideRange ? (
+                            <span className="text-xs font-medium text-clinical-danger-ink">
+                              Fora da faixa de referência do laudo
+                            </span>
+                          ) : null}
+                          {lab.pendingConflict && (
+                            <output>
+                              Versão comum anterior; há correções divergentes. Consulte as versões
+                              em Revisões.
+                            </output>
+                          )}
                           {lab.id === latestCreatinine?.id ? (
                             <Badge tone="blue">Creatinina mais recente</Badge>
                           ) : null}
@@ -390,50 +427,62 @@ export function LabsPanel({
                         ) : null}
                       </div>
                       {canWrite && !editForm ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="h-8"
-                          disabled={!!correction}
-                          onClick={() => {
-                            correct.reset();
-                            const original = {
-                              analyte: labAnalyteLabel(lab.analyte),
-                              value: labValueText(lab.value),
-                              unit: lab.unit ?? "",
-                              measuredAt:
-                                lab.measuredAt.length === 10
-                                  ? lab.measuredAt
-                                  : toLocalDateTimeInput(new Date(lab.measuredAt)),
-                            };
-                            setCorrection({
-                              ...original,
-                              original,
-                              labId: lab.id,
-                              requestId: crypto.randomUUID(),
-                              revision: lab.revision,
-                              qualitative: typeof lab.value !== "number",
-                              reason: "",
-                            });
-                          }}
+                        <DropdownMenu
+                          label={`Ações do resultado de ${labAnalyteLabel(lab.analyte)}`}
+                          align="end"
+                          triggerClassName="grid size-10 place-items-center hover:bg-clinical-surface-subtle lg:size-9"
+                          trigger={<Ellipsis size={19} aria-hidden="true" />}
                         >
-                          Corrigir
-                        </Button>
+                          <DropdownMenuItem
+                            disabled={!!correction || !lab.sourceHead || !!lab.pendingConflict}
+                            onClick={() => {
+                              correct.reset();
+                              setCorrection({
+                                ...manualLabForm(lab),
+                                original: lab,
+                                labId: lab.id,
+                                requestId: crypto.randomUUID(),
+                                reason: "",
+                              });
+                            }}
+                          >
+                            Corrigir resultado
+                          </DropdownMenuItem>
+                        </DropdownMenu>
                       ) : null}
                     </div>
+                    {canWrite && !editForm && !lab.sourceHead && !lab.pendingConflict ? (
+                      <p className="mt-1 text-xs text-clinical-muted">
+                        Correção indisponível: a revisão de origem deste resultado não foi
+                        confirmada.{" "}
+                        <button
+                          type="button"
+                          className="min-h-10 font-medium text-clinical-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                          onClick={() => void context.refetch()}
+                        >
+                          Atualizar histórico
+                        </button>
+                      </p>
+                    ) : null}
                     {canWrite && editForm ? (
                       <form
                         className="mt-3 grid gap-3 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3"
                         onSubmit={(event) => {
                           event.preventDefault();
                           const reason = editForm.reason.trim();
-                          if (hasChanges && reason.length >= 3 && !correct.isPending) {
+                          if (
+                            changes &&
+                            editForm.original.sourceHead &&
+                            reason.length >= 3 &&
+                            !correct.isPending
+                          ) {
                             correct.mutate({
                               labId: editForm.labId,
                               input: {
                                 ...changes,
                                 requestId: editForm.requestId,
-                                expectedRevision: editForm.revision,
+                                expectedRevision: editForm.original.revision,
+                                expectedSourceHead: editForm.original.sourceHead,
                                 reason,
                               },
                             });
@@ -441,56 +490,7 @@ export function LabsPanel({
                         }}
                       >
                         <fieldset disabled={correct.isPending} className="grid gap-3">
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <Field label="Analito">
-                              <Input
-                                required
-                                value={editForm.analyte}
-                                onChange={(event) =>
-                                  updateCorrection({ analyte: event.target.value })
-                                }
-                              />
-                            </Field>
-                            <Field label="Unidade">
-                              <Input
-                                required={!editForm.qualitative}
-                                value={editForm.unit}
-                                onChange={(event) => updateCorrection({ unit: event.target.value })}
-                              />
-                            </Field>
-                            <Field label="Valor">
-                              <Input
-                                required
-                                type={editForm.qualitative ? "text" : "number"}
-                                step="any"
-                                min="0"
-                                value={editForm.value}
-                                onChange={(event) =>
-                                  updateCorrection({ value: event.target.value })
-                                }
-                              />
-                            </Field>
-                            <Field
-                              label={
-                                editForm.original.measuredAt.length === 10
-                                  ? "Data da coleta"
-                                  : "Data e hora da medição"
-                              }
-                            >
-                              <Input
-                                required
-                                type={
-                                  editForm.original.measuredAt.length === 10
-                                    ? "date"
-                                    : "datetime-local"
-                                }
-                                value={editForm.measuredAt}
-                                onChange={(event) =>
-                                  updateCorrection({ measuredAt: event.target.value })
-                                }
-                              />
-                            </Field>
-                          </div>
+                          <LabFields form={editForm} update={updateCorrection} />
                           <Field label="Motivo da correção">
                             <Textarea
                               className="min-h-16"

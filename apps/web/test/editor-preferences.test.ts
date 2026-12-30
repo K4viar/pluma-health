@@ -17,7 +17,7 @@ describe("editor preferences", () => {
 
   it("keeps the four built-in expansions", () => {
     expect(DEFAULT_CLINICAL_MACROS.map(({ trigger, text }) => [trigger, text])).toEqual([
-      [";id", "Identificação conferida. Sem alterações cadastrais."],
+      [";id", "Identificação:"],
       [";motivo", "Motivo:"],
       [";ef", "Exame físico:"],
       [";conduta", "Conduta:"],

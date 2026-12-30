@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ScreenProps } from "../../navigation";
 import { Action, ActionRow, Badge, Banner, Field, Message, Section } from "../../ui";
+import { View } from "react-native";
 import { Load, Row, Save, dateTime } from "../controls";
 
 function shortId(id: string): string {
@@ -65,8 +66,8 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
 
   return (
     <Section
-      title="Sincronização entre cofres (arquivo .plumadelta)"
-      description="Exporte ou importe deltas assinados entre computadores do mesmo cofre."
+      title="Sincronização entre cofres"
+      description="Exporte ou importe arquivos assinados entre computadores do mesmo cofre."
       icon="database-backup"
     >
       <Load query={statusQuery}>
@@ -78,7 +79,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
             {status.devices.map((device, index) => (
               <Row
                 key={device.deviceId}
-                title={shortId(device.deviceId)}
+                title={`Dispositivo ${shortId(device.deviceId)}`}
                 detail={`Última sequência: ${device.latestSeq}`}
                 badge={device.isLocal ? <Badge tone="blue">Servidor</Badge> : undefined}
                 last={index === status.devices.length - 1}
@@ -97,7 +98,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
               onChangeText={setThroughSeq}
             />
             <Save
-              label="Exportar arquivo de sincronização (.plumadelta)"
+              label="Exportar arquivo de sincronização"
               disabled={status.latestDeviceSeq === 0}
               run={() => {
                 const from = fromSeq.trim() ? Number(fromSeq.trim()) : undefined;
@@ -113,17 +114,19 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
               }}
               done={(sha) => setExportedSha(sha)}
             />
-            {exportedSha ? (
-              <Banner tone="success">{`Delta exportado · SHA-256: ${exportedSha}`}</Banner>
-            ) : null}
+            <View style={{ minHeight: 54 }}>
+              {exportedSha ? (
+                <Banner tone="success">{`Arquivo exportado · SHA-256: ${exportedSha}`}</Banner>
+              ) : null}
+            </View>
           </>
         )}
       </Load>
 
-      <Section subtle title="Importar arquivo de sincronização (.plumadelta)">
+      <Section subtle title="Importar arquivo de sincronização">
         {!preflightJobId ? (
           <Save
-            label="Escolher e validar arquivo de sincronização (.plumadelta)"
+            label="Escolher e validar arquivo de sincronização"
             run={async () => {
               const uploaded = await hub.deltaFiles.upload();
               const job = await hub.delta.preflight({
@@ -141,15 +144,19 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
         ) : null}
 
         {preflightJobId && !preflight ? (
-          <Message muted activity={preflightJobQuery.data?.job.error ? undefined : "assemble"}>
-            {preflightJobQuery.data?.job.error ?? "Validando integridade e assinatura do delta…"}
-          </Message>
+          preflightJobQuery.data?.job.error ? (
+            <Message error>{preflightJobQuery.data.job.error}</Message>
+          ) : (
+            <Message muted activity="assemble">
+              Validando integridade e assinatura do arquivo…
+            </Message>
+          )
         ) : null}
 
         {preflight ? (
           <>
             <Message>
-              {`Origem ${shortId(preflight.sourceDeviceId)} · seq. ${preflight.fromDeviceSeq}..${preflight.throughDeviceSeq}`}
+              {`Origem ${shortId(preflight.sourceDeviceId)} · sequências ${preflight.fromDeviceSeq} a ${preflight.throughDeviceSeq}`}
             </Message>
             <Message>
               {`${preflight.cleanNew} novos limpos · ${preflight.conflictingNew} conflitos · ${preflight.duplicates} duplicados`}
@@ -163,7 +170,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
             />
             <Save
               label="Aplicar sincronização"
-              confirm="Aplicar este arquivo de sincronização (.plumadelta) no cofre do servidor?"
+              confirm="Aplicar este arquivo de sincronização no cofre do servidor?"
               disabled={confirmation !== "APLICAR"}
               run={() =>
                 hub.delta.apply({
@@ -207,7 +214,7 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
           conflictIds.map((streamId, index) => (
             <Row
               key={streamId}
-              title={shortId(streamId)}
+              title={`Conflito de sincronização ${index + 1}`}
               detail="Toque para revisar e escolher a versão ativa"
               badge={<Badge tone="amber">Conflito</Badge>}
               last={index === conflictIds.length - 1}
@@ -229,6 +236,29 @@ export function VaultDeltaSync({ hub }: ScreenProps) {
       </Section>
     </Section>
   );
+}
+
+function conflictValueLines(value: unknown): string {
+  if (value === null || value === undefined) return "Sem valor registrado";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value !== "object") return "—";
+  if (Array.isArray(value)) return value.map(conflictValueLines).join(", ");
+  const entries = Object.entries(value);
+  if (!entries.length) return "Sem campos preenchidos";
+  return entries
+    .map(([field, fieldValue]) => {
+      const label = field
+        .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
+        .replace(/[_-]+/gu, " ")
+        .replace(/^./u, (initial) => initial.toLocaleUpperCase("pt-BR"));
+      const text =
+        fieldValue === null || fieldValue === undefined ? "—" : conflictValueLines(fieldValue);
+      return `${label}: ${text}`;
+    })
+    .join("\n");
 }
 
 function AndroidConflictResolver({
@@ -262,13 +292,12 @@ function AndroidConflictResolver({
   });
 
   return (
-    <Section title={`Conflito ${shortId(streamId)}`}>
+    <Section title="Revisão de conflito">
       <Load query={reviewQuery}>
         {(review) => (
           <>
-            <Message muted>
-              {`Base (v${review.commonAncestor.revision.version}): ${JSON.stringify(review.commonAncestor.value)}`}
-            </Message>
+            <Message muted>{`Versão base (v${review.commonAncestor.revision.version})`}</Message>
+            <Message>{conflictValueLines(review.commonAncestor.value)}</Message>
             {review.alternatives.map((alt, index) => {
               const chosen = selectedHead === alt.revision.head;
               return (
@@ -278,7 +307,7 @@ function AndroidConflictResolver({
                   title={`Alternativa ${index + 1} (v${alt.revision.version})`}
                 >
                   <Message muted>{dateTime(alt.recordedAt)}</Message>
-                  <Message>{JSON.stringify(alt.value)}</Message>
+                  <Message>{conflictValueLines(alt.value)}</Message>
                   <Action
                     size="sm"
                     variant={chosen ? "primary" : "secondary"}
@@ -312,7 +341,7 @@ function AndroidConflictResolver({
                 }
                 onPress={() => resolveMutation.mutate(review)}
               />
-              <Action size="sm" variant="secondary" label="Fechar" onPress={onClose} />
+              <Action size="sm" variant="secondary" label="Fechar conflito" onPress={onClose} />
             </ActionRow>
           </>
         )}

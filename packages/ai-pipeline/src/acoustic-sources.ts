@@ -9,6 +9,8 @@ import {
 } from "./acoustic-review";
 
 export interface ScoreSource extends AcousticTurn {
+  /** Non-current, ambiguous or nonnumeric lab sources remain available as narrative only. */
+  readonly exactScoreEvidence?: boolean;
   readonly sourceKind: EvidenceRef["sourceKind"];
   readonly sourceId: string;
   readonly timestampMs?: number;

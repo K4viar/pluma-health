@@ -1,4 +1,8 @@
-import type { DeviceTranscriptTurn } from "@pluma/contracts/ai/device-execution";
+import {
+  deviceTranscriptBatchBytes,
+  DeviceTranscriptOutbox,
+  type DeviceTranscriptTurn,
+} from "@pluma/contracts/ai/device-execution";
 import { Schema } from "effect";
 import {
   AudioStreamConfig,
@@ -7,6 +11,7 @@ import {
 import { AudioStreamId } from "@pluma/contracts/primitives/ids";
 import {
   encounterBinaryKind,
+  pcmFlightWindow,
   type EncounterClientControl,
   type EncounterServerMessage,
 } from "@pluma/contracts/realtime/protocol";
@@ -28,7 +33,7 @@ export type PcmAudioStatus =
 export interface PcmAudioStreamSender {
   start(config?: AudioStreamConfig): Promise<void>;
   /** Resolves when the frame enters the local queue. Use stop to await delivery and finalization. */
-  pushPcmChunk(pcm: Int16Array | Uint8Array, turns?: Turns): Promise<void>;
+  pushPcmChunk(pcm: Int16Array | Uint8Array, turns?: Turns | DeviceTranscriptOutbox): Promise<void>;
   stop(turns?: Turns, deviceIncomplete?: true): Promise<void>;
   abortDevice?(): void;
   getStatus(): PcmAudioStatus;
@@ -42,12 +47,14 @@ const defaultConfig: AudioStreamConfig = {
   ttlSeconds: 300,
 };
 const maxQueuedFrames = 120;
+const ackTimeoutMs = 15_000;
 const maxSequence = 0xffffffff;
 const decodeConfig = Schema.decodeUnknownSync(AudioStreamConfig);
 
-type Pending = "start" | "resume" | "stop" | number;
+type Pending = "start" | "resume" | "stop";
 type Delivery =
-  | { kind: "new" | "resuming" | "ready" }
+  | { kind: "new" | "resuming" }
+  | { kind: "ready"; window: number; sentThrough: number; timeout?: ReturnType<typeof setTimeout> }
   | { kind: "awaiting"; reply: Pending; timeout: ReturnType<typeof setTimeout> };
 
 interface Recording {
@@ -58,20 +65,28 @@ interface Recording {
   deviceIncomplete?: true;
   nextSequence: number;
   lastAck: number;
+  highestSent: number;
   delivery: Delivery;
   start: ReturnType<typeof Promise.withResolvers<void>>;
   stop?: ReturnType<typeof Promise.withResolvers<void>>;
 }
 
+const pcmTextEncoder = new TextEncoder();
+const isLittleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
 function encodePcm(id: AudioStreamId, sequence: number, pcm: Int16Array | Uint8Array) {
   const frame = new Uint8Array(41 + pcm.byteLength);
   frame[0] = encounterBinaryKind.pcm;
-  frame.set(new TextEncoder().encode(id), 1);
+  frame.set(pcmTextEncoder.encode(id), 1);
   const view = new DataView(frame.buffer);
   view.setUint32(37, sequence);
   if (pcm instanceof Int16Array) {
-    for (let index = 0; index < pcm.length; index++) {
-      view.setInt16(41 + index * 2, pcm[index] ?? 0, true);
+    if (isLittleEndian) {
+      frame.set(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), 41);
+    } else {
+      for (let index = 0; index < pcm.length; index++) {
+        view.setInt16(41 + index * 2, pcm[index] ?? 0, true);
+      }
     }
   } else {
     frame.set(pcm, 41);
@@ -81,7 +96,7 @@ function encodePcm(id: AudioStreamId, sequence: number, pcm: Int16Array | Uint8A
 
 export function bindAudioSender(transport: {
   connect(): void;
-  send(message: AudioControl | Uint8Array<ArrayBuffer>): void;
+  send(message: AudioControl | Uint8Array<ArrayBuffer>): boolean | void;
   interrupt(): void;
 }) {
   let recording: Recording | undefined;
@@ -93,7 +108,7 @@ export function bindAudioSender(transport: {
     const current = recording;
     recording = undefined;
     if (!current) return;
-    if (current.delivery.kind === "awaiting") clearTimeout(current.delivery.timeout);
+    if ("timeout" in current.delivery) clearTimeout(current.delivery.timeout);
     for (const frame of current.frames.values()) frame.bytes.fill(0);
     current.frames.clear();
     failure = error;
@@ -105,17 +120,13 @@ export function bindAudioSender(transport: {
     }
   }
 
-  function send(
-    current: Recording,
-    message: AudioControl | Uint8Array<ArrayBuffer>,
-    reply: Pending,
-  ) {
+  function sendControl(current: Recording, message: AudioControl, reply: Pending) {
     current.delivery = {
       kind: "awaiting",
       reply,
       timeout: setTimeout(
         () => transport.interrupt(),
-        reply === "stop" ? audioFinalizationTimeoutMs + 5_000 : 15_000,
+        reply === "stop" ? audioFinalizationTimeoutMs + 5_000 : ackTimeoutMs,
       ),
     };
     try {
@@ -127,35 +138,61 @@ export function bindAudioSender(transport: {
 
   function drain() {
     if (!online || !recording) return;
-    const { id: streamId, lastAck, config, delivery } = recording;
+    const current = recording;
+    const { id: streamId, lastAck, config, delivery } = current;
     const control = { version: 1, streamId } as const;
     switch (delivery.kind) {
       case "new":
-        send(recording, { ...control, type: "audio.start", config }, "start");
+        sendControl(current, { ...control, type: "audio.start", config }, "start");
         return;
       case "resuming":
-        send(recording, { ...control, type: "audio.resume", fromSequence: lastAck + 1 }, "resume");
+        sendControl(
+          current,
+          { ...control, type: "audio.resume", fromSequence: lastAck + 1 },
+          "resume",
+        );
         return;
       case "ready": {
-        const sequence = lastAck + 1;
-        const frame = recording.frames.get(sequence);
-        if (frame) {
-          if (frame.turns) {
-            const pcm = frame.bytes.subarray(41).toBase64();
-            send(
-              recording,
-              { ...control, type: "audio.device-frame", sequence, pcm, turns: frame.turns },
-              sequence,
+        while (delivery.sentThrough - current.lastAck < delivery.window) {
+          const sequence = delivery.sentThrough + 1;
+          const frame = current.frames.get(sequence);
+          if (!frame) break;
+          delivery.timeout ??= setTimeout(() => transport.interrupt(), ackTimeoutMs);
+          delivery.sentThrough = sequence;
+          try {
+            const sent = transport.send(
+              frame.turns
+                ? {
+                    ...control,
+                    type: "audio.device-frame",
+                    sequence,
+                    pcm: frame.bytes.subarray(41).toBase64(),
+                    turns: frame.turns,
+                  }
+                : frame.bytes,
             );
-          } else send(recording, frame.bytes, sequence);
-        } else if (recording.stop)
-          send(
-            recording,
+            if (sent === false) {
+              online = false;
+              transport.interrupt();
+              return;
+            }
+            current.highestSent = Math.max(current.highestSent, sequence);
+          } catch {
+            online = false;
+            transport.interrupt();
+            return;
+          }
+          // Sending may synchronously revoke access and wipe this recording.
+          if (!online || recording !== current || current.delivery !== delivery) return;
+        }
+        if (current.stop && current.frames.size === 0)
+          sendControl(
+            current,
             {
               ...control,
               type: "audio.stop",
-              ...(recording.finalTurns && { deviceTurns: recording.finalTurns }),
-              ...(recording.deviceIncomplete && { deviceIncomplete: true }),
+              ...(current.finalTurns && { deviceTurns: current.finalTurns }),
+              ...(current.deviceIncomplete && { deviceIncomplete: true }),
             },
             "stop",
           );
@@ -180,6 +217,7 @@ export function bindAudioSender(transport: {
         frames: new Map(),
         nextSequence: 0,
         lastAck: -1,
+        highestSent: -1,
         delivery: { kind: "new" },
         start,
       };
@@ -202,12 +240,17 @@ export function bindAudioSender(transport: {
       if (sequence > maxSequence) throw new Error("Limite da sequência de áudio atingido.");
       if ((recording.config.execution === "device") !== (turns !== undefined))
         throw new Error("Modo de transcrição incompatível.");
-      if (turns && new TextEncoder().encode(JSON.stringify(turns)).length > 180_000)
+      if (
+        turns &&
+        !(turns instanceof DeviceTranscriptOutbox) &&
+        pcmTextEncoder.encode(JSON.stringify(turns)).length > deviceTranscriptBatchBytes
+      )
         throw new Error("Lote de transcrição excede limite.");
-      recording.frames.set(sequence, {
-        bytes: encodePcm(recording.id, sequence, pcm),
-        ...(turns && { turns }),
-      });
+      const bytes = encodePcm(recording.id, sequence, pcm);
+      // Transfer ownership only after frame admission. A rejected frame leaves the finalized
+      // prefix available to the same recording's stop/recovery path.
+      const admittedTurns = turns instanceof DeviceTranscriptOutbox ? turns.drain() : turns;
+      recording.frames.set(sequence, { bytes, ...(admittedTurns && { turns: admittedTurns }) });
       recording.nextSequence++;
       drain();
     },
@@ -228,7 +271,11 @@ export function bindAudioSender(transport: {
       }
       if ((recording.config.execution === "device") !== (turns !== undefined))
         throw new Error("Finalização de dispositivo inválida.");
-      if (turns && new TextEncoder().encode(JSON.stringify(turns)).length > 180_000)
+      if (
+        turns &&
+        !(turns instanceof DeviceTranscriptOutbox) &&
+        pcmTextEncoder.encode(JSON.stringify(turns)).length > deviceTranscriptBatchBytes
+      )
         throw new Error("Lote de transcrição excede limite.");
       if (turns) recording.finalTurns = turns;
       if (deviceIncomplete) recording.deviceIncomplete = true;
@@ -237,7 +284,7 @@ export function bindAudioSender(transport: {
       if (recording.delivery.kind === "awaiting" && recording.delivery.reply === "start") {
         clearTimeout(recording.delivery.timeout);
         recording.start.reject(new Error("Início da gravação cancelado."));
-        send(
+        sendControl(
           recording,
           {
             version: 1,
@@ -270,13 +317,11 @@ export function bindAudioSender(transport: {
       online = false;
       if (!recording || recording.delivery.kind === "new") return;
       const { delivery } = recording;
-      if (delivery.kind === "awaiting") {
-        if (delivery.reply === "stop") {
-          reset(new Error("A conexão caiu antes da confirmação do encerramento da captura."));
-          return;
-        }
-        clearTimeout(delivery.timeout);
+      if (delivery.kind === "awaiting" && delivery.reply === "stop") {
+        reset(new Error("A conexão caiu antes da confirmação do encerramento da captura."));
+        return;
       }
+      if ("timeout" in delivery) clearTimeout(delivery.timeout);
       recording.delivery = { kind: "resuming" };
     },
     reset(error: Error) {
@@ -285,8 +330,11 @@ export function bindAudioSender(transport: {
       reset(error);
     },
     receive(message: Message) {
-      if (!recording || recording.delivery.kind !== "awaiting") return;
-      const { reply, timeout } = recording.delivery;
+      if (!online || !recording) return;
+      const { delivery } = recording;
+      if (delivery.kind !== "awaiting" && delivery.kind !== "ready") return;
+      const reply = delivery.kind === "awaiting" ? delivery.reply : "frame";
+      if (delivery.kind === "ready" && delivery.sentThrough === recording.lastAck) return;
       if (message.type === "error") {
         if ("streamId" in message.payload && message.payload.streamId !== recording.id) return;
         reset(new Error(message.payload.message));
@@ -304,23 +352,34 @@ export function bindAudioSender(transport: {
       const ack = message.payload.lastAckedSequence;
       const valid =
         reply === "resume"
-          ? ack >= recording.lastAck && ack < recording.nextSequence
+          ? ack >= recording.lastAck && ack <= recording.highestSent
           : reply === "start"
             ? ack === -1
-            : ack === reply;
+            : delivery.kind === "ready" && ack >= recording.lastAck && ack <= delivery.sentThrough;
       if (!valid) {
         const error = new Error("Confirmação de sequência de áudio inválida.");
         reset(error);
         throw error;
       }
-      clearTimeout(timeout);
+      if (reply === "frame" && ack === recording.lastAck) return;
+      clearTimeout(delivery.timeout);
       recording.lastAck = ack;
       for (const [sequence, frame] of recording.frames) {
         if (sequence > ack) break;
         frame.bytes.fill(0);
         recording.frames.delete(sequence);
       }
-      recording.delivery = { kind: "ready" };
+      if (delivery.kind === "ready") {
+        delete delivery.timeout;
+        if (delivery.sentThrough > ack)
+          delivery.timeout = setTimeout(() => transport.interrupt(), ackTimeoutMs);
+      } else {
+        recording.delivery = {
+          kind: "ready",
+          sentThrough: ack,
+          window: Math.min(pcmFlightWindow, message.payload.maxInFlightFrames ?? 1),
+        };
+      }
       recording.start.resolve();
       drain();
     },

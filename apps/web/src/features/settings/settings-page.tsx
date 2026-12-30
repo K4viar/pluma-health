@@ -6,6 +6,7 @@ import {
   Bell,
   BriefcaseMedical,
   CalendarClock,
+  ChevronRight,
   DatabaseBackup,
   FileText,
   Lock,
@@ -25,30 +26,89 @@ import {
   getSettingsStatus,
   queryKeys,
 } from "../../lib/api";
-import { Button, LoadingNotice, Panel } from "../../components/ui/primitives";
-import { useWebSocketStatus } from "../websocket";
-import {
-  BackupSettings,
-  DesktopLocalDataPanel,
-  GeneralSettingsSection,
-} from "./general-settings-section";
-import { AiSettingsSection } from "./ai-settings-section";
-import { DocumentSettingsForm } from "./document-settings-form";
-import { LocalResourcesSection } from "./local-resources-section";
-import { IntegrationsSection } from "./integrations-section";
-import { NotificationsSettingsSection } from "./notifications-settings-section";
-import { PairingPanel } from "./pairing-panel";
-import { ScheduleSettingsSection } from "./schedule-settings-section";
-import { ServicesSettingsSection } from "./services-settings-section";
-import { TrashDataSection } from "./trash-data-section";
-import { TelemetrySettingsSection } from "./telemetry-settings-section";
-import { UsersPanel } from "./users-panel";
-import { VaultSecurityPanel } from "./vault-security-panel";
+import { Button, Panel } from "../../components/ui/primitives";
+import { RowsSkeleton } from "../ui-feedback";
+import { LazySection } from "../../components/lazy-section";
+import { lazy } from "react";
 import { nativeVault } from "../../lib/api/native-vault";
 import { useAccessScope } from "../../lib/access-scope";
 import { vaultStatusKey } from "../../lib/native-private-state";
-import { VaultDeltaPanel } from "./vault-delta-panel";
-import { EndpointSettings, NetworkSettings } from "./local-access-settings";
+// Each settings section is its own chunk, preloaded on nav hover/focus;
+// opening settings no longer parses backup, vault-delta, Vidaas, local
+// resources and every other section up front.
+const sectionLoaders = {
+  general: () => import("./general-settings-section"),
+  access: () => import("./local-access-settings"),
+  schedule: () => import("./schedule-settings-section"),
+  services: () => import("./services-settings-section"),
+  notifications: () => import("./notifications-settings-section"),
+  trash: () => import("./trash-data-section"),
+  vault: () => import("./vault-security-panel"),
+  data: () => Promise.all([import("./general-settings-section"), import("./vault-delta-panel")]),
+  team: () => Promise.all([import("./users-panel"), import("./pairing-panel")]),
+  telemetry: () => import("./telemetry-settings-section"),
+  resources: () => import("./local-resources-section"),
+  ai: () => import("./ai-settings-section"),
+  integrations: () => import("./integrations-section"),
+  documents: () => import("./document-settings-form"),
+} as const;
+const SecuritySection = lazy(async () => ({
+  default: (await import("./security-section")).SecuritySection,
+}));
+const GeneralSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.general()).GeneralSettingsSection,
+}));
+const BackupSettings = lazy(async () => ({
+  default: (await sectionLoaders.general()).BackupSettings,
+}));
+const DesktopLocalDataPanel = lazy(async () => ({
+  default: (await sectionLoaders.general()).DesktopLocalDataPanel,
+}));
+const EndpointSettings = lazy(async () => ({
+  default: (await sectionLoaders.access()).EndpointSettings,
+}));
+const NetworkSettings = lazy(async () => ({
+  default: (await sectionLoaders.access()).NetworkSettings,
+}));
+const ScheduleSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.schedule()).ScheduleSettingsSection,
+}));
+const ServicesSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.services()).ServicesSettingsSection,
+}));
+const NotificationsSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.notifications()).NotificationsSettingsSection,
+}));
+const TrashDataSection = lazy(async () => ({
+  default: (await sectionLoaders.trash()).TrashDataSection,
+}));
+const VaultSecurityPanel = lazy(async () => ({
+  default: (await sectionLoaders.vault()).VaultSecurityPanel,
+}));
+const VaultDeltaPanel = lazy(async () => ({
+  default: (await import("./vault-delta-panel")).VaultDeltaPanel,
+}));
+const UsersPanel = lazy(async () => ({
+  default: (await import("./users-panel")).UsersPanel,
+}));
+const PairingPanel = lazy(async () => ({
+  default: (await import("./pairing-panel")).PairingPanel,
+}));
+const TelemetrySettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.telemetry()).TelemetrySettingsSection,
+}));
+const LocalResourcesSection = lazy(async () => ({
+  default: (await sectionLoaders.resources()).LocalResourcesSection,
+}));
+const AiSettingsSection = lazy(async () => ({
+  default: (await sectionLoaders.ai()).AiSettingsSection,
+}));
+const IntegrationsSection = lazy(async () => ({
+  default: (await sectionLoaders.integrations()).IntegrationsSection,
+}));
+const DocumentSettingsForm = lazy(async () => ({
+  default: (await sectionLoaders.documents()).DocumentSettingsForm,
+}));
 
 type SettingsSectionId =
   | "general"
@@ -127,9 +187,9 @@ function AdminRestrictedNotice({ onBack }: { onBack: () => void }) {
       <div className="grid gap-2.5">
         <h2 className="text-sm font-semibold md:text-base">Seção restrita ao administrador</h2>
         <p className="text-sm text-clinical-muted">
-          Cofre, backups, equipe, telemetria, recursos locais, integrações e documentos só podem ser
-          acessados por quem tem a permissão de administração. Seu perfil, sua agenda e suas
-          notificações continuam disponíveis.
+          Cofre, backups, equipe, telemetria, recursos locais, integrações, documentos e preparação
+          de IA só podem ser acessados por quem tem a permissão de administração. Seu perfil, sua
+          agenda e suas notificações continuam disponíveis.
         </p>
         <Button
           type="button"
@@ -155,12 +215,16 @@ export function SettingsPage() {
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
   const authenticated = Boolean(session.data?.authenticated);
   const access = useAccessScope();
-  const socket = useWebSocketStatus();
   const user = session.data?.user;
   const manage = Boolean(user && roleHasPermission(user.role, "settings:manage"));
+  const canReadSettings = Boolean(user && roleHasPermission(user.role, "settings:read"));
   const canManageUsers = Boolean(user && roleHasPermission(user.role, "users:manage"));
   const canBindCalendar = Boolean(user && roleHasPermission(user.role, "clinical:write"));
+  const visibleDailySections = canReadSettings
+    ? dailySections
+    : dailySections.filter(({ id }) => id === "general");
   const canAccessSection = (id: SettingsSectionId) => {
+    if (!canReadSettings) return id === "general";
     const required = adminSectionPermission.get(id);
     return !required || Boolean(user && roleHasPermission(user.role, required));
   };
@@ -173,12 +237,12 @@ export function SettingsPage() {
   const status = useQuery({
     queryKey: queryKeys.settingsStatus,
     queryFn: getSettingsStatus,
-    enabled: authenticated && activeSection === "access",
+    enabled: authenticated && canReadSettings && activeSection === "access",
   });
   const environment = useQuery({
     queryKey: queryKeys.environment,
     queryFn: ({ signal }) => getEnvironment(signal),
-    enabled: authenticated && activeSection === "access",
+    enabled: authenticated && canReadSettings && activeSection === "access",
     staleTime: 60_000,
   });
   const settings = useQuery({
@@ -211,6 +275,8 @@ export function SettingsPage() {
         type="button"
         aria-current={active ? "page" : undefined}
         onClick={() => selectSection(id)}
+        onMouseEnter={() => void sectionLoaders[id]().catch(() => {})}
+        onFocus={() => void sectionLoaders[id]().catch(() => {})}
         className={`flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary lg:min-h-9 lg:w-full lg:whitespace-normal ${
           active
             ? "bg-clinical-primary/10 text-clinical-primary"
@@ -239,7 +305,7 @@ export function SettingsPage() {
             <p className="hidden px-2.5 pt-1 text-[11px] font-semibold tracking-wide text-clinical-muted uppercase lg:block">
               Perfil e agenda
             </p>
-            {dailySections.map(renderSectionButton)}
+            {visibleDailySections.map(renderSectionButton)}
             {visibleAdminSections.length > 0 ? (
               <>
                 <span
@@ -256,21 +322,33 @@ export function SettingsPage() {
           </nav>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-clinical-bg to-transparent lg:hidden"
-          />
+            className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-clinical-bg via-clinical-bg/80 to-transparent lg:hidden"
+          >
+            <ChevronRight size={16} className="text-clinical-muted" />
+          </div>
         </div>
 
         <div className="grid min-w-0 gap-6">
           {!canAccessSection(activeSection) ? (
             <AdminRestrictedNotice onBack={() => selectSection("general")} />
           ) : (
-            <>
+            <LazySection
+              resetKey={activeSection}
+              fallback={
+                <Panel>
+                  <output className="mb-3 block text-sm text-clinical-muted">
+                    Carregando seção…
+                  </output>
+                  <RowsSkeleton label="Carregando seção" rows={4} />
+                </Panel>
+              }
+            >
               {activeSection === "general" ? (
-                <GeneralSettingsSection
-                  canBindCalendar={canBindCalendar}
-                  connected={socket.status === "connected"}
-                  user={user}
-                />
+                canReadSettings ? (
+                  <GeneralSettingsSection canBindCalendar={canBindCalendar} user={user} />
+                ) : user ? (
+                  <SecuritySection key={user.id} user={user} />
+                ) : null
               ) : null}
 
               {activeSection === "access" && (environment.isError || status.isError) ? (
@@ -334,13 +412,26 @@ export function SettingsPage() {
               {activeSection === "documents" ? (
                 settings.data ? (
                   <DocumentSettingsForm initial={settings.data} editable={manage} />
+                ) : settings.isError ? (
+                  <Panel>
+                    <p role="alert" className="mb-2 text-sm text-clinical-danger-ink">
+                      Não foi possível carregar o cabeçalho de documentos.
+                    </p>
+                    <Button
+                      variant="secondary"
+                      disabled={settings.isFetching}
+                      onClick={() => void settings.refetch()}
+                    >
+                      Tentar novamente
+                    </Button>
+                  </Panel>
                 ) : (
                   <Panel>
-                    <LoadingNotice kind="load">Carregando cabeçalho de documentos...</LoadingNotice>
+                    <RowsSkeleton label="Carregando cabeçalho de documentos" rows={3} />
                   </Panel>
                 )
               ) : null}
-            </>
+            </LazySection>
           )}
         </div>
       </div>

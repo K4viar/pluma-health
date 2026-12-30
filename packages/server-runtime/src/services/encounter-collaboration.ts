@@ -1,3 +1,6 @@
+import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { hasVaultSession } from "../auth/local-auth";
+import type { EncounterAiGrant } from "./encounter-events";
 import { requireEncounterAi } from "../native-clinical/encounters";
 import { createHash, randomBytes } from "node:crypto";
 import type { NativeActor } from "@pluma/contracts/native-patient";
@@ -16,7 +19,8 @@ import { YjsRoomManager, mergeYjsSnapshots, type YjsRoomPeer } from "@pluma/real
 import { Context, Effect, Layer } from "effect";
 import { encounterContext } from "./encounter-ai";
 import { roomKey, vaultAccessId } from "./encounter-identity";
-import { NativeClinicalService } from "./native-clinical";
+import { recordScribeApplications } from "../native-clinical/scribe-review";
+import { ClinicalRequestSession, NativeClinicalService } from "./native-clinical";
 import { decodeClinicalRecord, getClinicalRecord } from "@pluma/projections/record";
 import { factBlob, type Vault } from "@pluma/vault-store";
 
@@ -66,6 +70,7 @@ function savedYjsUpdate(vault: Vault, streamId: string) {
 export interface EncounterScope {
   readonly vaultId: string;
   readonly encounterId: EncounterId;
+  readonly aiChoiceAt?: string | null;
   readonly patientId: PatientId;
 }
 
@@ -91,11 +96,34 @@ const makeCollaboration = Effect.gen(function* () {
       return {
         vaultId: vaultAccessId(repo.context.vault),
         encounterId: EncounterId.make(encounter.id),
+        ...(forCapture && { aiChoiceAt: encounter.aiPreferenceRecordedAt ?? null }),
         patientId: PatientId.make(patient.id),
       };
     });
   return {
     check,
+    canDeliverAi: (
+      actor: NativeActor,
+      sessionId: string,
+      scope: EncounterScope,
+      grant: EncounterAiGrant,
+    ) =>
+      clinical.perform(actor, (repo) => {
+        const vault = repo.context.vault;
+        if (
+          vaultAccessId(vault) !== scope.vaultId ||
+          !hasVaultSession(vault, sessionId, actor.id) ||
+          (grant.sessionId !== undefined &&
+            !hasVaultSession(vault, grant.sessionId, grant.issuerId))
+        )
+          return false;
+        const record = repo.context.require("consultation", scope.encounterId).entity;
+        return (
+          record.patientId === scope.patientId &&
+          matchesConsultationAiGrant(record, grant.choiceAt) &&
+          (scope.aiChoiceAt === undefined || scope.aiChoiceAt === grant.choiceAt)
+        );
+      }),
     clear: Effect.andThen(
       Effect.sync(() => captures.clear()),
       rooms.clear,
@@ -122,7 +150,7 @@ const makeCollaboration = Effect.gen(function* () {
         if (!saved || saved.expiresAt <= Date.now() || saved.scope.encounterId !== id)
           return yield* Effect.fail(new AppError("Sessão de captura inválida.", 401));
         const scope = yield* check(saved.actor, id, true, true);
-        if (scope.vaultId !== saved.scope.vaultId)
+        if (scope.vaultId !== saved.scope.vaultId || scope.aiChoiceAt !== saved.scope.aiChoiceAt)
           return yield* Effect.fail(new AppError("Sessão de captura encerrada.", 401));
         return saved;
       }),
@@ -182,11 +210,18 @@ const makeCollaboration = Effect.gen(function* () {
           )
           .pipe(Effect.ensuring(Effect.sync(() => initial.update?.fill(0))));
       }),
-    commitYjsSnapshot: (actor: NativeActor, id: string, expectedUpdatedAt: string) =>
+    commitYjsSnapshot: (
+      actor: NativeActor,
+      id: string,
+      expectedUpdatedAt: string,
+      scribeReceiptIds: readonly string[] = [],
+    ) =>
       Effect.gen(function* () {
+        const session = yield* ClinicalRequestSession;
         const scope = yield* check(actor, id, true);
-        const snapshot = yield* rooms.exportSnapshot(roomKey(scope.vaultId, scope.encounterId));
-        return yield* clinical.perform(actor, (repo) => {
+        const key = roomKey(scope.vaultId, scope.encounterId);
+        const snapshot = yield* rooms.exportSnapshot(key);
+        const committed = yield* clinical.perform(actor, (repo) => {
           const { encounter } = encounterContext(repo, id, true);
           const { context } = repo;
           if (vaultAccessId(context.vault) !== scope.vaultId)
@@ -199,7 +234,9 @@ const makeCollaboration = Effect.gen(function* () {
           if (context.vault.readStreamConflict(record.streamId))
             throw new AppError("Revisões concorrentes da consulta aguardam conferência.", 409);
           const blobId = newId();
-          context.vault.writeBlob(encounter.patientId, blobId, [snapshot.update]);
+          const snapshotBlob = context.vault.writeBlob(encounter.patientId, blobId, [
+            snapshot.update,
+          ]);
           context.save(
             "consultation",
             id,
@@ -217,6 +254,21 @@ const makeCollaboration = Effect.gen(function* () {
             },
           );
           const saved = context.require("consultation", id);
+          const intactReceiptIds = new Set(
+            scribeReceiptIds.filter((receiptId) => rooms.isReceiptIntact(key, receiptId, actor.id)),
+          );
+          const recordedScribeReceiptIds = scribeReceiptIds.length
+            ? recordScribeApplications(
+                context,
+                record,
+                saved,
+                scribeReceiptIds,
+                snapshot.instanceId,
+                snapshotBlob.digest,
+                session,
+                intactReceiptIds,
+              )
+            : [];
           return {
             room: roomMetadata(scope),
             revisionId: RevisionId.make(saved.revision.factId),
@@ -224,8 +276,11 @@ const makeCollaboration = Effect.gen(function* () {
             snapshotBlobId: BlobId.make(blobId),
             committedAt: saved.recordedAt,
             committedByClinicianId: ClinicianId.make(actor.id),
+            recordedScribeReceiptIds,
           };
         });
+        yield* rooms.markCommitted(key, snapshot.revision);
+        return committed;
       }),
   };
 });

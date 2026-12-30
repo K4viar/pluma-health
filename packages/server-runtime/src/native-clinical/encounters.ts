@@ -14,27 +14,37 @@ import type { ClinicalFormDraftType, Consultation } from "@pluma/contracts/consu
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
 import { renderRichTextToHtml, withRenderedHtml } from "@pluma/clinical-domain/payload";
+import { structureOnlyTemplate } from "./template-catalog";
 import { NativeLibrary } from "./library";
 import type { ClinicalContext } from "./context";
-export function requireEncounterAi(encounter: Consultation) {
+export function requireEncounterAi(encounter: Consultation, expectedChoiceAt?: string | null) {
+  if (encounter.status !== "in_progress")
+    throw new AppError("O atendimento já foi concluído.", 409);
   if (!consultationAllowsAi(encounter.aiPreference))
     throw new AppError("Este atendimento está no modo sem IA.", 409);
+  const choiceAt = encounter.aiPreferenceRecordedAt ?? null;
+  if (expectedChoiceAt !== undefined && choiceAt !== expectedChoiceAt)
+    throw new AppError("A escolha de uso da IA mudou. Inicie uma nova operação.", 409);
+  return choiceAt;
 }
+const newestEncounterFirst = (a: Consultation, b: Consultation) =>
+  b.consultationDate.localeCompare(a.consultationDate) || b.updatedAt.localeCompare(a.updatedAt);
+
 export class NativeEncounters {
   constructor(private readonly context: ClinicalContext) {}
   list(patientId: string, status?: string) {
     return this.context
       .list("consultation", patientId)
       .filter(({ entity }) => !status || entity.status === status)
-      .map(({ entity }) => withRenderedHtml(entity))
-      .toSorted(
-        (a, b) =>
-          b.consultationDate.localeCompare(a.consultationDate) ||
-          b.updatedAt.localeCompare(a.updatedAt),
-      );
+      .map(({ entity, revision }) => ({ ...withRenderedHtml(entity), sourceHead: revision.head }))
+      .toSorted(newestEncounterFirst);
   }
   get(id: string) {
     return withRenderedHtml(this.context.require("consultation", id).entity);
+  }
+  view(id: string) {
+    const record = this.context.require("consultation", id);
+    return { ...withRenderedHtml(record.entity), sourceHead: record.revision.head };
   }
   signingSnapshot(id: string) {
     const record = this.context.require("consultation", id);
@@ -74,20 +84,60 @@ export class NativeEncounters {
         ["completed", "cancelled", "no_show"].includes(appointment.status))
     )
       throw new AppError("Agendamento indisponível ou vinculado a outro paciente.", 409);
-    const all = this.list(data.patientId);
-    const existing = data.appointmentId
-      ? all.find((value) => value.appointmentId === data.appointmentId)
-      : all.find((value) => value.status === "in_progress");
-    if (existing) return existing;
-    if (all.some((value) => value.status === "in_progress"))
-      throw new AppError("Conclua o atendimento ativo antes de iniciar outro.", 409);
+    // Preserve the same first match as the sorted public list, without
+    // rendering a patient's entire note history to inspect status and linkage.
+    let existing: Consultation | undefined;
+    let hasActive = false;
+    for (const { entity } of this.context.list("consultation", data.patientId)) {
+      const active = entity.status === "in_progress";
+      if (active) hasActive = true;
+      const matches = data.appointmentId ? entity.appointmentId === data.appointmentId : active;
+      if (matches && (!existing || newestEncounterFirst(entity, existing) < 0)) existing = entity;
+    }
+    if (existing) return withRenderedHtml(existing);
+    if (hasActive) throw new AppError("Conclua o atendimento ativo antes de iniciar outro.", 409);
     const library = new NativeLibrary(this.context);
     const template =
       data.templateId === undefined
-        ? library.listTemplates().find((item) => item.isDefault)
+        ? library
+            .listTemplates()
+            .find(
+              (item) =>
+                item.isDefault &&
+                !!item.contentRevision &&
+                !item.purposeTemplate &&
+                (!item.workflow || item.workflow.kind === "evolution") &&
+                structureOnlyTemplate(item.contentJson) &&
+                (!item.workflow ||
+                  !item.workflow.visitTypes.length ||
+                  (!!data.visitType && item.workflow.visitTypes.includes(data.visitType))),
+            )
         : data.templateId
           ? library.getTemplate(data.templateId)
           : undefined;
+    if (
+      template?.purposeTemplate ||
+      (template?.workflow &&
+        (template.workflow.kind !== "evolution" ||
+          (template.workflow.visitTypes.length > 0 &&
+            (!data.visitType || !template.workflow.visitTypes.includes(data.visitType)))))
+    )
+      throw new AppError(
+        "Use o formulário correspondente ao documento estruturado, não a evolução.",
+        400,
+      );
+    if (
+      data.expectedTemplateContentRevision &&
+      (!data.templateId || data.expectedTemplateContentRevision !== template?.contentRevision)
+    )
+      throw new AppError("O modelo mudou. Confira o conteúdo novamente.", 409);
+    if (
+      data.templateId &&
+      template &&
+      !structureOnlyTemplate(template.contentJson) &&
+      !data.expectedTemplateContentRevision
+    )
+      throw new AppError("Confira a revisão exata do modelo antes de aplicar texto clínico.", 409);
     const richTextContentJson = template?.contentJson ?? {
       type: "doc",
       content: [{ type: "paragraph" }],
@@ -104,6 +154,11 @@ export class NativeEncounters {
         patientId: data.patientId,
         appointmentId: data.appointmentId,
         status: "in_progress",
+        ...(data.aiPreference !== undefined && {
+          aiPreference: data.aiPreference,
+          aiPreferenceRecordedAt: now,
+          aiPreferenceRecordedByUserId: this.context.actor.id,
+        }),
         title: data.title?.trim() || appointment?.reason.trim() || "Atendimento",
         consultationDate,
         reasonForEncounter: appointment?.reason.trim() || "",
@@ -113,6 +168,7 @@ export class NativeEncounters {
         renderedHtml: renderRichTextToHtml(richTextContentJson),
         modality: data.modality ?? appointment?.modality ?? "in_person",
         backgroundContext: data.backgroundContext ?? "",
+        ...(data.visitType && { visitType: data.visitType }),
         templateId: template?.id ?? null,
         createdByUserId: this.context.actor.id,
         startedAt: now,
@@ -121,7 +177,12 @@ export class NativeEncounters {
         updatedAt: now,
       },
       data,
-      { reason: "Atendimento iniciado" },
+      {
+        reason:
+          data.aiPreference === undefined
+            ? "Atendimento iniciado"
+            : "Atendimento iniciado com escolha sobre IA registrada",
+      },
     );
     if (template) library.recordTemplateUse(template.id);
     if (appointment)
@@ -185,6 +246,7 @@ export class NativeEncounters {
         ...(changedAiPreference && {
           aiPreference: data.aiPreference,
           aiPreferenceRecordedAt: updatedAt,
+          aiPreferenceRecordedByUserId: this.context.actor.id,
         }),
         ...(data.aiDecisionSupportNote !== undefined && {
           aiDecisionSupportNote: data.aiDecisionSupportNote.trim(),
@@ -196,6 +258,7 @@ export class NativeEncounters {
         renderedHtml: renderRichTextToHtml(richTextContentJson),
         modality: data.modality ?? current.modality,
         backgroundContext: data.backgroundContext ?? current.backgroundContext,
+        ...(data.visitType !== undefined && { visitType: data.visitType }),
         templateId: data.templateId === undefined ? current.templateId : data.templateId,
         updatedAt,
       },
@@ -250,48 +313,36 @@ export class NativeEncounters {
         { reason: "Atendimento concluído", type: "AppointmentCompleted.v1" },
       );
     }
-    for (const draft of this.context
-      .list("encounterDraft", current.patientId)
-      .filter((record) => record.entity.consultationId === id))
-      this.context.save(
-        "encounterDraft",
-        draft.entityId,
-        draft.entity,
-        { id, author: draft.entity.authorUserId },
-        {
-          reason: "Rascunho descartado ao concluir atendimento",
-          type: "EncounterDraftDiscarded.v1",
-          tombstone: true,
-        },
-      );
-    for (const draft of this.context
-      .list("clinicalFormDraft", current.patientId)
-      .filter((record) => record.entity.consultationId === id))
-      this.context.save(
-        "clinicalFormDraft",
-        draft.entityId,
-        draft.entity,
-        { id, author: draft.entity.authorUserId, formType: draft.entity.formType },
-        {
-          reason: "Formulário descartado ao concluir atendimento",
-          type: "ClinicalFormDraftDiscarded.v1",
-          tombstone: true,
-        },
-      );
     return result;
   }
   reopen(id: string, input: unknown) {
     const data = Schema.decodeUnknownSync(reopenConsultationInputSchema)(input);
     const current = this.get(id);
     this.context.writePermission();
+    // Check the submitted revision before accepting a repeated request. A
+    // discarded response must not reopen a newer completed version.
+    this.context.expected(current.updatedAt, data.expectedUpdatedAt);
     if (current.status === "in_progress") return current;
-    if (this.list(current.patientId, "in_progress").some((value) => value.id !== id))
+    if (
+      this.context
+        .list("consultation", current.patientId)
+        .some(({ entity }) => entity.status === "in_progress" && entity.id !== id)
+    )
       throw new AppError("Conclua o atendimento ativo antes de reabrir este.", 409);
+    const { aiPreference, aiPreferenceRecordedAt, aiPreferenceRecordedByUserId, ...previous } =
+      current;
+    // Reopening never restores a grant that was valid before closure.
+    // Preserve refusal/manual mode; a new explicit informed choice is required for AI.
     const result = this.context.save(
       "consultation",
       id,
       {
-        ...current,
+        ...previous,
+        ...(aiPreference !== "informed" && {
+          ...(aiPreference !== undefined && { aiPreference }),
+          ...(aiPreferenceRecordedAt !== undefined && { aiPreferenceRecordedAt }),
+          ...(aiPreferenceRecordedByUserId !== undefined && { aiPreferenceRecordedByUserId }),
+        }),
         status: "in_progress",
         completedAt: null,
         updatedAt: this.context.now(current.updatedAt),
@@ -417,6 +468,24 @@ export class NativeEncounters {
       ...saved,
       revision: this.context.require("clinicalFormDraft", draftId).revision.factId,
     };
+  }
+  linkFormSubmission(
+    patientId: string,
+    consultationId: string | null | undefined,
+    formType: ClinicalFormDraftType,
+    expectedRevision: string | null | undefined,
+  ): void {
+    this.context.link(patientId, consultationId);
+    if (!consultationId) return;
+    if (this.get(consultationId).status !== "in_progress")
+      throw new AppError(
+        "Não é possível registrar um formulário em um atendimento concluído.",
+        409,
+      );
+    if (expectedRevision === undefined) return;
+    const current = this.formDraft(consultationId, formType);
+    this.context.expected(current?.revision.factId ?? null, expectedRevision);
+    if (current) this.removeFormDraft(consultationId, formType, expectedRevision);
   }
   removeFormDraft(
     id: string,

@@ -1,20 +1,25 @@
+import { invalidatePatientDirectory, patientDirectoryPrefix } from "../../directory-query";
 import {
   createPatientInputSchema,
   isValidCpf,
   type CreatePatientInput,
   type Patient,
 } from "@pluma/contracts/patient";
+import { pagePatientGroups } from "@pluma/shared/patient-display";
 import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { patientGroupSchema, type PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
+import {
+  patientCompletenessSummarySchema,
+  patientGroupSchema,
+  type PatientGroup,
+} from "@pluma/contracts/clinical/workspace-ops";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { ScreenProps } from "../../navigation";
 import {
   Action,
-  ActionRow,
   EmptyState,
   Badge,
   Dialog,
@@ -26,7 +31,9 @@ import {
   SearchField,
   Section,
 } from "../../ui";
+import { DateField } from "../../date-field";
 import { Load, Row } from "../controls";
+import { PatientImportDialog } from "./import";
 
 const sexes = [
   ["female", "Feminino"],
@@ -40,7 +47,7 @@ const sexes = [
 const demographicFields = [
   ["fullName", "Nome completo"],
   ["documentId", "CPF"],
-  ["dateOfBirth", "Nascimento (AAAA-MM-DD)"],
+  ["dateOfBirth", "Nascimento"],
   ["phone", "Telefone"],
   ["email", "E-mail"],
   ["address", "Endereço"],
@@ -84,18 +91,29 @@ export function PatientDemographics({
   });
   return (
     <>
-      {demographicFields.map(([key, label]) => (
-        <Field
-          key={key}
-          label={label}
-          value={form[key]}
-          editable={editable && !saving.isPending}
-          keyboardType={
-            key === "documentId" ? "number-pad" : key === "email" ? "email-address" : "default"
-          }
-          onChangeText={(value) => setForm((old) => ({ ...old, [key]: value }))}
-        />
-      ))}
+      {demographicFields.map(([key, label]) =>
+        key === "dateOfBirth" ? (
+          <DateField
+            key={key}
+            label={label}
+            value={form[key]}
+            disabled={!editable || saving.isPending}
+            clearable={false}
+            onChangeText={(value) => setForm((old) => ({ ...old, [key]: value }))}
+          />
+        ) : (
+          <Field
+            key={key}
+            label={label}
+            value={form[key]}
+            editable={editable && !saving.isPending}
+            keyboardType={
+              key === "documentId" ? "number-pad" : key === "email" ? "email-address" : "default"
+            }
+            onChangeText={(value) => setForm((old) => ({ ...old, [key]: value }))}
+          />
+        ),
+      )}
       {editable ? (
         <>
           <SelectField
@@ -107,7 +125,16 @@ export function PatientDemographics({
           />
 
           <Action
-            label={initial ? "Salvar cadastro" : "Cadastrar paciente"}
+            label={
+              saving.isPending
+                ? initial
+                  ? "Salvando cadastro…"
+                  : "Cadastrando paciente…"
+                : initial
+                  ? "Salvar cadastro"
+                  : "Cadastrar paciente"
+            }
+            loading={saving.isPending}
             disabled={
               saving.isPending ||
               !isValidCpf(form.documentId) ||
@@ -120,6 +147,11 @@ export function PatientDemographics({
       ) : (
         <Message>{sexes.find(([key]) => key === form.sexGender)?.[1]}</Message>
       )}
+      {editable &&
+        !saving.isPending &&
+        (!isValidCpf(form.documentId) || form.fullName.trim().length < 2 || !form.dateOfBirth) && (
+          <Message muted>Confira nome, CPF válido e data de nascimento para salvar.</Message>
+        )}
       {saving.error && <Message error>{saving.error.message}</Message>}
     </>
   );
@@ -132,11 +164,14 @@ export function PatientDirectory({
   startNew,
 }: ScreenProps & { startNew?: boolean }) {
   const queryClient = useQueryClient();
-  const canRead = roleHasPermission(user.role, "records:read");
+  const canReadPatients = roleHasPermission(user.role, "patients:read");
+  const canReadGroups = roleHasPermission(user.role, "records:read");
   const canWrite = roleHasPermission(user.role, "patients:write");
+  const canManageGroups = roleHasPermission(user.role, "clinical:write");
   const [searchText, setSearch] = useState("");
   const search = useDeferredValue(searchText);
   const [registering, setRegistering] = useState(Boolean(startNew && canWrite));
+  const [importing, setImporting] = useState(false);
   const [groupEditing, setGroupEditing] = useState<PatientGroup | "new" | null>(null);
   const [groupColor, setGroupColor] = useState("sage");
   const [groupDescription, setGroupDescription] = useState("");
@@ -144,35 +179,43 @@ export function PatientDirectory({
   const [groupName, setGroupName] = useState("");
   const [groupId, setGroupId] = useState<string>();
   const [order, setOrder] = useState<"recent" | "name">("recent");
-  const [offset, setOffset] = useState(0);
+  const [limit, setLimit] = useState(25);
   const groups = useQuery({
     queryKey: ["patient-groups"],
-    enabled: canRead,
+    enabled: canReadGroups,
     queryFn: () => hub.request("/api/patient-groups", patientGroupsSchema),
   });
-  const counts = useQuery({
-    queryKey: ["patients", "completeness"],
-    enabled: canRead,
-    queryFn: () =>
+  const patients = useQuery({
+    queryKey: [...patientDirectoryPrefix, search, groupId, order, missing, limit],
+    enabled: canReadPatients,
+    queryFn: ({ signal }) =>
       hub.request(
-        "/api/patients-completeness",
-        Schema.Struct({
-          birth: Schema.Number,
-          address: Schema.Number,
-          phone: Schema.Number,
-          email: Schema.Number,
-        }),
+        "/api/patient-directory/search",
+        NativePatientSearchResultSchema.pipe(
+          Schema.fieldsAssign({
+            completeness: Schema.optionalKey(patientCompletenessSummarySchema),
+          }),
+        ),
+        {
+          method: "POST",
+          signal,
+          body: {
+            search: search.trim(),
+            groupId,
+            missing,
+            order,
+            includeCompleteness: true,
+            limit,
+            offset: 0,
+          },
+        },
       ),
   });
-  const patients = useQuery({
-    queryKey: ["patients", search, groupId, order, missing, offset],
-    enabled: canRead,
-    queryFn: () =>
-      hub.request("/api/patient-directory/search", NativePatientSearchResultSchema, {
-        method: "POST",
-        body: { search: search.trim(), groupId, missing, order, limit: 25, offset },
-      }),
-  });
+  const memberships = useMemo(
+    () => pagePatientGroups(patients.data?.patients, groups.data?.groups),
+    [patients.data?.patients, groups.data?.groups],
+  );
+  const counts = patients.data?.completeness;
   const addGroup = useMutation({
     mutationFn: () =>
       hub.request(
@@ -188,41 +231,57 @@ export function PatientDirectory({
     onSuccess: async ({ group }) => {
       setGroupName("");
       setGroupId(group.id);
-      setOffset(0);
+      setLimit(25);
       await queryClient.invalidateQueries({ queryKey: ["patient-groups"] });
-      await queryClient.invalidateQueries({ queryKey: ["patients"] });
+      await invalidatePatientDirectory(queryClient);
     },
   });
-  if (!canRead)
+  if (!canReadPatients)
     return (
-      <Screen title="Pacientes">
+      <Screen title="Pacientes" hideTitle>
         <Message error>Acesso indisponível.</Message>
       </Screen>
     );
 
   const total = patients.data?.total;
+  const hasFilters = Boolean(search.trim() || groupId || missing);
+  const showDirectoryControls = total === undefined || total > 0 || hasFilters;
   return (
     <Screen
       title="Pacientes"
+      hideTitle
       icon="users"
       subtitle={
-        total === undefined
-          ? "Diretório clínico"
-          : `${total} ${total === 1 ? "paciente" : "pacientes"}`
+        total === undefined ? undefined : `${total} ${total === 1 ? "paciente" : "pacientes"}`
       }
       action={
         canWrite ? (
-          <Action icon="user-plus" label="Novo paciente" onPress={() => setRegistering(true)} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Action
+              secondary
+              icon="file-text"
+              label="Importar pacientes"
+              onPress={() => setImporting(true)}
+            />
+            <Action icon="user-plus" label="Novo paciente" onPress={() => setRegistering(true)} />
+          </View>
         ) : undefined
       }
     >
+      {importing && canWrite && (
+        <PatientImportDialog
+          hub={hub}
+          onClose={() => setImporting(false)}
+          onImported={() => invalidatePatientDirectory(queryClient)}
+        />
+      )}
       {registering && canWrite && (
         <Dialog title="Novo paciente" onClose={() => setRegistering(false)}>
           <PatientDemographics
             editable
             save={hub.patients.createPatient}
             onSaved={(patient) => {
-              void queryClient.invalidateQueries({ queryKey: ["patients"] });
+              void invalidatePatientDirectory(queryClient);
               setRegistering(false);
               open({ name: "chart", patientId: patient.id });
             }}
@@ -239,101 +298,110 @@ export function PatientDirectory({
           maxLength={120}
           onChangeText={(value) => {
             setSearch(value);
-            setOffset(0);
+            setLimit(25);
           }}
         />
 
-        <SelectField
-          label="Ordenar pacientes"
-          options={[
-            ["recent", "Mais recentes primeiro"],
-            ["name", "Nome A–Z"],
-          ]}
-          value={order}
-          onChange={(next) => {
-            setOrder(next);
-            setOffset(0);
-          }}
-        />
+        {showDirectoryControls ? (
+          <>
+            <SelectField
+              label="Ordenar pacientes"
+              options={[
+                ["recent", "Mais recentes primeiro"],
+                ["name", "Nome A–Z"],
+              ]}
+              value={order}
+              onChange={(next) => {
+                setOrder(next);
+                setLimit(25);
+              }}
+            />
 
-        {groups.error && <Message error>{groups.error.message}</Message>}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          <FilterChip
-            label="Todos os grupos"
-            active={!groupId}
-            onPress={() => {
-              setGroupId(undefined);
-              setOffset(0);
-            }}
-          />
+            {canReadGroups ? (
+              <>
+                {groups.error && <Message error>{groups.error.message}</Message>}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  <FilterChip
+                    label="Todos os grupos"
+                    active={!groupId}
+                    onPress={() => {
+                      setGroupId(undefined);
+                      setLimit(25);
+                    }}
+                  />
 
-          {groups.data?.groups.map((group) => (
-            <FilterChip
-              key={group.id}
-              label={group.name}
-              active={group.id === groupId}
-              onPress={() => {
-                setGroupId(group.id);
-                setOffset(0);
-              }}
-            />
-          ))}
-          {canWrite && (
-            <Action
-              size="sm"
-              variant="ghost"
-              icon="plus"
-              label="Novo grupo"
-              onPress={() => {
-                setGroupName("");
-                setGroupColor("sage");
-                setGroupDescription("");
-                setGroupEditing("new");
-              }}
-            />
-          )}
-          {canWrite && groupId && groups.data?.groups.find((group) => group.id === groupId) ? (
-            <Action
-              size="sm"
-              variant="secondary"
-              label="Editar grupo"
-              onPress={() => {
-                const group = groups.data?.groups.find((g) => g.id === groupId);
-                if (group) {
-                  setGroupName(group.name);
-                  setGroupColor(group.color);
-                  setGroupDescription(group.description);
-                  setGroupEditing(group);
-                }
-              }}
-            />
-          ) : null}
-        </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {(
-            [
-              ["birth", "Sem nascimento"],
-              ["address", "Sem endereço"],
-              ["phone", "Sem telefone"],
-              ["email", "Sem e-mail"],
-            ] as const
-          ).map(([field, label]) => (
-            <FilterChip
-              key={field}
-              label={label}
-              {...(counts.data ? { count: counts.data[field] } : {})}
-              active={missing === field}
-              onPress={() => {
-                if (counts.data) {
-                  setMissing(missing === field ? undefined : field);
-                  setOffset(0);
-                }
-              }}
-            />
-          ))}
-        </View>
-        {counts.error && <Message error>{counts.error.message}</Message>}
-        {canWrite && groupEditing && (
+                  {groups.data?.groups.map((group) => (
+                    <FilterChip
+                      key={group.id}
+                      label={group.name}
+                      active={group.id === groupId}
+                      onPress={() => {
+                        setGroupId(group.id);
+                        setLimit(25);
+                      }}
+                    />
+                  ))}
+                  {canManageGroups && (
+                    <Action
+                      size="sm"
+                      variant="ghost"
+                      icon="plus"
+                      label="Novo grupo"
+                      onPress={() => {
+                        setGroupName("");
+                        setGroupColor("sage");
+                        setGroupDescription("");
+                        setGroupEditing("new");
+                      }}
+                    />
+                  )}
+                  {canManageGroups &&
+                  groupId &&
+                  groups.data?.groups.find((group) => group.id === groupId) ? (
+                    <Action
+                      size="sm"
+                      variant="secondary"
+                      label="Editar grupo"
+                      onPress={() => {
+                        const group = groups.data?.groups.find((g) => g.id === groupId);
+                        if (group) {
+                          setGroupName(group.name);
+                          setGroupColor(group.color);
+                          setGroupDescription(group.description);
+                          setGroupEditing(group);
+                        }
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </>
+            ) : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {(
+                [
+                  ["birth", "Sem nascimento"],
+                  ["address", "Sem endereço"],
+                  ["phone", "Sem telefone"],
+                  ["email", "Sem e-mail"],
+                ] as const
+              ).map(([field, label]) => (
+                <FilterChip
+                  key={field}
+                  label={label}
+                  {...(counts ? { count: counts[field] } : {})}
+                  active={missing === field}
+                  onPress={() => {
+                    if (counts) {
+                      setMissing(missing === field ? undefined : field);
+                      setLimit(25);
+                    }
+                  }}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
+        {canManageGroups && groupEditing && (
           <Dialog
             title={groupEditing === "new" ? "Novo grupo" : "Editar grupo"}
             onClose={() => setGroupEditing(null)}
@@ -350,18 +418,6 @@ export function PatientDirectory({
               value={groupDescription}
               onChangeText={setGroupDescription}
               maxLength={300}
-            />
-
-            <SelectField
-              label="Cor"
-              options={[
-                ["sage", "Verde"],
-                ["blue", "Azul"],
-                ["rose", "Rosa"],
-                ["amber", "Âmbar"],
-              ]}
-              value={groupColor}
-              onChange={setGroupColor}
             />
 
             <Action
@@ -381,8 +437,13 @@ export function PatientDirectory({
           {({ patients: rows, total: totalLocal }) => (
             <>
               {rows.length === 0 ? (
-                <EmptyState icon="users" title="Nenhum paciente encontrado">
-                  Revise os filtros ou cadastre um paciente.
+                <EmptyState
+                  icon="users"
+                  title={hasFilters ? "Nenhum paciente encontrado" : "Nenhum paciente cadastrado"}
+                >
+                  {hasFilters
+                    ? "Revise os filtros ou cadastre um paciente."
+                    : "Cadastre o primeiro paciente para começar."}
                 </EmptyState>
               ) : (
                 rows.map((patient, index) => (
@@ -397,24 +458,11 @@ export function PatientDirectory({
                     }
                     badge={
                       <View style={{ gap: 4, alignItems: "flex-end" }}>
-                        {groups.data?.groups
-                          .filter((g) => g.patientIds.includes(patient.id))
-                          .map((g) => (
-                            <Badge
-                              key={g.id}
-                              tone={
-                                g.color === "blue"
-                                  ? "blue"
-                                  : g.color === "rose"
-                                    ? "red"
-                                    : g.color === "amber"
-                                      ? "amber"
-                                      : "sage"
-                              }
-                            >
-                              {g.name}
-                            </Badge>
-                          ))}
+                        {memberships.get(patient.id)?.map((g) => (
+                          <Badge key={g.id} tone="slate">
+                            {g.name}
+                          </Badge>
+                        ))}
                       </View>
                     }
                     last={index === rows.length - 1}
@@ -422,27 +470,12 @@ export function PatientDirectory({
                   />
                 ))
               )}
-              {totalLocal > 25 && (
-                <ActionRow spread>
-                  <Action
-                    size="sm"
-                    variant="secondary"
-                    icon="chevron-left"
-                    label="Anterior"
-                    disabled={offset === 0}
-                    onPress={() => setOffset(Math.max(0, offset - 25))}
-                  />
-
-                  <Message>{`${offset + 1}–${Math.min(offset + 25, totalLocal)} de ${totalLocal}`}</Message>
-                  <Action
-                    size="sm"
-                    variant="secondary"
-                    icon="chevron-right"
-                    label="Próxima"
-                    disabled={offset + 25 >= totalLocal}
-                    onPress={() => setOffset(offset + 25)}
-                  />
-                </ActionRow>
+              {rows.length < totalLocal && (
+                <Action
+                  secondary
+                  label={`Mostrar mais pacientes (${rows.length} de ${totalLocal})`}
+                  onPress={() => setLimit(limit + 25)}
+                />
               )}
             </>
           )}

@@ -1,0 +1,22 @@
+# Catálogo curado e avaliação farmacológica
+
+A pesquisa de medicamentos retorna apresentações identificadas de um subconjunto local, não uma cópia do Bulário, do cadastro da Anvisa ou da RENAME. Cada apresentação carrega referência, seção, data de conferência e versão. O catálogo não indica dose terapêutica, frequência, quantidade ou duração: esses campos continuam sob responsabilidade do prescritor. O código não consulta preços, não importa listas oficiais em massa e não supõe que uma entrada seja registrada, disponível ou indicada para um paciente.
+
+A seleção de apresentação vincula apenas `presentationId` e `catalogVersion`. O servidor resolve o nome, a concentração e a via, rejeita seleções incompatíveis ou antigas e não aceita composição ou classificação enviada pelo cliente como autoridade. Os valores de massa são comparados por dígitos decimais exatos, dentro da mesma dimensão; denominadores por comprimido, mL e dose de spray permanecem distintos. Sal e princípio ativo equivalente não são exposições duplicadas. Marcas com mais de uma apresentação ou composição só são resolvidas integralmente quando há informação suficiente. Identidades reconhecidas sem apresentação completa e linhas parciais/desconhecidas ficam explícitas; a cobertura nunca equivale a ausência de risco. A avaliação de regime documental é separada e conservadora.
+
+A avaliação reutiliza as regras determinísticas de alergia, conciliação e interação do domínio clínico. Ingredientes curados permitem reconhecer exposição também em associações, inclusive quando o prontuário usa marcas. A duplicidade exata entre linhas e medicações ativas pede revisão, não soma automaticamente doses nem presume que formas diferentes são equivalentes. Mantêm-se os bloqueios existentes. As regras adicionais para losartana, dipirona, comprimidos Tylenol e apresentações Novalgina aplicam-se apenas ao contexto e à apresentação verificados nas fontes respectivas. Ausência de revisão sobre gestação, amamentação ou peso não equivale a negativa. Um conflito com fato clínico ativo permanece visível.
+
+O servidor verifica a atualidade dos exames na data civil da clínica, exclui medições futuras, preserva intervalos de coleta sem horário e não utiliza TFGe substituída por creatinina posterior ou unidade incompatível. Metformina com TFGe indexada documentada abaixo de 30 mL/min/1,73 m² continua bloqueada. Os intervalos de revisão de 6/12 meses levam em conta os limites superiores de acompanhamento da referência ADA/KDIGO; são motivos de revisão, não vencimento universal de um exame. A condição renal instável e terapia renal substitutiva não são resolvidas por um valor de TFGe isolado. A avaliação de segurança atual não substitui o cálculo do protocolo no recorte temporal do atendimento.
+
+O resultado associa fontes e revisões de demografia, consulta, conciliação, fatos de segurança, exames e sinais vitais. Uma correção seguida da volta ao mesmo valor modifica a revisão mesmo que a mensagem clínica permaneça igual. A confirmação de emissão e a retificação devem verificar novamente a mesma avaliação antes de persistir, sem alterar fatos anteriores ou bytes de documentos arquivados. Não há chamada a um provedor remoto no catálogo ou na avaliação.
+
+## Referências conferidas
+- Ministério da Saúde, PCDT Diabete Melito Tipo 2 (2026), §8.3.1; RENAME 2024, 2ª edição, apenas fatos isolados de identidade.
+- Organon, Cozaar e Hyzaar, composição e precauções das bulas profissionais.
+- Opella, Novalgina comprimidos, gotas e solução oral, composição e faixas de uso nas bulas.
+- Tylenol 500/750 mg e DC, composição e precauções das bulas.
+- GSK, Clavulin, Clavulin BD e Aerolin spray, composição e equivalência de sal.
+- Anvisa, CMED 07/07/2025, identidade da marca Glifage, sem valores de preço; RDC 1.052/2026, Anexo I, identidades isoladas verificadas (sem sugestões de apresentação dos controlados).
+- ADA/KDIGO, Diabetes Management in Chronic Kidney Disease: A Consensus Report (2022), seção Metformin; ADA Standards of Care 2027, seção Older Adults, seguimento renal no contexto de risco.
+
+Os links e seções precisos estão associados aos fatos e às regras no catálogo/rubrica determinística. Uma nova apresentação, identidade ou regra exige nova conferência de fonte, incremento de versão, regressão de resolução e testes nos limites relevantes. Um medicamento desconhecido nunca deve receber uma classificação ou composição inventada.

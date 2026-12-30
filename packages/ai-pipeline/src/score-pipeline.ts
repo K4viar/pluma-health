@@ -28,6 +28,7 @@ import {
 import { Context, Effect, Layer, Schema } from "effect";
 import type { JSONSchema7 } from "ai";
 import {
+  conflictingInputs,
   fieldSchemas,
   knownInputs,
   missingInputs,
@@ -294,6 +295,14 @@ function evaluateScoreCard(
 ) {
   return Effect.gen(function* () {
     const evaluated = yield* calculateEffect(base.calculatorId, values, adapter, mcp);
+    if (
+      evaluated.calculatorId !== base.calculatorId ||
+      evaluated.engineStamp.calculatorVersion !== spec.clinicalVersion
+    ) {
+      return yield* new AiPipelineError({
+        message: "A resposta do motor clínico divergiu do instrumento ou da versão esperada.",
+      });
+    }
     const engineResult = yield* Schema.decodeUnknownEffect(jsonValueSchema)(evaluated.value).pipe(
       Effect.mapError(() => new AiPipelineError({ message: "Resultado MCP inválido." })),
     );
@@ -349,10 +358,14 @@ function scoreFromFields(
   fieldOrder: Iterable<string> = Object.keys(base.fields),
 ) {
   const values = knownInputs(base.fields);
-  const [first, ...others] = missingInputs(
-    scoreProposalInputSchema(spec.id, spec.inputSchema),
-    values,
-  );
+  const proposalSchema = scoreProposalInputSchema(spec.id, spec.inputSchema);
+  const unresolved = [
+    ...new Set([
+      ...missingInputs(proposalSchema, values),
+      ...conflictingInputs(proposalSchema, values),
+    ]),
+  ];
+  const [first, ...others] = unresolved;
   if (!first) return evaluateScoreCard(base, values, spec, adapter, mcp);
   const missingFields = [first, ...others] as const;
   const knownFields = Object.fromEntries(
@@ -497,6 +510,10 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                 return yield* new AiPipelineError({
                   message: "Descritor da calculadora indisponível.",
                 });
+              if (spec.id !== entry.id || spec.clinicalVersion !== entry.version)
+                return yield* new AiPipelineError({
+                  message: "A versão da calculadora mudou. Atualize o catálogo clínico.",
+                });
               const schemas = fieldSchemas(spec.inputSchema);
               const evidenceRules = scoreEvidenceRules(spec, schemas);
               const fieldIds = [...evidenceRules.keys()];
@@ -624,16 +641,50 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                     candidates,
                     evidenceIndex,
                   );
+                  const proposalSchema = scoreProposalInputSchema(spec.id, spec.inputSchema);
+                  const conflictingExclusiveFields = new Set<string>();
+                  const supersededExclusiveFields = new Map<string, string>();
+                  const rawValues = Object.fromEntries(
+                    [...knownFields].map(([field, observation]) => [
+                      field,
+                      observation.state === "Confirmed" ? observation.value : false,
+                    ]),
+                  );
+                  const initialConflicts = conflictingInputs(proposalSchema, rawValues);
+                  if (initialConflicts.length) {
+                    const priorities = initialConflicts.map((field) => ({
+                      field,
+                      priority:
+                        sourcePriority[
+                          knownFields.get(field)?.evidence.sourceKind ?? "audio_transcript"
+                        ],
+                    }));
+                    const bestPriority = Math.min(...priorities.map((item) => item.priority));
+                    const winners = priorities.filter((item) => item.priority === bestPriority);
+                    const toRemove =
+                      winners.length === 1
+                        ? initialConflicts.filter((field) => field !== winners[0]!.field)
+                        : initialConflicts;
+                    for (const field of toRemove) {
+                      const discarded = knownFields.get(field);
+                      knownFields.delete(field);
+                      if (winners.length !== 1) {
+                        conflictingExclusiveFields.add(field);
+                      } else {
+                        supersededExclusiveFields.set(
+                          field,
+                          `Medida alternativa (${discarded?.evidence.excerpt ?? field}) desconsiderada em favor da alternativa de maior prioridade (${winners[0]!.field}).`,
+                        );
+                      }
+                    }
+                  }
                   const values = Object.fromEntries(
                     [...knownFields].map(([field, observation]) => [
                       field,
                       observation.state === "Confirmed" ? observation.value : false,
                     ]),
                   );
-                  const missing = missingInputs(
-                    scoreProposalInputSchema(spec.id, spec.inputSchema),
-                    values,
-                  );
+                  const missing = missingInputs(proposalSchema, values);
                   const [firstChecked, ...otherChecked] = sources.map(
                     ({ sourceKind, sourceId }) => `${sourceKind}:${sourceId}`,
                   );
@@ -656,13 +707,24 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                       );
                       const value =
                         knownFields.get(field) ??
-                        (review.ineligibleFields.has(field)
+                        (conflictingExclusiveFields.has(field)
                           ? {
                               ...missingEvidence,
                               reason:
-                                "A fonte indicada não foi considerada clinicamente aplicável. Confirme o dado atual do paciente.",
+                                "As fontes informam alternativas mutuamente exclusivas. Confirme apenas uma medida.",
                             }
-                          : missingEvidence);
+                          : supersededExclusiveFields.has(field)
+                            ? {
+                                ...missingEvidence,
+                                reason: supersededExclusiveFields.get(field)!,
+                              }
+                            : review.ineligibleFields.has(field)
+                              ? {
+                                  ...missingEvidence,
+                                  reason:
+                                    "A fonte indicada não foi considerada clinicamente aplicável. Confirme o dado atual do paciente.",
+                                }
+                              : missingEvidence);
                       return [field, pendingReview.length ? { ...value, pendingReview } : value];
                     }),
                   );
@@ -844,6 +906,10 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
               return yield* new AiPipelineError({
                 message: "Descritor da calculadora indisponível.",
               });
+            if (spec.id !== card.calculatorId || spec.clinicalVersion !== card.calculatorVersion)
+              return yield* new AiPipelineError({
+                message: "A versão da calculadora mudou. Gere uma nova proposta.",
+              });
             const booleanFields = new Set(
               fieldSchemas(spec.inputSchema)
                 .filter(([, field]) => field.type === "boolean")
@@ -869,6 +935,10 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
               scoreProposalInputSchema(spec.id, spec.inputSchema),
               submitted,
             );
+            if (review.conflicts.length)
+              return yield* new AiPipelineError({
+                message: "Informe apenas uma das medidas alternativas (ex.: FC ou RR, não ambos).",
+              });
             if (review.missing.length) return yield* incomplete;
             return yield* evaluateScoreCard(
               {

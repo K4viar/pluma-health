@@ -20,6 +20,7 @@ import {
   useAsyncClinicalEvaluation,
   useLeanDescriptor,
   type CalculatorReviewState,
+  CalculatorLoadingInline,
 } from "../../../../../shared/components/calculator/index";
 
 import {
@@ -249,7 +250,9 @@ export default function App({ meta }: CalculatorAppProps) {
                 </CalculatorNote>
               ) : isAgeValid ? (
                 <CalculatorNote tone="neutral">
-                  <output>Carregando os descritores pediátricos…</output>
+                  <CalculatorLoadingInline>
+                    Carregando os descritores pediátricos…
+                  </CalculatorLoadingInline>
                 </CalculatorNote>
               ) : (
                 <CalculatorNote tone="neutral">

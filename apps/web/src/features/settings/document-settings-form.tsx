@@ -1,9 +1,11 @@
 import type { AppSettings } from "@pluma/contracts/settings";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useToast } from "@pluma/ui";
 import { useState } from "react";
 import { Button, Field, Input, Panel, Textarea } from "../../components/ui/primitives";
 import { queryKeys, updateAppSettings } from "../../lib/api";
+import { ErrorNotice } from "../ui-feedback";
 
 export function DocumentSettingsForm({
   initial,
@@ -13,10 +15,14 @@ export function DocumentSettingsForm({
   editable: boolean;
 }) {
   const client = useQueryClient();
+  const { toast } = useToast();
   const [form, setForm] = useState(initial);
   const mutation = useMutation({
     mutationFn: () => updateAppSettings(form),
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.appSettings }),
+    onSuccess: () => {
+      toast({ title: "Configurações salvas.", tone: "success" });
+      return client.invalidateQueries({ queryKey: queryKeys.appSettings });
+    },
   });
   const fields: { key: keyof AppSettings; label: string }[] = [
     { key: "clinicName", label: "Nome da clínica" },
@@ -70,14 +76,10 @@ export function DocumentSettingsForm({
           <p className="text-sm text-clinical-muted">Visualização somente leitura.</p>
         )}
       </form>
-      {mutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-          {mutation.error.message}
-        </p>
-      ) : null}
-      {mutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-clinical-primary">Configurações salvas.</output>
-      ) : null}
+      <ErrorNotice
+        error={mutation.error}
+        message="Não foi possível salvar o cabeçalho de documentos."
+      />
     </Panel>
   );
 }

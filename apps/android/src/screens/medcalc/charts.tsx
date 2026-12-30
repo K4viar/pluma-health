@@ -10,6 +10,8 @@ import type { CalculatorEngine } from "./engine";
 import { Action, Message, Section } from "../../ui";
 import { Choices } from "../controls";
 import { Plot } from "./plot";
+import { Skeleton } from "../../skeleton";
+import { View } from "react-native";
 
 type Payload = Readonly<Record<string, unknown>>;
 const emptyMeasurements: readonly BilirubinMeasurement[] = [];
@@ -59,7 +61,11 @@ export function InstrumentChart({
           change={setDisplay}
         />
       )}
-      {query.isPending && <Message activity="load">Carregando curva…</Message>}
+      {query.isPending && (
+        <View style={{ minHeight: 262 }}>
+          <Skeleton format="detail" />
+        </View>
+      )}
       {query.error && (
         <>
           <Message error>{query.error.message}</Message>

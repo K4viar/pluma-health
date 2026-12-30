@@ -12,9 +12,11 @@ import {
   rxSpecialties,
 } from "@pluma/client-runtime/rx-library";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
 import type { PatientPanelProps } from "./types";
+import { Skeleton } from "../../skeleton";
+import { ClinicalReviewSection } from "./clinical-review-section";
 
 const emptyCatalog: readonly RxProtocol[] = [];
 
@@ -43,6 +45,7 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
   const [drug, setDrug] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const all = catalog.data?.protocols ?? emptyCatalog;
   const matches = filterRxCatalog(all, { setting, specialty, query, drug });
   const selected = matches.find(({ protocolId }) => protocolId === selectedId);
@@ -50,18 +53,27 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
   return (
     <Section>
       <Field label="Buscar protocolo" value={query} onChangeText={setQuery} />
-      <Field label="Buscar fármaco" value={drug} onChangeText={setDrug} />
-      <SelectField label="Cenário" value={setting} onChange={setSetting} options={rxSettings} />
-      <SelectField
-        label="Especialidade"
-        value={specialty}
-        onChange={setSpecialty}
-        options={[
-          ["", "Todas as especialidades"],
-          ...rxSpecialties(all).map((name) => [name, name] as const),
-        ]}
+      <Action
+        secondary
+        label={filtersOpen ? "Recolher filtros" : "Filtrar"}
+        onPress={() => setFiltersOpen(!filtersOpen)}
       />
-      {catalog.isPending ? <Message activity="load">Carregando acervo…</Message> : null}
+      {filtersOpen && (
+        <>
+          <Field label="Buscar fármaco" value={drug} onChangeText={setDrug} />
+          <SelectField label="Cenário" value={setting} onChange={setSetting} options={rxSettings} />
+          <SelectField
+            label="Especialidade"
+            value={specialty}
+            onChange={setSpecialty}
+            options={[
+              ["", "Todas as especialidades"],
+              ...rxSpecialties(all).map((name) => [name, name] as const),
+            ]}
+          />
+        </>
+      )}
+      {catalog.isPending ? <Skeleton format="list" rows={2} /> : null}
       {catalog.error ? <Message error>{catalog.error.message}</Message> : null}
       {catalog.isSuccess ? (
         <SelectField
@@ -74,7 +86,14 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
           ]}
         />
       ) : null}
-      {selected ? <CatalogDetails key={selected.protocolId} protocol={selected} /> : null}
+      {selected ? (
+        <CatalogDetails
+          key={selected.protocolId}
+          protocol={selected}
+          hub={hub}
+          canWrite={canWrite}
+        />
+      ) : null}
       {canWrite ? (
         <Action
           secondary
@@ -89,12 +108,20 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
   );
 }
 
-function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
+function CatalogDetails({
+  protocol,
+  hub,
+  canWrite,
+}: {
+  protocol: RxProtocol;
+  hub: PatientPanelProps["hub"];
+  canWrite: boolean;
+}) {
   const [openSection, setOpenSection] = useState<string>();
   const [showAudit, setShowAudit] = useState(false);
   return (
     <Section title={protocol.name}>
-      <Message>{`${rxSettingLabel(protocol.careSetting)} · ${rxAuditLabel(protocol)}`}</Message>
+      <Message>{`v${protocol.version} · ${rxSettingLabel(protocol.careSetting)} · ${rxAuditLabel(protocol)}`}</Message>
       {protocol.sourcePages?.length ? (
         <Message>{`Páginas do guia ${protocol.sourcePages.map(({ page }) => page).join(", ")}`}</Message>
       ) : null}
@@ -107,17 +134,17 @@ function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
         </Message>
       ))}
       {protocol.drugs.map((drug) => (
-        <Section key={drug.dcb}>
+        <Fragment key={drug.dcb}>
           <Message>{`${drug.dcb} · ${drug.dose.value} ${drug.dose.unit} · ${drug.route} · ${drug.frequency} · ${drug.duration}`}</Message>
           {drug.presentation ? <Message>{drug.presentation}</Message> : null}
           {drug.dilutionOrAdministration ? (
             <Message>{drug.dilutionOrAdministration}</Message>
           ) : null}
           {drug.infusionRate ? <Message>{drug.infusionRate}</Message> : null}
-        </Section>
+        </Fragment>
       ))}
       {protocol.consultationEntries?.map((entry) => (
-        <Section key={entry.id}>
+        <Fragment key={entry.id}>
           <Action
             secondary
             label={entry.title}
@@ -126,7 +153,7 @@ function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
           {openSection === entry.id ? (
             <Message>{entry.text || entry.quarantine?.reason}</Message>
           ) : null}
-        </Section>
+        </Fragment>
       ))}
       {protocol.auditItems?.length ? (
         <Action
@@ -137,13 +164,24 @@ function CatalogDetails({ protocol }: { protocol: RxProtocol }) {
       ) : null}
       {showAudit
         ? protocol.auditItems?.map((item) => (
-            <Section key={item.id} title={item.name}>
+            <Fragment key={item.id}>
+              <Message>{item.name}</Message>
               <Message>{`${item.result} · ${item.humanApproved ? "Aprovação humana registrada" : "Sem aprovação humana"}`}</Message>
               <Message>{`${item.guideLocation} · ${item.evidenceLocation}`}</Message>
               <Message>{item.scope}</Message>
-            </Section>
+            </Fragment>
           ))
         : null}
+      <ClinicalReviewSection
+        key={`${protocol.protocolId}/${protocol.version}`}
+        hub={hub}
+        canWrite={canWrite}
+        itemKind="rx_protocol"
+        itemId={protocol.protocolId}
+        currentVersion={protocol.version}
+        consultativeOnly={!protocol.issuanceEligible}
+        defaultSourceReference={protocol.references[0]}
+      />
     </Section>
   );
 }
@@ -226,7 +264,8 @@ function PediatricCheck({
         />
       ))}
       <Action
-        label="Conferir cálculo"
+        label={check.isPending ? "Conferindo cálculo…" : "Conferir cálculo"}
+        loading={check.isPending}
         disabled={!weightReady || check.isPending}
         onPress={() => check.mutate(values)}
       />

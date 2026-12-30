@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { Button, EmptyState, LoadingNotice } from "../../components/ui/primitives";
+import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
 import { formatAge } from "../patient-detail/helpers";
 import { GroupBadge } from "./patient-groups";
 import { patientPageSize as pageSize, type usePatientDirectory } from "./use-patient-directory";
@@ -24,7 +25,21 @@ export function PatientDirectory({
   openPatient: (patientId: string) => Promise<unknown>;
   openArchive: (target: { id: string; name: string }) => void;
 }) {
-  const { patientsQuery, patients, memberships, total, offset, setOffset } = directory;
+  const {
+    patientsQuery,
+    patients,
+    memberships,
+    total,
+    offset,
+    setOffset,
+    search,
+    setSearch,
+    groupId,
+    setGroupId,
+    missing,
+    setMissing,
+  } = directory;
+  const hasFilters = Boolean(search.trim() || groupId || missing);
   const allSelected =
     patients.length > 0 && patients.every((patient) => selected.includes(patient.id));
   return (
@@ -80,10 +95,10 @@ export function PatientDirectory({
                   <th className="px-3 py-3" scope="col">
                     Paciente
                   </th>
-                  <th className="hidden w-1/4 px-3 py-3 md:table-cell" scope="col">
+                  <th className="hidden w-1/4 px-3 py-3 md:table-cell xl:w-60" scope="col">
                     Contato
                   </th>
-                  <th className="hidden w-1/4 px-3 py-3 sm:table-cell" scope="col">
+                  <th className="hidden w-1/4 px-3 py-3 sm:table-cell xl:w-52" scope="col">
                     Grupos
                   </th>
                   <th className="w-14 p-3" scope="col">
@@ -95,10 +110,11 @@ export function PatientDirectory({
                 {patients.map((patient) => (
                   <tr
                     key={patient.id}
-                    className="transition-colors duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle"
+                    className={clickableRowClass}
+                    onClick={rowActivationHandler(() => void openPatient(patient.id))}
                   >
                     {canWrite && (
-                      <td className="pl-4">
+                      <td className="pl-4" data-row-action>
                         <input
                           type="checkbox"
                           aria-label={`Selecionar ${patient.fullName}`}
@@ -147,16 +163,13 @@ export function PatientDirectory({
                         ))}
                       </div>
                     </td>
-                    <td className="p-3">
+                    <td className="p-3" data-row-action>
                       <DropdownMenu
                         label={`Ações de ${patient.fullName}`}
                         align="end"
-                        triggerClassName="grid size-9 place-items-center hover:bg-clinical-surface-elevated"
+                        triggerClassName="grid size-10 place-items-center hover:bg-clinical-surface-elevated lg:size-9"
                         trigger={<Ellipsis size={19} />}
                       >
-                        <DropdownMenuItem onClick={() => void openPatient(patient.id)}>
-                          Abrir prontuário
-                        </DropdownMenuItem>
                         {canWrite && (
                           <>
                             <DropdownMenuItem onClick={() => setMembership([patient.id])}>
@@ -183,7 +196,7 @@ export function PatientDirectory({
                 disabled={offset === 0 || patientsQuery.isFetching}
                 onClick={() => setOffset(offset - pageSize)}
               >
-                Anterior
+                Página anterior
               </Button>
               <span className="text-xs tabular-nums text-clinical-muted">
                 {offset + 1}–{offset + patients.length} de {total}
@@ -193,7 +206,7 @@ export function PatientDirectory({
                 disabled={offset + pageSize >= total || patientsQuery.isFetching}
                 onClick={() => setOffset(offset + pageSize)}
               >
-                Próxima
+                Próxima página
               </Button>
             </footer>
           </>
@@ -202,7 +215,27 @@ export function PatientDirectory({
             {patientsQuery.isPending ? (
               <LoadingNotice kind="load">Carregando pacientes...</LoadingNotice>
             ) : (
-              <EmptyState>Nenhum paciente encontrado.</EmptyState>
+              <EmptyState>
+                <p>
+                  {hasFilters
+                    ? "Nenhum paciente corresponde à busca ou aos filtros."
+                    : "Nenhum paciente cadastrado."}
+                </p>
+                {hasFilters ? (
+                  <Button
+                    className="mt-3"
+                    variant="secondary"
+                    onClick={() => {
+                      setSearch("");
+                      setGroupId(undefined);
+                      setMissing(undefined);
+                      setOffset(0);
+                    }}
+                  >
+                    Limpar busca e filtros
+                  </Button>
+                ) : null}
+              </EmptyState>
             )}
           </div>
         )}

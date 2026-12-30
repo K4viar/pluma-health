@@ -11,8 +11,10 @@ import {
 } from "@pluma/contracts/consultation";
 import { AppError } from "@pluma/shared/errors";
 import { clinicalRevisionListQuerySchema } from "@pluma/contracts/revision";
-import { plaintextChartExportQuerySchema } from "@pluma/contracts/chart-export";
 import { registerNativeReferenceRoutes } from "./native-reference-routes";
+import { documentOutputInputSchema } from "@pluma/contracts/clinical/document-review";
+import { recordDocumentDeliveryOutputSchema } from "@pluma/contracts/clinical/document-delivery";
+import { readDocumentOutput } from "@pluma/server-runtime/document-review";
 
 export type NativeClinicalRunner = <A>(
   context: Context,
@@ -38,20 +40,39 @@ function form(c: Context) {
   return Schema.decodeUnknownSync(clinicalFormDraftTypeSchema)(c.req.param("formType"));
 }
 export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunner): void {
+  const trackingPath = "/api/patients/:id/exam-tracking";
+  app.get(trackingPath, async (c) =>
+    c.json(await run(c, "records:read", (r) => r.examTracking.list(id(c)))),
+  );
+  app.post("/api/document-output", async (c) => {
+    const input = Schema.decodeUnknownSync(documentOutputInputSchema, {
+      onExcessProperty: "error",
+    })(await c.req.json());
+    return c.json(await run(c, "records:read", (r) => readDocumentOutput(r.context, input)), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
+  app.post("/api/document-delivery", async (c) => {
+    const body: unknown = await c.req.json();
+    const result = await run(c, "clinical:write", (r) => r.documents.recordDelivery(body));
+    return c.json(Schema.encodeSync(recordDocumentDeliveryOutputSchema)(result), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
   app.get("/api/appointments", async (c) =>
-    c.json(await run(c, "records:read", (r) => r.agenda.list(query(c)))),
+    c.json(await run(c, "schedule:read", (r) => r.agenda.list(query(c)))),
   );
   app.post("/api/appointments", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
-      { appointment: await run(c, "clinical:write", (r) => r.agenda.create(body)) },
+      { appointment: await run(c, "schedule:write", (r) => r.agenda.create(body)) },
       201,
     );
   });
   app.patch("/api/appointments/:id", async (c) => {
     const body: unknown = await c.req.json();
     return c.json({
-      appointment: await run(c, "clinical:write", (r) => r.agenda.update(id(c), body)),
+      appointment: await run(c, "schedule:write", (r) => r.agenda.update(id(c), body)),
     });
   });
   app.get("/api/consultations", async (c) => {
@@ -65,29 +86,39 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
   app.post("/api/consultations/start", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
-      { consultation: await run(c, "clinical:write", (r) => r.encounters.start(body)) },
+      {
+        consultation: await run(c, "clinical:write", (r) =>
+          r.encounters.view(r.encounters.start(body).id),
+        ),
+      },
       201,
     );
   });
   app.get("/api/consultations/:id", async (c) =>
-    c.json({ consultation: await run(c, "records:read", (r) => r.encounters.get(id(c))) }),
+    c.json({ consultation: await run(c, "records:read", (r) => r.encounters.view(id(c))) }),
   );
   app.patch("/api/consultations/:id", async (c) => {
     const body: unknown = await c.req.json();
     return c.json({
-      consultation: await run(c, "clinical:write", (r) => r.encounters.update(id(c), body)),
+      consultation: await run(c, "clinical:write", (r) =>
+        r.encounters.view(r.encounters.update(id(c), body).id),
+      ),
     });
   });
   app.post("/api/consultations/:id/complete", async (c) => {
     const body: unknown = await c.req.json();
     return c.json({
-      consultation: await run(c, "clinical:write", (r) => r.encounters.complete(id(c), body)),
+      consultation: await run(c, "clinical:write", (r) =>
+        r.encounters.view(r.encounters.complete(id(c), body).id),
+      ),
     });
   });
   app.post("/api/consultations/:id/reopen", async (c) => {
     const body: unknown = await c.req.json();
     return c.json({
-      consultation: await run(c, "clinical:write", (r) => r.encounters.reopen(id(c), body)),
+      consultation: await run(c, "clinical:write", (r) =>
+        r.encounters.view(r.encounters.reopen(id(c), body).id),
+      ),
     });
   });
   app.get("/api/consultations/:id/draft", async (c) =>
@@ -164,6 +195,14 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
   app.get("/api/patients/:id/vital-signs", async (c) =>
     c.json({ vitalSigns: await run(c, "records:read", (r) => r.structured.vitals(id(c))) }),
   );
+  app.patch("/api/patients/:id/vital-signs/:vitalId", async (c) => {
+    const body: unknown = await c.req.json();
+    return c.json({
+      vitalSigns: await run(c, "clinical:write", (r) =>
+        r.structured.correctVitals(id(c), id(c, "vitalId"), body),
+      ),
+    });
+  });
   app.post("/api/vital-signs", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
@@ -172,8 +211,16 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
     );
   });
   app.get("/api/patients/:id/safety", async (c) =>
-    c.json({ entries: await run(c, "records:read", (r) => r.structured.safety(id(c))) }),
+    c.json(await run(c, "records:read", (r) => r.structured.safetyChart(id(c)))),
   );
+  app.post("/api/patients/:id/safety/review", async (c) => {
+    const body: unknown = await c.req.json();
+    return c.json({
+      clinicalSummary: await run(c, "clinical:write", (r) =>
+        r.structured.reviewSafety(id(c), body),
+      ),
+    });
+  });
   app.post("/api/patient-safety", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
@@ -274,7 +321,13 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
   app.post("/api/patient-documents", async (c) => {
     const body: unknown = await c.req.json();
     return c.json(
-      { patientDocument: await run(c, "clinical:write", (r) => r.documents.createArchive(body)) },
+      {
+        patientDocument: await run(c, "clinical:write", (r) =>
+          c.req.query("response") === "receipt"
+            ? r.documents.createArchiveReceipt(body)
+            : r.documents.createArchive(body),
+        ),
+      },
       201,
     );
   });
@@ -295,9 +348,11 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       revisions: await run(c, "records:read", (r) => r.history(input.entityType, input.entityId)),
     });
   });
-  app.get("/api/dashboard", async (c) =>
-    c.json(await run(c, "records:read", (r) => r.administration.dashboard(query(c)))),
-  );
+  app.get("/api/dashboard", async (c) => {
+    const input = query(c);
+    const permission = input.view === "queue" ? "schedule:read" : "records:read";
+    return c.json(await run(c, permission, (r) => r.administration.dashboard(input)));
+  });
   app.get("/api/settings", async (c) =>
     c.json(await run(c, "settings:read", (r) => r.administration.settings())),
   );
@@ -309,18 +364,30 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
     c.json({ templates: await run(c, "records:read", (r) => r.administration.templates()) }),
   );
   app.get("/api/audit-events", async (c) =>
-    c.json({ auditEvents: await run(c, "audit:read", (r) => r.administration.audit(query(c))) }),
+    c.json(await run(c, "audit:read", (r) => r.administration.auditPage(query(c)))),
   );
-  registerNativeReferenceRoutes(app, run);
-  app.post("/api/exports/patients/:id/chart", async (c) => {
-    const input = Schema.decodeUnknownSync(plaintextChartExportQuerySchema)(await c.req.json());
-    return c.json(await run(c, "clinical:write", (r) => r.chart(id(c), input.purpose)));
+  app.get("/api/audit-events/export.csv", async (c) => {
+    const { csv, truncated } = await run(c, "audit:read", (r) =>
+      r.administration.auditCsv(query(c)),
+    );
+    return new Response(csv, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="auditoria.csv"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        ...(truncated ? { "X-Audit-Truncated": "true" } : {}),
+      },
+    });
   });
+  registerNativeReferenceRoutes(app, run);
   app.get("/api/patient-documents/:id/file", async (c) => {
-    const document = await run(c, "records:read", (r) => r.documents.archive(id(c)));
-    const expected = c.req.query("sha256");
-    if (expected !== undefined && document.signedPdf?.sha256 !== expected)
-      throw new AppError("O PDF não corresponde ao arquivo assinado solicitado.", 409);
+    const part = c.req.query("part");
+    if (part !== undefined && part !== "signature" && part !== "original")
+      throw new AppError("Parte do documento inválida.", 400);
+    const document = await run(c, "records:read", (r) =>
+      r.documents.archiveFile(id(c), part ?? "original", c.req.query("sha256")),
+    );
     const filename = encodeURIComponent(document.fileName).replace(
       /['()*]/gu,
       (value) => "%" + value.charCodeAt(0).toString(16).toUpperCase(),
@@ -330,9 +397,13 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       document.mimeType === "application/pdf" &&
       document.signedPdf !== undefined &&
       document.signedPdf.provider !== "serpro";
-    return new Response(Buffer.from(document.contentBase64, "base64"), {
+    return new Response(document.file, {
       headers: {
-        "Content-Type": inline ? "application/pdf" : "application/octet-stream",
+        "Content-Type": inline
+          ? "application/pdf"
+          : part === "signature"
+            ? "application/pkcs7-signature"
+            : "application/octet-stream",
         "Content-Disposition":
           (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + filename,
         "Cache-Control": "no-store",

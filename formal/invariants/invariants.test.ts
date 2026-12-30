@@ -30,7 +30,7 @@ test("all finite models and live contract checks hold", async () => {
       "reachable states": 1035,
       transitions: 67936,
       "live traces": 1,
-      "live transitions": 39,
+      "live transitions": 40,
     },
     { "merge states": 64, "live merge states": 64, "resolution schema cases": 8 },
     {

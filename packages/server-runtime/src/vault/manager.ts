@@ -29,6 +29,7 @@ import {
   openVaultWithMasterKey,
 } from "@pluma/vault-store";
 import {
+  clearDecodedAuthState,
   readVaultSyncedMeta,
   syncVaultMetaIntoSystemState,
   toVaultPublicProfiles,
@@ -819,6 +820,7 @@ export class VaultManager {
       try {
         beforeClose?.(held);
       } finally {
+        clearDecodedAuthState(held);
         held.close();
       }
     }

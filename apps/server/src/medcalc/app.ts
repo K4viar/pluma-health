@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { Schema } from "effect";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
+import { parseAccept } from "hono/utils/accept";
 import explorer from "./docs.html.txt" with { type: "text" };
 import { getCalculator, priorityCalculators } from "@pluma/medcalc-core/registry";
 
@@ -16,7 +19,7 @@ import {
   getLeanCatalog,
   getLeanEngineInfo,
 } from "@pluma/medcalc-core/lean/index";
-import { LeanNativeRpcError } from "@pluma/medcalc-core/lean/native";
+import { LeanNativeQueueFullError, LeanNativeRpcError } from "@pluma/medcalc-core/lean/native";
 import { withAbort } from "@pluma/medcalc-core/lean/withAbort";
 
 import { isJsonObject, parseExactJson } from "@pluma/medcalc-core/mcp/json";
@@ -80,13 +83,19 @@ function jsonResponse(body: unknown, status = 200): Response {
   return serializedJsonResponse(JSON.stringify(body), status);
 }
 
-function serializedJsonResponse(body: string, status = 200, cacheControl = "no-store"): Response {
+function serializedJsonResponse(
+  body: string,
+  status = 200,
+  cacheControl = "no-store",
+  extraHeaders?: Record<string, string>,
+): Response {
   return new Response(body, {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       ...noStoreHeaders,
       "cache-control": cacheControl,
+      ...extraHeaders,
     },
   });
 }
@@ -112,10 +121,61 @@ function evaluationStatus(envelope: LeanEngineEnvelope<unknown>): number {
 }
 
 type DiscoveryPath = "/api/medcalc/calculators" | "/openapi" | "/api/medcalc/tools";
+type EncodedDiscovery = {
+  readonly identity: Uint8Array<ArrayBuffer>;
+  readonly br: Uint8Array<ArrayBuffer>;
+  readonly gzip: Uint8Array<ArrayBuffer>;
+  readonly etag: string;
+};
+
+function negotiateDiscoveryEncoding(header: string | null): "br" | "gzip" | "identity" {
+  if (!header) return "identity";
+  const weights = new Map(parseAccept(header).map(({ type, q }) => [type.toLowerCase(), q]));
+  const wildcard = weights.get("*");
+  const br = weights.get("br") ?? wildcard ?? 0;
+  const gzip = weights.get("gzip") ?? wildcard ?? 0;
+  const identity = weights.get("identity") ?? (wildcard === 0 ? 0 : 0.001);
+  if (br > 0 && br >= gzip && br >= identity) return "br";
+  if (gzip > 0 && gzip >= identity) return "gzip";
+  return "identity";
+}
+
+function encodeDiscovery(body: string): EncodedDiscovery {
+  const identity = new TextEncoder().encode(body);
+  const etag = `W/"${createHash("sha256").update(identity).digest("base64url").slice(0, 16)}"`;
+  let br: Uint8Array<ArrayBuffer> | undefined;
+  let gzip: Uint8Array<ArrayBuffer> | undefined;
+  return {
+    identity,
+    etag,
+    get br() {
+      return (br ??= new Uint8Array(
+        brotliCompressSync(identity, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }),
+      ));
+    },
+    get gzip() {
+      return (gzip ??= new Uint8Array(Bun.gzipSync(identity)));
+    },
+  };
+}
 
 function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
   const handleMcp = createMedCalcMcpHandler(adapter);
-  const discoveryCache = new WeakMap<LeanCatalogResponse, Partial<Record<DiscoveryPath, string>>>();
+  const discoveryCache = new WeakMap<
+    LeanCatalogResponse,
+    Partial<Record<DiscoveryPath, EncodedDiscovery>>
+  >();
+  let cachedCatalog: LeanCatalogResponse | undefined;
+  let cachedSpecsById: ReadonlyMap<string, LeanCatalogResponse["calculators"][number]> | undefined;
+
+  async function loadCatalogAndSpecs(options: { readonly signal: AbortSignal }) {
+    const catalog = await getLeanCatalog(options, adapter);
+    if (cachedCatalog !== catalog) {
+      cachedCatalog = catalog;
+      cachedSpecsById = new Map(catalog.calculators.map((entry) => [entry.id, entry]));
+    }
+    return { catalog, specsById: cachedSpecsById! };
+  }
 
   function serializeDiscovery(catalog: LeanCatalogResponse, route: DiscoveryPath): string {
     switch (route) {
@@ -205,18 +265,41 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
           pathname === "/openapi" ||
           pathname === "/api/medcalc/tools")
       ) {
-        const catalog = await getLeanCatalog(options, adapter);
+        const { catalog } = await loadCatalogAndSpecs(options);
         let bodies = discoveryCache.get(catalog);
         if (!bodies) {
           bodies = {};
           discoveryCache.set(catalog, bodies);
         }
-        const body = (bodies[pathname] ??= serializeDiscovery(catalog, pathname));
-        return serializedJsonResponse(
-          body,
-          200,
-          pathname === "/openapi" ? "public, max-age=300" : "no-store",
-        );
+        const encoded = (bodies[pathname] ??= encodeDiscovery(
+          serializeDiscovery(catalog, pathname),
+        ));
+        const cacheControl = "public, max-age=300";
+        const ifNoneMatch = request.headers.get("if-none-match");
+        if (ifNoneMatch && ifNoneMatch.split(",").some((tag) => tag.trim() === encoded.etag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ...noStoreHeaders,
+              "cache-control": cacheControl,
+              etag: encoded.etag,
+              vary: "Accept-Encoding",
+            },
+          });
+        }
+        const encoding = negotiateDiscoveryEncoding(request.headers.get("accept-encoding"));
+        const payload = encoded[encoding];
+        return new Response(payload, {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            ...noStoreHeaders,
+            "cache-control": cacheControl,
+            etag: encoded.etag,
+            vary: "Accept-Encoding",
+            ...(encoding !== "identity" ? { "content-encoding": encoding } : {}),
+          },
+        });
       }
 
       if (request.method === "GET" && pathname === "/api/medcalc/priority") {
@@ -232,9 +315,13 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
       const specMatch = /^\/api\/medcalc\/calculators\/([a-z0-9-]+)$/.exec(pathname);
       if (request.method === "GET" && specMatch) {
         const calculatorId = specMatch[1];
-        const entry = calculatorId
-          ? await getLeanCalculatorSpec(calculatorId, options, adapter)
-          : null;
+        let entry: LeanCatalogResponse["calculators"][number] | null = null;
+        if (calculatorId) {
+          const { specsById } = await loadCatalogAndSpecs(options);
+          entry =
+            specsById.get(calculatorId) ??
+            (await getLeanCalculatorSpec(calculatorId, options, adapter));
+        }
         if (!entry) {
           return jsonResponse(
             {
@@ -273,6 +360,7 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
           );
         }
 
+        let overloadedError: LeanNativeQueueFullError | undefined;
         const results = await Promise.all(
           batch.success.items.map(async ({ id, calculatorId, input: inputLocal }, index) => {
             const identified = { index, ...(id !== undefined && { id }) };
@@ -286,12 +374,25 @@ function createMedCalcApiHandler(adapter: NativeClinicalEngineAdapter) {
               return { ...identified, ...envelope, status: evaluationStatus(envelope) };
             } catch (error: unknown) {
               request.signal.throwIfAborted();
+              if (error instanceof LeanNativeQueueFullError) {
+                overloadedError ??= error;
+                return {
+                  ...identified,
+                  calculatorId,
+                  status: 503,
+                  ok: false as const,
+                  apiVersion: API_VERSION,
+                  code: "ENGINE_OVERLOADED",
+                  reason: error.reason,
+                };
+              }
               logEngineError(request, error);
               return { ...identified, calculatorId, status: 500, ...engineFailure };
             }
           }),
         );
         request.signal.throwIfAborted();
+        if (overloadedError) return engineErrorResponse(request, overloadedError);
         return jsonResponse({
           ok: true,
           apiVersion: API_VERSION,
@@ -362,6 +463,19 @@ function engineErrorResponse(request: Request, error: unknown): Response {
     return requestError("REQUEST_CANCELLED", "Avaliação clínica cancelada.", 499);
   }
   logEngineError(request, error);
+  if (error instanceof LeanNativeQueueFullError) {
+    return serializedJsonResponse(
+      JSON.stringify({
+        ok: false,
+        apiVersion: API_VERSION,
+        code: "ENGINE_OVERLOADED",
+        reason: error.reason,
+      }),
+      503,
+      "no-store",
+      { "retry-after": "1" },
+    );
+  }
   return jsonResponse(engineFailure, 500);
 }
 
@@ -413,9 +527,15 @@ export function createMedCalcRoutes(
     onError: () => requestError("PAYLOAD_TOO_LARGE", "Payload excede o limite de 64 KiB.", 413),
   });
   for (const path of paths) app.use(path, limit);
-  let handler: ReturnType<typeof createMedCalcApiHandler> | undefined;
+  let handlerPromise: Promise<ReturnType<typeof createMedCalcApiHandler>> | undefined;
   app.on(["GET", "POST", "DELETE", "PUT", "PATCH"], paths, async (c) => {
-    if (!handler) handler = createMedCalcApiHandler(await getAdapter());
+    handlerPromise ??= getAdapter()
+      .then(createMedCalcApiHandler)
+      .catch((error: unknown) => {
+        handlerPromise = undefined;
+        throw error;
+      });
+    const handler = await handlerPromise;
     return handler(c.req.raw);
   });
   return app;

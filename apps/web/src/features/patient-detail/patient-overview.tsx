@@ -1,13 +1,16 @@
+import { chartEncounterKey, type ChartEncounter } from "@pluma/client-runtime/chart-encounter";
 import {
   labAnalyteLabel,
   labCollectionDateLabel,
   labValueLabel,
 } from "@pluma/client-runtime/lab-review";
+import { reviewPresentation } from "@pluma/client-runtime/safety-review";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, Download, ArrowRight, Printer } from "lucide-react";
+import { ChevronDown, ArrowRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { PanelSkeleton } from "../../components/page-skeleton";
 import { Button, Panel, SectionHeader } from "../../components/ui/primitives";
 import {
   type clinicalApi,
@@ -22,26 +25,25 @@ import {
   listAppointments,
   queryKeys,
 } from "../../lib/api";
-import { getActiveApiBaseUrl } from "../../lib/api/client";
 import { NewPending } from "../pending/new-pending";
 import { localCalendarDay, calendarDayWindow } from "@pluma/shared/agenda-calendar";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
 import { ClinicalSummaryPanel } from "./clinical-summary-panel";
-import { certificateLabel, formatDate, formatDateTime } from "./helpers";
-import { LabsPanel } from "./labs-panel";
+import { formatDate, formatDateTime } from "./helpers";
 import { SafetyEntriesPanel } from "./safety-panel";
 import type { Patient, Tab } from "./types";
 import { VitalsPanel } from "./vitals-panel";
 import { OverviewAiSummary } from "./overview-ai-summary";
-import { buildLabChartGroups, buildVitalChartGroups } from "@pluma/client-runtime/clinical-trends";
+import { buildVitalChartGroups, hasVitalTrend } from "@pluma/client-runtime/clinical-trends";
 import { OverviewTrends } from "./overview-trends";
-import { latestMeasurements, latestVitalValues } from "./overview-data";
+import { latestMeasurements, latestVitalValues, vitalSummarySourceVersion } from "./overview-data";
 
 type Resource<T> = UseQueryResult<T>;
 
 type OverviewProps = {
   patient: Patient;
   canWrite: boolean;
+  encounterContext: ChartEncounter;
   summary: Resource<Awaited<ReturnType<typeof getClinicalSummary>>>;
   safety: Resource<Awaited<ReturnType<typeof listPatientSafetyEntries>>>;
   vitals: Resource<Awaited<ReturnType<typeof listVitalSigns>>>;
@@ -82,17 +84,23 @@ function ResourceContent<T>({
       </div>
     );
   }
-  if (query.isPending) return <output className="text-xs text-clinical-muted">Carregando…</output>;
+  if (query.isPending) return <PanelSkeleton rows={3} />;
   return <>{children(query.data)}</>;
 }
 
-function Disclosure({ label, children }: { label: string; children: ReactNode }) {
-  const [opened, setOpened] = useState(false);
+function Disclosure({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode | ((expanded: boolean) => ReactNode);
+}) {
+  const [state, setState] = useState<"initial" | "open" | "closed">("initial");
   return (
     <details
       className="group mt-3 border-t border-clinical-border pt-2"
       onToggle={(event) => {
-        if (event.currentTarget.open) setOpened(true);
+        setState(event.currentTarget.open ? "open" : "closed");
       }}
     >
       <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-sm text-xs font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
@@ -103,7 +111,11 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
           className="shrink-0 transition-transform group-open:rotate-180"
         />
       </summary>
-      {opened ? <div className="mt-2 min-w-0">{children}</div> : null}
+      {state !== "initial" ? (
+        <div className="mt-2 min-w-0">
+          {typeof children === "function" ? children(state === "open") : children}
+        </div>
+      ) : null}
     </details>
   );
 }
@@ -122,10 +134,12 @@ function PreviewList({
   rows,
   empty,
   limit = 4,
+  moreLabel = "registros",
 }: {
   rows: PreviewRow[];
   empty: string;
   limit?: number;
+  moreLabel?: string;
 }) {
   const [visibleLimit, setVisibleLimit] = useState(limit);
   if (!rows.length) return <Muted>{empty}</Muted>;
@@ -133,7 +147,14 @@ function PreviewList({
     <>
       <ul className="divide-y divide-clinical-border">
         {rows.slice(0, visibleLimit).map((row) => (
-          <li key={row.id} className="min-w-0 py-2 first:pt-0 last:pb-0">
+          <li
+            key={row.id}
+            className={`min-w-0 py-2 first:pt-0 last:pb-0 ${
+              row.action
+                ? "relative -mx-2 rounded-md px-2 transition-colors duration-[var(--motion-duration-fast)] has-[a:not([download])]:hover:bg-clinical-surface-subtle has-[a:not([download])]:focus-within:bg-clinical-surface-subtle has-[a:not([download])]:focus-within:ring-2 has-[a:not([download])]:focus-within:ring-clinical-primary/40"
+                : ""
+            }`}
+          >
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
               <p className="min-w-0 break-words text-sm font-medium text-clinical-text [overflow-wrap:anywhere]">
                 {row.title}
@@ -159,7 +180,11 @@ function PreviewList({
                 {row.detail}
               </p>
             ) : null}
-            {row.action ? <div className="mt-1">{row.action}</div> : null}
+            {row.action ? (
+              <div className="mt-1 [&_a:not([download])]:after:absolute [&_a:not([download])]:after:inset-0 [&_a:not([download])]:after:rounded-md">
+                {row.action}
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -170,59 +195,15 @@ function PreviewList({
           className="mt-2"
           onClick={() => setVisibleLimit(visibleLimit + 20)}
         >
-          Mostrar mais ({rows.length - visibleLimit})
+          Mostrar mais {moreLabel} ({rows.length - visibleLimit})
         </Button>
       ) : null}
       {visibleLimit > limit && rows.length > limit ? (
         <Button size="sm" variant="ghost" className="mt-2" onClick={() => setVisibleLimit(limit)}>
-          Mostrar menos
+          Mostrar menos {moreLabel}
         </Button>
       ) : null}
     </>
-  );
-}
-
-function DocumentPreviewGroup<T>({
-  title,
-  query,
-  rows,
-  action,
-  empty,
-  limit = 3,
-}: {
-  title: string;
-  query: Resource<T>;
-  rows: (data: T) => PreviewRow[];
-  action: ReactNode;
-  empty: string;
-  limit?: number;
-}) {
-  const items = query.isSuccess ? rows(query.data) : null;
-  return (
-    <section className="min-w-0 py-2 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <h3 className="text-sm font-medium text-clinical-text">
-          {title}
-          {items ? (
-            <span className="ml-1.5 text-xs font-normal text-clinical-muted tabular-nums">
-              ({items.length})
-            </span>
-          ) : null}
-        </h3>
-        {action}
-      </div>
-      <ResourceContent query={query}>
-        {() =>
-          items?.length ? (
-            <div className="mt-1.5">
-              <PreviewList rows={items} empty={empty} limit={limit} />
-            </div>
-          ) : (
-            <Muted>{empty}</Muted>
-          )
-        }
-      </ResourceContent>
-    </section>
   );
 }
 
@@ -284,50 +265,9 @@ const safetySections: { category: PatientSafetyEntry["category"]; title: string 
   { category: "medication", title: "Medicamentos registrados" },
 ];
 
-const printLink = (
-  type: "prescriptions" | "exam-requests" | "certificates",
-  id: string,
-  title: string,
-) => (
-  <a
-    href={`/print/${type}/${encodeURIComponent(id)}`}
-    target="_blank"
-    rel="noreferrer"
-    className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
-  >
-    <Printer size={13} aria-hidden="true" />
-    Abrir documento e opções de entrega<span className="sr-only">: {title}</span>
-  </a>
-);
-
-const overviewSections = [
-  ["overview-safety", "Segurança"],
-  ["overview-next", "Próximos passos"],
-  ["overview-vitals", "Sinais vitais"],
-  ["overview-labs", "Resultados"],
-  ["overview-history", "Atendimentos"],
-  ["overview-documents", "Documentos"],
-  ["overview-registration", "Cadastro"],
-] as const;
-
-function OverviewShortcuts() {
-  return overviewSections.map(([id, label]) => (
-    <a
-      key={id}
-      href={"#" + id}
-      onClick={(event) => {
-        const menu = event.currentTarget.closest("details");
-        if (menu) menu.open = false;
-      }}
-      className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
-    >
-      {label}
-    </a>
-  ));
-}
-
 export function PatientOverview({
   patient,
+  encounterContext,
   canWrite,
   summary,
   safety,
@@ -340,17 +280,18 @@ export function PatientOverview({
   documents,
   refreshers,
 }: OverviewProps) {
-  const labGroups = longitudinal.isSuccess ? buildLabChartGroups(longitudinal.data.labs) : [];
+  const verified = encounterContext.kind !== "unresolved";
+  const consultationId = encounterContext.kind === "active" ? encounterContext.encounter.id : null;
+  const contextKey = verified ? chartEncounterKey(encounterContext) : undefined;
+  const contextUnavailable = (
+    <Muted>O atendimento precisa ser confirmado para editar os registros.</Muted>
+  );
   const encounterSummaries = consultations.data?.consultations;
   const from = calendarDayWindow(localCalendarDay(new Date())).startsFrom;
   const [creatingPending, setCreatingPending] = useState(false);
   const profile = useQuery({
     queryKey: workspaceKey("profile", patient.id),
     queryFn: () => workspaceApi.getExtended(patient.id),
-  });
-  const groups = useQuery({
-    queryKey: workspaceKey("groups"),
-    queryFn: workspaceApi.listGroups,
   });
   const pending = useQuery({
     queryKey: workspaceKey("pending", "all", "open", patient.id),
@@ -373,7 +314,7 @@ export function PatientOverview({
       to="/patients/$patientId"
       params={{ patientId: patient.id }}
       search={{ tab: "consulta", encounterId }}
-      className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      className="inline-flex min-h-10 items-center gap-1 rounded-sm px-1 text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
     >
       {label}
       <ArrowRight size={12} aria-hidden="true" />
@@ -385,32 +326,13 @@ export function PatientOverview({
       params={{ patientId: patient.id }}
       search={{ tab }}
       hash={hash}
-      className="inline-flex min-h-9 items-center rounded-sm px-2 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
+      className="inline-flex min-h-10 items-center rounded-sm px-2 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
     >
       {label}
     </Link>
   );
   return (
     <div className="grid min-w-0 gap-3">
-      <nav aria-label="Atalhos da visão geral" className="no-print">
-        <div className="hidden items-center gap-x-1 rounded-card border border-clinical-border bg-clinical-surface px-2 py-1 lg:flex lg:flex-wrap">
-          <span className="px-1.5 text-xs font-medium text-clinical-muted">Ir para</span>
-          <OverviewShortcuts />
-        </div>
-        <details className="group rounded-card border border-clinical-border bg-clinical-surface px-3 py-1 lg:hidden">
-          <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary [&::-webkit-details-marker]:hidden">
-            Ir para seção
-            <ChevronDown
-              size={15}
-              aria-hidden="true"
-              className="transition-transform group-open:rotate-180"
-            />
-          </summary>
-          <div className="flex flex-wrap items-center gap-1 border-t border-clinical-border py-2">
-            <OverviewShortcuts />
-          </div>
-        </details>
-      </nav>
       <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="grid min-w-0 gap-3">
           <div
@@ -419,7 +341,7 @@ export function PatientOverview({
             className="min-w-0 scroll-mt-36 rounded-card focus-visible:outline-2 focus-visible:outline-clinical-primary"
           >
             <Panel>
-              <SectionHeader title="Resumo clínico" description="Registro do profissional" />
+              <SectionHeader title="Resumo clínico" />
               <ResourceContent query={summary}>
                 {({ clinicalSummary: data }) => (
                   <>
@@ -433,12 +355,26 @@ export function PatientOverview({
                       <SummaryText
                         title="Problemas descritos no resumo"
                         value={data.activeProblems}
+                        compact
                       />
-                      <SummaryText title="Alergias descritas no resumo" value={data.allergies} />
-                      <SummaryText
-                        title="Medicamentos descritos no resumo"
-                        value={data.currentMedications}
-                      />
+                      {data.allergies.trim() || data.currentMedications.trim() ? (
+                        <Disclosure label="Alergias e medicamentos descritos no resumo">
+                          <div className="grid gap-3">
+                            <SummaryText
+                              title="Alergias descritas no resumo"
+                              value={data.allergies}
+                            />
+                            <SummaryText
+                              title="Medicamentos descritos no resumo"
+                              value={data.currentMedications}
+                            />
+                            <Muted>
+                              A lista estruturada em Segurança clínica é a fonte de alergias e
+                              medicamentos.
+                            </Muted>
+                          </div>
+                        </Disclosure>
+                      ) : null}
                       {![
                         data.relevantHistory,
                         data.importantNotes,
@@ -484,25 +420,14 @@ export function PatientOverview({
                     consultations.data?.consultations
                       .filter(({ status }) => status === "completed")
                       .map(({ id, updatedAt }) => [id, updatedAt]),
-                    vitals.data?.vitalSigns.map(({ id, takenAt }) => [id, takenAt]),
-                    longitudinal.data?.labs.map(({ id, revision }) => [id, revision]),
+                    vitalSummarySourceVersion(vitals.data?.vitalSigns ?? []),
+                    longitudinal.data?.labs.map(({ id, revision, sourceHead, pendingConflict }) => [
+                      id,
+                      revision,
+                      sourceHead,
+                      pendingConflict?.alternativeHeads,
+                    ]),
                   ])}
-                  revisionSources={[
-                    { id: patient.id, type: "clinicalSummary" },
-                    ...(safety.data?.entries.map(({ id }) => ({
-                      id,
-                      type: "patientSafetyEntry" as const,
-                    })) ?? []),
-                    ...(longitudinal.data?.labs.map(({ id }) => ({
-                      id,
-                      type: "labResult" as const,
-                    })) ?? []),
-                  ]}
-                  completedIds={
-                    consultations.data?.consultations
-                      .filter(({ status }) => status === "completed")
-                      .map(({ id }) => id) ?? []
-                  }
                 />
               ) : null}
             </Panel>
@@ -551,6 +476,7 @@ export function PatientOverview({
                         ),
                       }))}
                       empty="Nenhum agendamento a partir de hoje."
+                      moreLabel="agendamentos"
                     />
                     {total > items.length ? <Muted>{total} agendamentos no total.</Muted> : null}
                     {canWrite ? (
@@ -592,6 +518,7 @@ export function PatientOverview({
                           emphasis: item.priority === "high",
                         }))}
                       empty="Nenhuma pendência vinculada."
+                      moreLabel="pendências"
                     />
                   )}
                 </ResourceContent>
@@ -644,6 +571,7 @@ export function PatientOverview({
                           ...(goal.targetDate ? { date: formatDate(goal.targetDate) } : {}),
                         }))}
                       empty="Nenhuma meta ativa."
+                      moreLabel="metas"
                     />
                   )}
                 </ResourceContent>
@@ -663,14 +591,19 @@ export function PatientOverview({
                     (a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt),
                   )[0];
                   const values = latestVitalValues(vitalSigns);
-                  const trendGroups = buildVitalChartGroups(vitalSigns, {
-                    birthDate: patient.dateOfBirth,
-                  });
+                  const singleTakenAt =
+                    values.length > 1 && values.every((item) => item.takenAt === values[0]?.takenAt)
+                      ? values[0]?.takenAt
+                      : null;
                   return (
                     <>
                       {latest ? (
                         <>
-                          <Muted>Último valor de cada parâmetro, com sua data de aferição.</Muted>
+                          <Muted>
+                            {singleTakenAt
+                              ? `Último valor de cada parâmetro, aferido em ${formatDateTime(singleTakenAt)}.`
+                              : "Último valor de cada parâmetro, com sua data de aferição."}
+                          </Muted>
                           {values.length ? (
                             <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                               {values.map(({ label, values: readings, takenAt }) => (
@@ -679,17 +612,21 @@ export function PatientOverview({
                                   className="min-w-0 rounded-md bg-clinical-surface-subtle p-2"
                                 >
                                   <dt className="text-xs text-clinical-muted">{label}</dt>
-                                  <dd className="mt-1 break-words text-sm font-medium tabular-nums">
-                                    {readings.join(" · ")}
+                                  <dd className="mt-1 text-sm font-medium tabular-nums">
+                                    <span className="whitespace-nowrap">
+                                      {readings.join(" · ")}
+                                    </span>
                                     {readings.length > 1 ? (
                                       <span className="block text-xs font-normal text-clinical-muted">
                                         Registros no mesmo horário
                                       </span>
                                     ) : null}
                                   </dd>
-                                  <dd className="mt-0.5 text-[11px] tabular-nums text-clinical-muted">
-                                    {formatDateTime(takenAt)}
-                                  </dd>
+                                  {singleTakenAt ? null : (
+                                    <dd className="mt-0.5 text-[11px] tabular-nums text-clinical-muted">
+                                      {formatDateTime(takenAt)}
+                                    </dd>
+                                  )}
                                 </div>
                               ))}
                             </dl>
@@ -708,13 +645,21 @@ export function PatientOverview({
                       ) : (
                         <Muted>Nenhum sinal vital registrado.</Muted>
                       )}
-                      {trendGroups.length ? (
+                      {hasVitalTrend(vitalSigns) ? (
                         <Disclosure label="Evolução dos sinais vitais">
-                          <OverviewTrends
-                            groups={trendGroups}
-                            patientId={patient.id}
-                            {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
-                          />
+                          {(expanded) => (
+                            <OverviewTrends
+                              groups={
+                                expanded
+                                  ? buildVitalChartGroups(vitalSigns, {
+                                      birthDate: patient.dateOfBirth,
+                                    })
+                                  : []
+                              }
+                              patientId={patient.id}
+                              {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
+                            />
+                          )}
                         </Disclosure>
                       ) : null}
                       <Disclosure
@@ -724,12 +669,19 @@ export function PatientOverview({
                             : "Ver histórico de sinais vitais"
                         }
                       >
-                        <VitalsPanel
-                          canWrite={canWrite}
-                          patientId={patient.id}
-                          vitalSigns={vitalSigns}
-                          onSaved={refreshers.vitals}
-                        />
+                        {verified ? (
+                          <VitalsPanel
+                            embedded
+                            key={contextKey}
+                            consultationId={consultationId}
+                            canWrite={canWrite}
+                            patientId={patient.id}
+                            vitalSigns={vitalSigns}
+                            onSaved={refreshers.vitals}
+                          />
+                        ) : (
+                          contextUnavailable
+                        )}
                       </Disclosure>
                     </>
                   );
@@ -755,53 +707,77 @@ export function PatientOverview({
                 query={safety}
                 errorMessage="Segurança clínica indisponível. Não prescreva até recarregar."
               >
-                {({ entries }) => (
-                  <>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {safetySections.map(({ category, title }) => (
-                        <section
-                          key={category}
-                          className="min-w-0 rounded-md border border-clinical-border p-2.5"
+                {({ entries, reviews }) => {
+                  const needsReview = reviews.filter((review) => review.state === "needs_review");
+                  const bothNeedReview = needsReview.length > 1;
+                  return (
+                    <>
+                      {bothNeedReview ? (
+                        <p
+                          role="alert"
+                          className="mb-2 rounded-md border border-clinical-warning/35 bg-clinical-warning-surface p-2.5 text-sm text-clinical-warning-ink"
                         >
-                          <h3
-                            className={`mb-2 text-sm font-medium ${category === "allergy" || category === "alert" ? "text-clinical-danger-ink" : "text-clinical-text"}`}
-                          >
-                            {title}
-                          </h3>
-                          <PreviewList
-                            rows={entries
-                              .filter(
-                                (entry) => entry.category === category && entry.status === "active",
-                              )
-                              .map((entry) => ({
-                                id: entry.id,
-                                title: entry.label,
-                                detail: entry.details,
-                              }))}
-                            empty="Nenhum registro ativo."
-                            limit={
-                              category === "allergy" || category === "alert"
-                                ? Number.POSITIVE_INFINITY
-                                : 3
-                            }
-                          />
-                        </section>
-                      ))}
-                    </div>
-                    <Disclosure
-                      label={
-                        canWrite ? "Gerenciar segurança e histórico" : "Ver histórico de segurança"
-                      }
-                    >
-                      <SafetyEntriesPanel
-                        canWrite={canWrite}
-                        patientId={patient.id}
-                        entries={entries}
-                        onSaved={refreshers.safety}
-                      />
-                    </Disclosure>
-                  </>
-                )}
+                          Alergias e medicamentos: relato ou lista alterados; conciliação necessária
+                          antes de prescrever, em “Editar segurança” abaixo.
+                        </p>
+                      ) : null}
+                      <div className="divide-y divide-clinical-border">
+                        {safetySections.map(({ category, title }) => {
+                          const active = entries.filter(
+                            (entry) => entry.category === category && entry.status === "active",
+                          );
+                          const categoryReviews = reviews.filter(
+                            (review) => review.category === category,
+                          );
+                          return (
+                            <section key={category} className="min-w-0 py-2.5 first:pt-0 last:pb-0">
+                              <h3
+                                className={`mb-2 text-sm font-medium ${category === "allergy" || category === "alert" ? "text-clinical-danger-ink" : "text-clinical-text"}`}
+                              >
+                                {title}
+                              </h3>
+                              {categoryReviews
+                                .filter(
+                                  (review) => !(bothNeedReview && review.state === "needs_review"),
+                                )
+                                .map((review) => (
+                                  <p key={review.category} className="text-sm">
+                                    {reviewPresentation(review).status}
+                                  </p>
+                                ))}
+                              {active.length || !categoryReviews.length ? (
+                                <PreviewList
+                                  rows={active.map((entry) => ({
+                                    id: entry.id,
+                                    title: entry.label,
+                                    detail: entry.details,
+                                  }))}
+                                  empty="Nenhum registro ativo."
+                                  limit={
+                                    category === "allergy" || category === "alert"
+                                      ? Number.POSITIVE_INFINITY
+                                      : 3
+                                  }
+                                />
+                              ) : null}
+                            </section>
+                          );
+                        })}
+                      </div>
+                      <Disclosure
+                        label={canWrite ? "Editar segurança" : "Ver histórico de segurança"}
+                      >
+                        <SafetyEntriesPanel
+                          canWrite={canWrite}
+                          patientId={patient.id}
+                          entries={entries}
+                          reviews={reviews}
+                          onSaved={refreshers.safety}
+                        />
+                      </Disclosure>
+                    </>
+                  );
+                }}
               </ResourceContent>
             </Panel>
           </section>
@@ -813,69 +789,70 @@ export function PatientOverview({
             <Panel>
               <SectionHeader
                 title="Resultados laboratoriais"
-                description="Resultados mais recentes por analito e unidade; histórico completo disponível abaixo."
                 action={tabAction("exames", "Ir para exames", "patient-lab-results")}
               />
+              {longitudinal.data?.labs.some((lab) => lab.pendingConflict) && (
+                <output className="mb-2 block text-sm text-clinical-warning-ink">
+                  Há exames com versões divergentes. Esses analitos não têm resultado atual
+                  confirmado. Confira o histórico em Exames e Revisões.
+                </output>
+              )}
               <ResourceContent query={longitudinal}>
-                {({ labs }) => (
-                  <PreviewList
-                    rows={latestMeasurements(labs).map((lab) => ({
-                      id: lab.id,
-                      title: labAnalyteLabel(lab.analyte),
-                      value: labValueLabel(lab.value, lab.unit),
-                      date: labCollectionDateLabel(lab.measuredAt),
-                      ...(lab.ocrSource?.referenceRange
-                        ? { detail: `Ref.: ${lab.ocrSource.referenceRange}` }
-                        : {}),
-                    }))}
-                    empty="Nenhum resultado registrado."
-                    limit={6}
-                  />
-                )}
+                {({ labs, acceptedScores }) => {
+                  const latest = latestMeasurements(labs).toSorted(
+                    (a, b) => Date.parse(b.measuredAt) - Date.parse(a.measuredAt),
+                  )[0];
+                  return (
+                    <>
+                      {latest ? (
+                        <p className="text-sm text-clinical-text">
+                          <span className="font-medium">{labAnalyteLabel(latest.analyte)}</span>{" "}
+                          <span className="font-semibold tabular-nums">
+                            {labValueLabel(latest.value, latest.unit)}
+                          </span>{" "}
+                          <span className="text-xs tabular-nums text-clinical-muted">
+                            {labCollectionDateLabel(latest.measuredAt)}
+                            {latest.ocrSource?.referenceRange
+                              ? ` · Ref.: ${latest.ocrSource.referenceRange}`
+                              : ""}
+                          </span>
+                        </p>
+                      ) : (
+                        <Muted>
+                          {labs.some((lab) => lab.pendingConflict)
+                            ? "Nenhum resultado atual confirmado para exibir."
+                            : "Nenhum resultado registrado."}
+                        </Muted>
+                      )}
+                      <Muted>
+                        {labs.length
+                          ? `${labs.length} ${labs.length === 1 ? "resultado registrado" : "resultados registrados"}; histórico, evolução e registro ficam em Exames.`
+                          : "Histórico, evolução e registro ficam em Exames."}
+                      </Muted>
+                      {acceptedScores.length ? (
+                        <Disclosure label={`Escores clínicos aceitos (${acceptedScores.length})`}>
+                          <PreviewList
+                            rows={acceptedScores
+                              .toSorted(
+                                (a, b) => Date.parse(b.acceptedAt) - Date.parse(a.acceptedAt),
+                              )
+                              .map((score) => ({
+                                id: score.scoreId,
+                                title: score.calculatorName,
+                                detail: `${score.scoreDisplay} · ${score.category}`,
+                                date: formatDateTime(score.acceptedAt),
+                              }))}
+                            empty="Nenhum escore clínico aceito."
+                            moreLabel="escores"
+                          />
+                        </Disclosure>
+                      ) : (
+                        <Muted>Nenhum escore clínico aceito.</Muted>
+                      )}
+                    </>
+                  );
+                }}
               </ResourceContent>
-              {labGroups.length ? (
-                <Disclosure label="Evolução dos exames laboratoriais">
-                  <OverviewTrends
-                    groups={labGroups}
-                    patientId={patient.id}
-                    {...(encounterSummaries ? { consultations: encounterSummaries } : {})}
-                  />
-                </Disclosure>
-              ) : null}
-              <Disclosure
-                label={canWrite ? "Gerenciar exames laboratoriais" : "Ver histórico laboratorial"}
-              >
-                <LabsPanel
-                  patientId={patient.id}
-                  canWrite={canWrite}
-                  onSaved={refreshers.longitudinal}
-                />
-              </Disclosure>
-              <div className="mt-3 border-t border-clinical-border pt-2">
-                <h3 className="mb-2 text-sm font-medium">
-                  Escores clínicos aceitos
-                  {longitudinal.isSuccess ? ` (${longitudinal.data.acceptedScores.length})` : ""}
-                </h3>
-                {longitudinal.isSuccess && !longitudinal.data.acceptedScores.length ? (
-                  <Muted>Nenhum escore clínico aceito.</Muted>
-                ) : (
-                  <ResourceContent query={longitudinal}>
-                    {({ acceptedScores }) => (
-                      <PreviewList
-                        rows={acceptedScores
-                          .toSorted((a, b) => Date.parse(b.acceptedAt) - Date.parse(a.acceptedAt))
-                          .map((score) => ({
-                            id: score.scoreId,
-                            title: score.calculatorName,
-                            detail: `${score.scoreDisplay} · ${score.category}`,
-                            date: formatDateTime(score.acceptedAt),
-                          }))}
-                        empty="Nenhum escore clínico aceito."
-                      />
-                    )}
-                  </ResourceContent>
-                )}
-              </div>
             </Panel>
           </div>
         </div>
@@ -919,6 +896,7 @@ export function PatientOverview({
                       }))}
                     empty="Nenhum atendimento registrado."
                     limit={3}
+                    moreLabel="atendimentos"
                   />
                 )}
               </ResourceContent>
@@ -930,160 +908,61 @@ export function PatientOverview({
             className="min-w-0 scroll-mt-36 rounded-card focus-visible:outline-2 focus-visible:outline-clinical-primary"
           >
             <Panel>
-              <SectionHeader
-                title="Documentos e arquivos"
-                description="Registros emitidos e arquivos arquivados; prescrições não confirmam uso atual."
-              />
-              <div className="divide-y divide-clinical-border">
-                <DocumentPreviewGroup
-                  title="Exames solicitados"
-                  query={exams}
-                  action={tabAction("exames", "Ver solicitações", "exam-requests-history")}
-                  empty="Nenhuma solicitação registrada."
-                  rows={({ examRequests }) =>
-                    examRequests
-                      .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-                      .map((item) => ({
-                        id: item.id,
-                        title: item.requestedExams.join(", "),
-                        date: formatDateTime(item.createdAt),
-                        action: printLink("exam-requests", item.id, item.requestedExams.join(", ")),
-                      }))
-                  }
-                />
-                <DocumentPreviewGroup
-                  title="Receitas"
-                  query={prescriptions}
-                  action={tabAction("receitas", "Ver receitas", "prescriptions-history")}
-                  empty="Nenhuma receita emitida."
-                  rows={({ prescriptions: items }) =>
-                    items
-                      .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-                      .map((item) => ({
-                        id: item.id,
-                        title: item.medications.map((med) => med.medicationName).join(", "),
-                        date: formatDateTime(item.createdAt),
-                        action: printLink(
-                          "prescriptions",
-                          item.id,
-                          item.medications.map((med) => med.medicationName).join(", "),
-                        ),
-                      }))
-                  }
-                />
-                <DocumentPreviewGroup
-                  title="Atestados"
-                  query={certificates}
-                  action={tabAction("atestados", "Ver atestados", "certificates-history")}
-                  empty="Nenhum atestado emitido."
-                  rows={({ medicalCertificates: items }) =>
-                    items
-                      .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-                      .map((item) => ({
-                        id: item.id,
-                        title: certificateLabel(item.certificateType),
-                        date: formatDateTime(item.createdAt),
-                        action: printLink(
-                          "certificates",
-                          item.id,
-                          certificateLabel(item.certificateType),
-                        ),
-                      }))
-                  }
-                />
-                <DocumentPreviewGroup
-                  title="Laudos e arquivos"
-                  query={documents}
-                  action={tabAction("exames", "Ver arquivos", "patient-documents-history")}
-                  empty="Nenhum arquivo registrado."
-                  limit={4}
-                  rows={({ patientDocuments }) =>
-                    patientDocuments
-                      .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-                      .map((item) => ({
-                        id: item.id,
-                        title: item.title,
-                        detail: item.signedPdf
-                          ? "Assinatura ICP-Brasil validada"
-                          : item.documentType === "consultation_audio"
-                            ? "Gravação arquivada"
-                            : item.fileName,
-                        date: formatDateTime(item.createdAt),
-                        action: (
-                          <a
-                            href={
-                              getActiveApiBaseUrl() +
-                              "/api/patient-documents/" +
-                              encodeURIComponent(item.id) +
-                              "/file"
-                            }
-                            download={item.fileName}
-                            className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
-                          >
-                            <Download size={13} aria-hidden="true" />
-                            Baixar arquivo<span className="sr-only">: {item.title}</span>
-                          </a>
-                        ),
-                      }))
-                  }
-                />
-              </div>
-            </Panel>
-          </div>
-          <div
-            id="overview-registration"
-            tabIndex={-1}
-            className="min-w-0 scroll-mt-36 rounded-card focus-visible:outline-2 focus-visible:outline-clinical-primary"
-          >
-            <Panel>
-              <SectionHeader
-                title="Cadastro"
-                action={tabAction("cadastro", canWrite ? "Editar cadastro" : "Ver cadastro")}
-              />
-              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <SectionHeader title="Documentos e cadastro" />
+              <ul className="divide-y divide-clinical-border">
                 {(
                   [
-                    ["Telefone", patient.phone],
-                    ["E-mail", patient.email],
-                    ["Endereço", patient.address],
+                    [
+                      "Exames solicitados",
+                      "exames",
+                      "exam-requests-history",
+                      exams.data?.examRequests.length,
+                      "Ver exames",
+                    ],
+                    [
+                      "Receitas",
+                      "receitas",
+                      "prescriptions-history",
+                      prescriptions.data?.prescriptions.length,
+                      "Ver receitas",
+                    ],
+                    [
+                      "Atestados",
+                      "atestados",
+                      "certificates-history",
+                      certificates.data?.medicalCertificates.length,
+                      "Ver atestados",
+                    ],
+                    [
+                      "Laudos e arquivos",
+                      "exames",
+                      "patient-documents-history",
+                      documents.data?.patientDocuments.length,
+                      "Ver arquivos",
+                    ],
+                    [
+                      "Cadastro",
+                      "cadastro",
+                      "",
+                      undefined,
+                      canWrite ? "Editar cadastro" : "Ver cadastro",
+                    ],
                   ] as const
-                ).map(([label, value]) => (
-                  <div
-                    key={label}
-                    className={label === "Endereço" ? "min-w-0 sm:col-span-2" : "min-w-0"}
-                  >
-                    <dt className="text-xs text-clinical-muted">{label}</dt>
-                    <dd className="break-words [overflow-wrap:anywhere]">
-                      {value || "Não informado"}
-                    </dd>
-                  </div>
+                ).map(([label, tab, hash, count, actionLabel]) => (
+                  <li key={label} className="flex items-center justify-between gap-2 py-1">
+                    <span className="text-sm text-clinical-text">
+                      {label}
+                      {count !== undefined ? (
+                        <span className="ml-1.5 text-xs tabular-nums text-clinical-muted">
+                          ({count})
+                        </span>
+                      ) : null}
+                    </span>
+                    {tabAction(tab, actionLabel, hash)}
+                  </li>
                 ))}
-              </dl>
-              <div className="mt-3 border-t border-clinical-border pt-3">
-                <h3 className="mb-1 text-xs font-medium text-clinical-muted">Grupos</h3>
-                <ResourceContent query={groups}>
-                  {({ groups: items }) => (
-                    <Muted>
-                      {items
-                        .filter((group) => group.patientIds.includes(patient.id))
-                        .map((group) => group.name)
-                        .join(" · ") || "Nenhum grupo"}
-                    </Muted>
-                  )}
-                </ResourceContent>
-              </div>
-              <div className="mt-3">
-                <h3 className="mb-1 text-xs font-medium text-clinical-muted">Como conheceu</h3>
-                <ResourceContent query={profile}>
-                  {({ profile: data }) => (
-                    <Muted>
-                      {[data.acquisitionChannel, data.acquisitionDetails]
-                        .filter(Boolean)
-                        .join(" · ") || "Não informado"}
-                    </Muted>
-                  )}
-                </ResourceContent>
-              </div>
+              </ul>
+              <Muted>Prescrições não confirmam uso atual.</Muted>
             </Panel>
           </div>
         </div>

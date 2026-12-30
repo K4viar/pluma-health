@@ -14,7 +14,10 @@ test("audio review returns the scoped PCM window and commits one resolution on c
   const api = await createNativeHttpFixture();
   try {
     const patient = await api.patient();
-    const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+    const start = await api.send("/api/consultations/start", "POST", {
+      patientId: patient.id,
+      aiPreference: "informed",
+    });
     const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
     const span = {
       kind: "substitution",
@@ -214,7 +217,12 @@ test("a manual correction during inference rejects the stale audio review and an
   try {
     const patient = await api.patient();
     const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await (await api.send("/api/consultations/start", "POST", { patientId: patient.id })).json(),
+      await (
+        await api.send("/api/consultations/start", "POST", {
+          patientId: patient.id,
+          aiPreference: "informed",
+        })
+      ).json(),
     );
     const id = "u_1-1_0";
     const turnId = crypto.randomUUID();

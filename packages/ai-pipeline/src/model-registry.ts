@@ -13,10 +13,11 @@ import { encounterProposalTimeoutSeconds } from "@pluma/contracts/realtime/encou
 import { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 import { Context, Effect, Layer } from "effect";
+import { AiPipelineError } from "./model-output";
 import type { DecisionModel } from "./decision-model";
 import { openRouterZdrTransform } from "./cache-routing";
 import { createLocalPrefixFetch } from "./local-prefix-cache";
-import type { PrefixAdmission } from "./prefix-admission";
+import { leaseStream, type PrefixAdmission } from "./prefix-admission";
 import {
   assertZdrPolicy,
   modelDetector,
@@ -142,58 +143,8 @@ export function withModelLease(
       return new Promise((resolve, reject) => {
         void runWithLease(params.abortSignal, async () => {
           const result = await doStream();
-          const reader = result.stream.getReader();
           const lease = Promise.withResolvers<void>();
-          const signal = params.abortSignal;
-          let finished = false;
-          let aborting = false;
-          type Part = NonNullable<Awaited<ReturnType<typeof reader.read>>["value"]>;
-          let output: ReadableStreamDefaultController<Part> | undefined;
-          const finish = () => {
-            if (finished) return;
-            finished = true;
-            signal?.removeEventListener("abort", onAbort);
-            lease.resolve();
-          };
-          const onAbort = () => {
-            if (finished || aborting) return;
-            aborting = true;
-            output?.error(signal?.reason);
-            // Even if the downstream consumer has not read its first chunk,
-            // cancel the upstream stream and settle its model lease.
-            void reader
-              .cancel(signal?.reason)
-              .catch(() => {})
-              .finally(finish);
-          };
-          const stream = new ReadableStream<Part>({
-            start(controller) {
-              output = controller;
-            },
-            async pull(controller) {
-              try {
-                const chunk = await reader.read();
-                if (aborting) return;
-                if (chunk.done) {
-                  finish();
-                  controller.close();
-                } else controller.enqueue(chunk.value);
-              } catch (error) {
-                if (aborting) return;
-                finish();
-                controller.error(error);
-              }
-            },
-            async cancel(reason) {
-              try {
-                await reader.cancel(reason);
-              } finally {
-                finish();
-              }
-            },
-          });
-          signal?.addEventListener("abort", onAbort, { once: true });
-          if (signal?.aborted) onAbort();
+          const stream = leaseStream(result.stream, params.abortSignal, () => lease.resolve());
           resolve({ ...result, stream });
           await lease.promise;
         }).catch(reject);
@@ -207,7 +158,49 @@ export type AnyRoleProvider =
   AiProviderConfig | NemotronProvider | OpenMedPiiProvider | DecisionModelProvider;
 export type RegistryRoleConfig = Partial<Record<AiRole, AnyRoleProvider>>;
 
+export type ModelDispatchGuard = (role: AiRole, signal?: AbortSignal | null) => Promise<void>;
+
+export function localEndpoint(baseUrl: string): URL {
+  const url = URL.parse(baseUrl);
+  if (
+    !url ||
+    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new ZdrPolicyViolationError({
+      message: "Configure um endpoint local no servidor da clínica.",
+    });
+  return url;
+}
+
+function guardedModel(
+  model: InjectedModel,
+  role: AiRole,
+  check?: ModelDispatchGuard,
+): InjectedModel {
+  if (!check) return model;
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      async wrapGenerate({ params, doGenerate }) {
+        await check(role, params.abortSignal);
+        return doGenerate();
+      },
+      async wrapStream({ params, doStream }) {
+        await check(role, params.abortSignal);
+        return doStream();
+      },
+    },
+  });
+}
+
 export interface ModelRegistryOptions {
+  readonly beforeDispatch?: ModelDispatchGuard;
   readonly allowlist?: readonly ZdrAllowlistEntry[];
   readonly resolveApiKey?: (ref: string) => string | undefined;
   readonly cacheSessionId?: (provider: CloudZdrProvider) => string;
@@ -302,6 +295,7 @@ function localModel(
   localPrefixAdmission?: ModelRegistryOptions["localPrefixAdmission"],
   incrementalEvidence = false,
   pinEnabled = false,
+  guard?: ModelDispatchGuard,
 ): InjectedModel {
   const base = createCompatibleTextModel(
     {
@@ -312,7 +306,10 @@ function localModel(
       fetch: createLocalPrefixFetch(
         config,
         encounterProposalTimeoutSeconds * 1000,
-        fetch,
+        async (input, init) => {
+          await guard?.(role, init?.signal);
+          return fetch(input, { ...init, redirect: "error", proxy: false });
+        },
         localPrefixAdmission?.(config),
         incrementalEvidence,
         pinEnabled,
@@ -334,30 +331,26 @@ export function makeModelRegistry(
   if ((config.stt as { kind?: string } | undefined)?.kind === "cloud_zdr") {
     throw new ZdrPolicyViolationError({ message: "A transcrição exige um provedor local." });
   }
-  if (deidentifier?.kind === "local") {
-    const url = URL.parse(deidentifier.baseUrl);
-    if (
-      !url ||
-      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-      !["http:", "https:"].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash
-    ) {
-      throw new ZdrPolicyViolationError({
-        message: "Configure um endpoint local no servidor da clínica para a desidentificação.",
-      });
-    }
+  for (const role of AiRole.literals) {
+    const provider = config[role];
+    if (provider?.kind === "local") localEndpoint(provider.baseUrl);
   }
   const rawDeidentifierModel =
     deidentifier?.kind === "openmed_pii"
       ? undefined
       : (options.models?.deidentifier ??
         (deidentifier?.kind === "local"
-          ? localModel("deidentifier", deidentifier, options.wrapLocalModel)
+          ? localModel(
+              "deidentifier",
+              deidentifier,
+              options.wrapLocalModel,
+              undefined,
+              false,
+              false,
+              options.beforeDispatch,
+            )
           : undefined));
-  const deidentifierModel =
+  const observedDeidentifierModel =
     rawDeidentifierModel && options.observeModel
       ? withModelObservation(
           rawDeidentifierModel,
@@ -366,8 +359,17 @@ export function makeModelRegistry(
           options.observeModel,
         )
       : rawDeidentifierModel;
-  const deidentifierDetector =
-    deidentifier?.kind === "openmed_pii" ? options.openMedPiiDetector : undefined;
+  const deidentifierModel =
+    observedDeidentifierModel &&
+    guardedModel(observedDeidentifierModel, "deidentifier", options.beforeDispatch);
+  const dispatch = options.beforeDispatch;
+  const detector = deidentifier?.kind === "openmed_pii" ? options.openMedPiiDetector : undefined;
+  const deidentifierDetector: DeidentifierDetector | undefined =
+    detector &&
+    (async (texts, pii, signal) => {
+      await dispatch?.("deidentifier", signal);
+      return detector(texts, pii, signal, dispatch && ((s) => dispatch("deidentifier", s)));
+    });
   const allowlist =
     options.allowlist?.map((entry) => ({
       ...entry,
@@ -436,13 +438,18 @@ export function makeModelRegistry(
           ...(apiKey && { apiKey }),
           supportsStructuredOutputs: true,
           fetch: Object.assign(
-            (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+            async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
               const url = new URL(input instanceof Request ? input.url : input);
               if (url.href !== endpoint.href || init?.method !== "POST") {
                 throw new ZdrPolicyViolationError({
                   message: "Destino fora do endpoint ZDR autorizado.",
                 });
               }
+              await options.beforeDispatch?.(role, init?.signal);
+              if (options.resolveApiKey?.(provider.apiKeyRef) !== apiKey)
+                throw new ZdrPolicyViolationError({
+                  message: "A credencial do provedor ZDR mudou. Inicie uma nova operação.",
+                });
               // Only this server-controlled transform may add routing metadata
               // after validation. Managed authorization checks the final wire size.
               let body = options.authorizeCloudRequest?.(
@@ -462,11 +469,13 @@ export function makeModelRegistry(
               }
               const headers = new Headers(init?.headers);
               if (body !== undefined) headers.delete("content-length");
+              const timeout = AbortSignal.timeout(encounterProposalTimeoutSeconds * 1000);
+              const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
               return fetch(input, {
                 ...init,
                 ...(body !== undefined && { body, headers }),
                 redirect: "error",
-                timeout: encounterProposalTimeoutSeconds * 1000,
+                signal,
               });
             },
             { preconnect() {} },
@@ -476,12 +485,12 @@ export function makeModelRegistry(
         withZdrTextPolicy(
           options.observeModel
             ? withModelObservation(
-                model,
+                guardedModel(model, role, injected ? options.beforeDispatch : undefined),
                 role,
                 injected ? "injected" : "cloud",
                 options.observeModel,
               )
-            : model,
+            : guardedModel(model, role, injected ? options.beforeDispatch : undefined),
           provider,
           {
             allowlist,
@@ -505,13 +514,14 @@ export function makeModelRegistry(
               options.localPrefixAdmission,
               options.experimentalIncrementalEvidencePrefix === true,
               options.localPrefixEnabled?.(configured) === true,
+              options.beforeDispatch,
             )
           : undefined);
       if (model) {
         const observed = options.observeModel
           ? withModelObservation(model, role, injected ? "injected" : "local", options.observeModel)
           : model;
-        factories.set(role, () => observed);
+        factories.set(role, () => guardedModel(observed, role, options.beforeDispatch));
       }
     }
   }
@@ -522,7 +532,9 @@ export function makeModelRegistry(
         try: () => {
           const factory =
             factories.get(role) ??
-            (role === "score_extractor" ? factories.get("scribe") : undefined);
+            (role === "score_extractor" && config.scribe?.kind !== "cloud_zdr"
+              ? factories.get("scribe")
+              : undefined);
           if (!factory)
             throw new ZdrPolicyViolationError({
               message: `${aiRoleLabels[role]} está sem provedor. Abra as configurações de IA.`,
@@ -562,7 +574,23 @@ export function makeModelRegistry(
             (provider?.kind === "local" && provider.calculatorTools !== "structured")),
       );
     },
-    getDecisionModel: (role) => Effect.succeed(decisions.get(role)),
+    getDecisionModel: (role) => {
+      const decision = decisions.get(role),
+        guard = options.beforeDispatch;
+      if (!decision || !guard) return Effect.succeed(decision);
+      return Effect.succeed({
+        decide: (state, questions) =>
+          Effect.tryPromise({
+            try: (signal) => guard(role, signal),
+            catch: () =>
+              new AiPipelineError({ message: "Não foi possível autorizar a decisão local." }),
+          }).pipe(
+            Effect.flatMap(() =>
+              decision.decide(state, questions, (signal) => guard(role, signal)),
+            ),
+          ),
+      });
+    },
     getDeidentifierDetector: () =>
       Effect.succeed(
         deidentifierDetector ?? (deidentifierModel ? modelDetector(deidentifierModel) : undefined),

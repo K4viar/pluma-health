@@ -1,4 +1,3 @@
-import { DotCircle } from "@pluma/ui";
 import { useCallback } from "react";
 
 import type { CalculatorAppProps } from "../../../registry/contracts";
@@ -11,6 +10,7 @@ import type {
 import { CalculatorActionButton } from "./CalculatorActionButton";
 import { CalculatorCanvas } from "./CalculatorCanvas";
 import { CalculatorEmptyState } from "./CalculatorEmptyState";
+import { CalculatorLoadingPanel } from "./CalculatorLoading";
 import type { FormInputResult } from "@pluma/medcalc-presentation";
 import {
   questionnaireFieldsFromSchema,
@@ -65,14 +65,7 @@ export function LeanQuestionnaireApp<TInput>({
           }
         />
       ) : !descriptor.data ? (
-        <CalculatorEmptyState
-          title={
-            <output className="inline-flex items-center justify-center gap-2">
-              <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
-              <span>Carregando as perguntas de {meta.name}…</span>
-            </output>
-          }
-        />
+        <CalculatorLoadingPanel label={`Carregando as perguntas de ${meta.name}`} />
       ) : (
         <SimpleCalculatorApp
           meta={meta}

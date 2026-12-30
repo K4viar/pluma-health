@@ -11,6 +11,9 @@ import {
 } from "ai";
 import { Effect, Schema } from "effect";
 
+const isWordChar = (value: string | undefined) =>
+  value !== undefined && /[\p{L}\p{N}]/u.test(value);
+
 export interface ContextPii {
   readonly patientNames?: readonly string[];
   readonly contactNames?: readonly string[];
@@ -83,6 +86,7 @@ export type DeidentifierDetector = (
   texts: readonly string[],
   contextPii: ContextPii,
   signal?: AbortSignal,
+  beforeSend?: (signal: AbortSignal) => Promise<void>,
 ) => Promise<readonly DetectedPiiEntity[]>;
 
 function missingDeidentifier() {
@@ -186,12 +190,17 @@ async function makeRedactor(
     }));
     const spans: { start: number; end: number; category: PiiCategory }[] = [];
     for (const entity of sorted) {
+      const checkBoundaries = entity.category === "name";
+      const startsWord = checkBoundaries && isWordChar(entity.text[0]);
+      const endsWord = checkBoundaries && isWordChar(entity.text.at(-1));
       for (
         let start = text.indexOf(entity.text);
         start !== -1;
         start = text.indexOf(entity.text, start + 1)
       ) {
         const end = start + entity.text.length;
+        if (startsWord && start > 0 && isWordChar(text[start - 1])) continue;
+        if (endsWord && end < text.length && isWordChar(text[end])) continue;
         if (existing.some((span) => start < span.end && span.start < end)) continue;
         spans.push({ start, end, category: entity.category });
       }

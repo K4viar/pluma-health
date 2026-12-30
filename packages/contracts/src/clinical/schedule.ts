@@ -215,6 +215,8 @@ export const scheduleConflictSchema = Schema.Struct({
   ]),
   message: Schema.String,
   conflictingId: Schema.NullOr(Schema.String),
+  // The preview API adds the same token to each member of the current set.
+  reviewKey: Schema.optional(Schema.String),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export type ServiceModality = Schema.Schema.Type<typeof serviceModalitySchema>;

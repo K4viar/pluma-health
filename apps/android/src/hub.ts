@@ -1,13 +1,18 @@
+import { privateFormStore } from "./private-form-store";
 import { useSyncExternalStore } from "react";
 import { NativeModules } from "react-native";
 import { Schema } from "effect";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import { makeClientRuntime, type VoiceCapture } from "@pluma/client-runtime";
 import {
+  assistantMessagesPath,
   sendAssistantMessageWithXhr,
   type AssistantXmlHttpRequest,
 } from "@pluma/client-runtime/assistant";
-import { sendAssistantMessageInputSchema } from "@pluma/contracts/ai/assistant";
+import {
+  sendAssistantMessageInputSchema,
+  type AssistantSnapshot,
+} from "@pluma/contracts/ai/assistant";
 import { cancelPatientFiles } from "./patient-files";
 import {
   createClinicalHttpClient,
@@ -115,7 +120,7 @@ const newRequestId = () => platform.newRequestId();
 
 type WorkspaceChange = Extract<
   PlumaServerEvent,
-  { type: "record.changed" | "encounter.focus.changed" | "ai.settings.changed" }
+  { type: "record.changed" | "encounter.focus.changed" | "ai.settings.changed" | "audit.appended" }
 >;
 
 export function makeHub(
@@ -161,15 +166,14 @@ export function makeHub(
       if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
       if (response.status === 401 || response.status === 423)
         for (const observer of denied) observer();
+      const isJson = (response.headers.get("content-type") ?? "")
+        .toLowerCase()
+        .includes("application/json");
       if (
         !captureOnly &&
         (response.status === 502 ||
-          response.status === 503 ||
           response.status === 504 ||
-          (response.status === 404 &&
-            !(response.headers.get("content-type") ?? "")
-              .toLowerCase()
-              .includes("application/json")))
+          ((response.status === 404 || response.status === 503) && !isJson))
       )
         for (const observer of transportErrors) observer();
       return response;
@@ -230,6 +234,9 @@ export function makeHub(
   const http = { ...runtime.http, accessEpoch };
   const rpc = createRpcClient(origin, http);
   const clinical = createClinicalHttpClient(origin, http);
+  const consultations = createConsultationOperations(rpc);
+  const formDrafts = privateFormStore(consultations, accessEpoch);
+  privateState.add(formDrafts.clear);
 
   async function request<A>(path: string, schema: Schema.Decoder<A>, options: HttpOptions = {}) {
     const start = epoch;
@@ -261,7 +268,11 @@ export function makeHub(
   async function streamAssistantMessage(
     threadId: string,
     input: typeof sendAssistantMessageInputSchema.Encoded,
-    options: { onDelta: (delta: string) => void; signal: AbortSignal },
+    options: {
+      onDelta: (delta: string) => void;
+      signal: AbortSignal;
+      baseThread?: AssistantSnapshot | undefined;
+    },
   ) {
     const start = epoch;
     const cookies = platform.cookieEpoch();
@@ -280,11 +291,11 @@ export function makeHub(
       const result = await runHttpRequest(
         (signal) =>
           sendAssistantMessageWithXhr(
-            new URL("/api/assistant/threads/" + encodeURIComponent(threadId) + "/messages", origin)
-              .href,
+            new URL(assistantMessagesPath(threadId, options.baseThread), origin).href,
             body,
             {
               threadId,
+              baseThread: options.baseThread,
               onDelta: options.onDelta,
               assertCurrent,
               signal,
@@ -320,8 +331,9 @@ export function makeHub(
     vault: createNativeVaultClient(origin, http),
     session: createSessionOperations(rpc),
     patients: createPatientOperations(rpc, { baseUrl: origin, accessEpoch, newRequestId }),
-    agenda: createAgendaOperations(rpc),
-    consultations: createConsultationOperations(rpc),
+    agenda: createAgendaOperations(rpc, { baseUrl: origin, accessEpoch }),
+    consultations,
+    formDrafts,
     records: createClinicalRecordOperations(rpc),
     documents: createDocumentOperations(rpc),
     prescriptions: createPrescriptionOperations(rpc),

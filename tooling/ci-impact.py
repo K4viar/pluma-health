@@ -25,17 +25,25 @@ IMPLICIT = {
 # reverse graph; propagate them once, after the real dependency closure.
 FEATURES = {
     "agenda": ["clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"],
-    "assistant": ["realtime-ai-clinical-flow", "patient-clinical-flow"],
+    "assistant": ["realtime-ai-clinical-flow", "patient-clinical-flow", "linked-ai-choice"],
     "dashboard": ["smoke", "patient-clinical-flow"],
-    "encounters": ["patient-clinical-flow", "remote-microphone", "realtime-ai-clinical-flow", "acoustic-review", "documents-print-flow"],
+    "encounters": ["semantic-template-editor", "patient-clinical-flow", "remote-microphone", "realtime-ai-clinical-flow", "acoustic-review", "documents-print-flow", "connect-delta-handover", "signed-original-share"],
     "library": ["library-pdf-import", "semantic-template-editor", "rx-library"],
     "medcalc": ["medcalc-hub-and-clinical-workflows", "clinical-agenda-labs-flow"],
-    "mobile-capture": ["remote-microphone", "realtime-ai-clinical-flow", "connect-delta-handover"],
-    "patient-detail": ["patient-clinical-flow", "clinical-agenda-labs-flow", "realtime-ai-clinical-flow", "remote-microphone", "acoustic-review", "documents-print-flow", "medcalc-hub-and-clinical-workflows", "ocr-lab-extraction", "rx-library", "semantic-template-editor", "responsive-keyboard"],
-    "patients": ["patient-clinical-flow", "responsive-keyboard"],
-    "print-page.tsx": ["documents-print-flow"],
+    "mobile-capture": ["remote-microphone", "realtime-ai-clinical-flow", "connect-delta-handover", "linked-ai-choice"],
+    "patient-detail": [
+        "patient-clinical-flow", "clinical-agenda-labs-flow", "realtime-ai-clinical-flow", "remote-microphone",
+        "acoustic-review", "documents-print-flow", "medcalc-hub-and-clinical-workflows", "ocr-lab-extraction",
+        "rx-library", "semantic-template-editor", "responsive-keyboard", "clinical-trends",
+        "longitudinal-care-plan", "patient-overview-density", "encounter-form-ergonomics", "connect-delta-handover",
+        "vital-correction", "chart-draft-ai-race", "lab-chart-context",
+        "omni-chart-context", "chart-amendment-guard", "linked-ai-choice", "private-draft-context-loss",
+        "rx-editor-review", "signed-original-share", "document-revision-history", "document-purpose-flow",
+    ],
+    "patients": ["patient-clinical-flow", "responsive-keyboard", "clinical-agenda-labs-flow"],
+    "print-page.tsx": ["documents-print-flow", "signed-original-share"],
     "native-backup-panel.tsx": ["settings-backup-pairing", "native-vault"],
-    "vidaas-signing-panel.tsx": ["documents-print-flow", "patient-clinical-flow"],
+    "vidaas-signing-panel.tsx": ["documents-print-flow", "patient-clinical-flow", "signing-diagnostics", "signed-original-share"],
 }
 # Only isolated route modules are eligible for reduced journeys. Auth, vault,
 # patient identity, shared server services and unknown routes remain full-browser scope.
@@ -43,8 +51,8 @@ SERVER_JOURNEYS = {
     "native-schedule-routes.ts": ["clinical-agenda-labs-flow", "google-calendar", "responsive-keyboard"],
     "native-google-calendar-routes.ts": ["google-calendar", "clinical-agenda-labs-flow"],
     "native-library-routes.ts": ["library-pdf-import", "semantic-template-editor", "rx-library", "patient-clinical-flow", "realtime-ai-clinical-flow"],
-    "native-ocr-routes.ts": ["ocr-lab-extraction", "clinical-agenda-labs-flow", "library-pdf-import"],
-    "native-vidaas-routes.ts": ["documents-print-flow", "patient-clinical-flow"],
+    "native-ocr-routes.ts": ["ocr-lab-extraction", "clinical-agenda-labs-flow", "library-pdf-import", "lab-chart-context"],
+    "native-vidaas-routes.ts": ["documents-print-flow", "patient-clinical-flow", "signed-original-share"],
 }
 DOC_ROOTS = {"README.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE", "SECURITY.md", "THIRD_PARTY_NOTICES.md"}
 
@@ -92,6 +100,16 @@ def is_browser(path):
     return bool(re.search(r"@playwright/test|(?:chromium|firefox|webkit)\.launch\(|calculatorBrowser\(", (ROOT / path).read_text()))
 
 
+def toolchain_input(path):
+    # A hidden package or formatter config is executable policy even under docs/.
+    name = path.rsplit("/", 1)[-1]
+    return (name in {"package.json", ".bun-version", "bunfig.toml", ".eslintignore", ".prettierignore"}
+            or name.startswith((".eslintrc", ".oxlintrc", ".prettierrc", ".oxfmtrc", "eslint.config.",
+                                "oxlint.config.", "oxfmt.config.", "prettier.config.", "Dockerfile", "Containerfile"))
+            or any(part in {".husky", ".githooks"} for part in path.split("/"))
+            or name.endswith((".sh", ".ps1", ".cmd", ".bat")))
+
+
 def batches(paths, count):
     # Deterministic round-robin, so expensive integration files do not all land in one contiguous block.
     return [paths[i::count] for i in range(count) if paths[i::count]]
@@ -114,8 +132,8 @@ def plan(changes, files, full=False, dev=False):
             lean_sources = True
         elif path in {"docs/access-local.md", "docs/security-compliance.md"}:
             direct.add("apps/server")  # embedded operator assets in the standalone binary
-        elif path == "docs/architecture/multiplatform-parity.md":
-            tools = True  # the parity check parses this document
+        elif path in {"docs/architecture/multiplatform-parity.md", "docs/compliance/brazil.json"}:
+            tools = True  # executable parity and regulatory evidence inputs
         elif path in DOC_ROOTS or path.startswith(("licenses/", "docs/")):
             docs = True
         elif path in {"tooling/telemetry-quota-core.ts", "tooling/telemetry-relay-core.ts", "tooling/telemetry-quota.ts", "tooling/telemetry-relay.ts"}:
@@ -234,7 +252,7 @@ def plan(changes, files, full=False, dev=False):
     for job in jobs:
         job["lean"] = any(needs_lean(p) for p in job["files"])
     lean = full or lean_sources or standalone or bool(e2e_jobs) or any(job["lean"] for job in jobs)
-    static = full or bool(direct or exact or e2e_exact or tools or native or standalone)
+    static = full or bool(direct or exact or e2e_exact or tools or native or standalone) or any(toolchain_input(p) for p in changes)
     android = native or full or "apps/android" in affected
     # Native/Gradle or shared clinical dependency edits still compile in dev. Only isolated JS/TS
     # edits and presentation token changes may defer the native build to promotion.

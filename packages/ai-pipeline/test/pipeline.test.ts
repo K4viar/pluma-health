@@ -750,7 +750,7 @@ test("scribe writes grounded prose anamnesis, rejects uncited sections, preserve
       },
       {
         section: "História da doença atual",
-        content: "Paciente refere tosse de início recente.",
+        content: "Paciente refere tosse. Paciente refere tosse de início recente.",
         citations: [{ turnIndex: 1, excerpt: "Paciente refere tosse." }],
       },
     ],
@@ -784,8 +784,15 @@ test("scribe writes grounded prose anamnesis, rejects uncited sections, preserve
   expect(proposal.sections).toEqual({
     sintoma: "  sem dor\n",
     sinais: "febre",
-    "História da doença atual": "Paciente refere tosse de início recente.",
+    "História da doença atual": "Paciente refere tosse.",
   });
+  expect(proposal.grounding?.claims).toContainEqual(
+    expect.objectContaining({
+      status: "held",
+      text: "Paciente refere tosse de início recente.",
+      reason: "insufficient_support",
+    }),
+  );
   expect(proposal.sections["adicional"]).toBeUndefined();
   expect(
     proposal.conflicts.map(({ competingSource, competingValue, resolution }) => [
@@ -835,6 +842,15 @@ test("OpenMed-PII detector and d1-2B decision model route scores, extract via sc
   ]);
   expect(overlapping.text).toBe("[PII_NAME_1]");
   expect(reidentifyText(overlapping.text, overlapping.map)).toBe(fullName);
+
+  const boundary = await deidentifyWithDetector(
+    "Anamnese da paciente Ana com análise de hemograma.",
+    async () => [{ text: "Ana", category: "name" }],
+  );
+  expect(boundary.text).toBe("Anamnese da paciente [PII_NAME_1] com análise de hemograma.");
+  expect(reidentifyText(boundary.text, boundary.map)).toBe(
+    "Anamnese da paciente Ana com análise de hemograma.",
+  );
 
   const cloudSpy = new MockLanguageModelV4({
     doGenerate: async ({ prompt }) => {
@@ -1795,7 +1811,7 @@ test("OCR refinement sends de-identified labels and reads values only from the o
   const labels = await Effect.runPromise(
     refineLabLabels(report, contextPii).pipe(Effect.provideService(ModelRegistry, registry)),
   );
-  const rows = extractReportLabs(report, "sample", labels);
+  const { rows } = extractReportLabs(report, "sample", labels);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
     analyte: "creatinine",
@@ -1823,7 +1839,7 @@ test("unambiguous electrolyte aliases retain original units and avoid unnecessar
   );
   expect(model.doGenerateCalls).toHaveLength(0);
   expect(
-    extractReportLabs(report, "synthetic-lab", aliases).map(({ analyte, value, unit }) => ({
+    extractReportLabs(report, "synthetic-lab", aliases).rows.map(({ analyte, value, unit }) => ({
       analyte,
       value,
       unit,
@@ -2489,12 +2505,14 @@ test("selectWithDecisionModel enforces hierarchical thresholds, direct mode, lim
           !Array.isArray(full.calculators)
         )
           return full;
+        const calculators = full.calculators.filter(
+          (item: unknown) =>
+            !(item && typeof item === "object" && "id" in item && item.id === "gold-abe"),
+        );
         return {
           ...full,
-          calculators: full.calculators.filter(
-            (item: unknown) =>
-              !(item && typeof item === "object" && "id" in item && item.id === "gold-abe"),
-          ),
+          count: calculators.length,
+          calculators,
         };
       },
     };
@@ -2741,6 +2759,143 @@ test("shared structured calculator schema keeps each instrument's field boundary
     expect(cards[1]?.fields.heartRate?.state).toBe("Confirmed");
     expect(cards[1]?.fields.ageYears?.state).toBe("Confirmed");
     expect(cards[1]?.fields.urea).toBeUndefined();
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("a score cannot treat a detection threshold or the superseded exact measurement as current", async () => {
+  const fields = [
+    confirmed("hba1cPercent", 6.4, "HbA1c: 6,4%"),
+    { ...confirmed("hba1cPercent", 5, "HbA1c: <5%"), sourceIndex: 1 },
+  ];
+  const model = responses({ fields });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const [card] = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "lab_result",
+                sourceId: "older",
+                text: "HbA1c: 6,4%",
+                observedAt: "2026-01-05",
+                exactScoreEvidence: false,
+              },
+              {
+                sourceKind: "lab_result",
+                sourceId: "newer",
+                text: "HbA1c: <5%",
+                observedAt: "2026-04-01",
+                exactScoreEvidence: false,
+              },
+            ],
+          },
+          ["glicemia-media-estimada-pela-hba1c"],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(card?.fields.hba1cPercent?.state).toBe("Missing");
+    expect(card).not.toHaveProperty("engineResult");
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("HbA1c: <5%");
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("QTc extraction holds conflicting FC+RR alternatives for explicit clinician choice and complete rejects both or stale versions", async () => {
+  const fields = [
+    confirmed("ageYears", 54, "Idade: 54 anos"),
+    confirmed("qtMs", 420, "QT: 420 ms"),
+    confirmed("qrsDurationMs", 90, "QRS: 90 ms"),
+    confirmed("rhythmContext", "regular-unpaced", "rhythmContext: regular-unpaced"),
+    confirmed("sex", "male", "Sexo: masculino"),
+    confirmed("heartRate", 72, "FC: 72 bpm"),
+    confirmed("rrMs", 833, "RR: 833 ms"),
+  ];
+  const model = responses({ fields });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model } }),
+    );
+    const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+    const [card] = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-qtc",
+                text: "Idade: 54 anos; Sexo: masculino; rhythmContext: regular-unpaced; QT: 420 ms; QRS: 90 ms; FC: 72 bpm; RR: 833 ms.",
+              },
+            ],
+          },
+          ["qtc"],
+        ),
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(card?.kind).toBe("partial");
+    expect(card?.fields.ageYears?.state).toBe("Confirmed");
+    expect(card?.fields.qtMs?.state).toBe("Confirmed");
+    expect(card?.fields.qrsDurationMs?.state).toBe("Confirmed");
+    expect(card?.fields.rhythmContext?.state).toBe("Confirmed");
+    expect(card?.fields.sex?.state).toBe("Confirmed");
+    expect(card?.fields.heartRate?.state).toBe("Missing");
+    expect(card?.fields.rrMs?.state).toBe("Missing");
+    if (card?.kind !== "partial") throw new Error("Expected partial QTc card");
+
+    const ev = { sourceKind: "clinician_input" as const, sourceId: card.proposalId };
+    const bothResult = await Effect.runPromise(
+      Effect.result(
+        Effect.flatMap(ScorePipeline, (s) =>
+          s.complete(card, {
+            ...card.fields,
+            heartRate: { state: "Confirmed", value: 72, evidence: ev },
+            rrMs: { state: "Confirmed", value: 833, evidence: ev },
+          }),
+        ).pipe(Effect.provide(layer)),
+      ),
+    );
+    expect(bothResult._tag).toBe("Failure");
+
+    const staleResult = await Effect.runPromise(
+      Effect.result(
+        Effect.flatMap(ScorePipeline, (s) =>
+          s.complete(
+            { ...card, calculatorVersion: "0.0.1-stale" },
+            {
+              ...card.fields,
+              heartRate: { state: "Confirmed", value: 72, evidence: ev },
+            },
+          ),
+        ).pipe(Effect.provide(layer)),
+      ),
+    );
+    expect(staleResult._tag).toBe("Failure");
+
+    const validResult = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.complete(card, {
+          ...card.fields,
+          rrMs: { state: "Confirmed", value: 833, evidence: ev },
+        }),
+      ).pipe(Effect.provide(layer)),
+    );
+    expect(validResult.kind).toBe("computable");
+    expect(String(validResult.calculatorId)).toBe("qtc");
   } finally {
     await adapter.dispose?.();
   }

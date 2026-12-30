@@ -9,6 +9,7 @@ import {
   SimpleCalculatorApp,
   leanFormLoader,
   useLeanDescriptor,
+  CalculatorLoadingInline,
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluateRaimondiComa } from "@pluma/medcalc-core/apps/neurology-stroke-coma/coma-scales/modes/raimondi-coma/calculate";
@@ -37,7 +38,7 @@ export default function App({ meta }: CalculatorAppProps) {
         </CalculatorNote>
       ) : descriptor.status === "loading" ? (
         <CalculatorNote tone="neutral">
-          <output>Carregando as opções de Raimondi…</output>
+          <CalculatorLoadingInline>Carregando as opções de Raimondi…</CalculatorLoadingInline>
         </CalculatorNote>
       ) : null}
       <SimpleCalculatorApp

@@ -13,7 +13,23 @@ import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
-import { prescriptionSchema } from "@pluma/contracts/prescription";
+import {
+  clinicalLibraryReviewSchema,
+  resolveVersionedLibraryReview,
+} from "@pluma/contracts/clinical/library";
+import { getProtocol } from "@pluma/rx-protocols";
+import { confirmDocumentReviewResultSchema } from "@pluma/contracts/clinical/document-review";
+import {
+  confirmSyntheticDocumentResponse,
+  confirmSyntheticDocument,
+  prepareSyntheticAiReviewResponse,
+  prepareSyntheticDocument,
+  readActiveSyntheticEditorScope,
+  readSyntheticReviewResponse,
+  requireReviewableDocument,
+  syntheticPrescriptionContent,
+  syntheticReviewWarnings,
+} from "../../../quality/fixtures/document-review";
 import {
   EncounterCaptureSession,
   VersionedEncounterLabResult,
@@ -98,7 +114,10 @@ async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
     await (await send("/api/session")).json(),
   ).user;
   const patient = await api.patient();
-  const started = await send("/api/consultations/start", "POST", { patientId: patient.id });
+  const started = await send("/api/consultations/start", "POST", {
+    aiPreference: "informed",
+    patientId: patient.id,
+  });
   expect(started.status).toBe(201);
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
   const path = "/api/encounters/" + consultation.id;
@@ -280,7 +299,10 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const scorePatient = await api.registerPatient("52998224725");
   const scoreConsult = Schema.decodeUnknownSync(consultationOutputSchema)(
     await (
-      await api.send("/api/consultations/start", "POST", { patientId: scorePatient.id })
+      await api.send("/api/consultations/start", "POST", {
+        aiPreference: "informed",
+        patientId: scorePatient.id,
+      })
     ).json(),
   ).consultation;
   const scorePath = "/api/encounters/" + scoreConsult.id;
@@ -299,18 +321,25 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
       })
     ).status,
   ).toBe(201);
-  const factCount = () =>
+  const factTypes = () =>
     api.inVault((vault) =>
       Effect.sync(() => {
-        let count = 0;
-        vault.visitFacts(() => {
-          count++;
+        const types: string[] = [];
+        vault.visitFacts(({ content }) => {
+          types.push(content.type);
         });
-        return count;
+        return types;
       }),
     );
-  const before = await factCount();
+  const reviewScope = await readActiveSyntheticEditorScope(
+    api.send,
+    scorePatient.id,
+    scoreConsult.id,
+    "prescription",
+  );
+  const before = await factTypes();
   expect((await api.send(scorePath + "/scribe/propose", "POST", {})).status).toBe(200);
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1"]);
   const scores = await api.send(scorePath + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(scores.status).toBe(200);
   const [score] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await scores.json());
@@ -322,20 +351,23 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
     blocked: true,
     alerts: expect.arrayContaining([expect.objectContaining({ severity: "blocking" })]),
   });
-  expect(await factCount()).toBe(before);
-  const refusal = await api.send(scorePath + "/rx/approve", "POST", {
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1"]);
+  const refusal = await api.send(scorePath + "/rx/preview", "POST", {
     proposalId: proposal?.proposalId,
+    editorScope: reviewScope,
+    mode: "clinical_record",
+    quantities: ["1 embalagem"],
   });
   expect(refusal.status).toBe(409);
   expect(await refusal.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });
-  expect(await factCount()).toBe(before);
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1"]);
   const approveScore = () =>
     api.send(scorePath + "/scores/approve", "POST", { proposalId: score?.proposalId });
   const accepted = await approveScore();
   expect(accepted.status).toBe(201);
   expect(await accepted.json()).toMatchObject({ factType: "accepted_score", numericScore: 1 });
   expect((await approveScore()).status).toBe(201);
-  expect(await factCount()).toBe(before + 1);
+  expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1", "AcceptedScoreFact.v1"]);
   expect(
     await (await api.send("/api/patients/" + scorePatient.id + "/longitudinal")).json(),
   ).toMatchObject({
@@ -345,7 +377,10 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   const partialPatient = await api.registerPatient("11144477735");
   const partialConsult = Schema.decodeUnknownSync(consultationOutputSchema)(
     await (
-      await api.send("/api/consultations/start", "POST", { patientId: partialPatient.id })
+      await api.send("/api/consultations/start", "POST", {
+        aiPreference: "informed",
+        patientId: partialPatient.id,
+      })
     ).json(),
   ).consultation;
   const partialPath = "/api/encounters/" + partialConsult.id;
@@ -742,6 +777,7 @@ test("a lab correction invalidates a computed proposal and a partial approval in
       (
         await api.send(labs + "/" + lab.id, "PATCH", {
           expectedRevision: lab.revision,
+          expectedSourceHead: lab.sourceHead,
           value: 11,
           reason: "Correção sintética do laudo",
         })
@@ -1029,6 +1065,7 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
     const { token } = Schema.decodeUnknownSync(EncounterCaptureSession)(await issued.json());
     const otherPatient = await api.registerPatient("52998224725");
     const started = await api.send("/api/consultations/start", "POST", {
+      aiPreference: "informed",
       patientId: otherPatient.id,
     });
     expect(started.status).toBe(201);
@@ -1194,33 +1231,14 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
   }
 }, 20_000);
 
-test("an expired capture grant finalizes the audio already accepted by the hub", async () => {
-  const text = "Final sintético após o fim da captura.";
-  const api = await setup({
-    audio: {
-      transcription: () => ({
-        recognize: ({ frames }) =>
-          Stream.concat(
-            Stream.drain(frames),
-            Stream.succeed({
-              kind: "final",
-              text,
-              speaker: "unknown",
-              startedAtMs: 0,
-              endedAtMs: 250,
-            }),
-          ),
-      }),
-    },
-  });
-  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+async function sendQrFixtureFrame(api: Awaited<ReturnType<typeof setup>>, expiresAt: number) {
   const session = await api.inVault((vault) =>
     Effect.sync(() => readVaultSession(vault, new Headers({ cookie: api.clinicianCookie }))),
   );
   if (!session) throw new Error("Missing clinician session");
   const { token } = await api.runtime.runPromise(
     Effect.flatMap(EncounterCollaboration, (service) =>
-      service.captureSession(api.actor, session.sessionId, Date.now() + 2_000, api.consultation.id),
+      service.captureSession(api.actor, session.sessionId, expiresAt, api.consultation.id),
     ),
   );
   const capture = await api.open({ token });
@@ -1238,7 +1256,10 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
     },
   });
   await reaches(() => capture.events.some(({ type }) => type === "audio.ack"), true);
-  const frame = Buffer.alloc(41 + 8000, 55);
+  const pcm = readFileSync(
+    new URL("../../local-ai/portable/speech-test.pcm", import.meta.url),
+  ).subarray(0, 8000);
+  const frame = Buffer.concat([Buffer.alloc(41), pcm]);
   frame[0] = 4;
   frame.write(streamId, 1, "ascii");
   frame.writeUInt32BE(0, 37);
@@ -1250,18 +1271,189 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
       ),
     true,
   );
+  return { capture, streamId, pcm };
+}
+
+test("an expired capture grant finalizes the audio already accepted by the hub", async () => {
+  const text = "Final sintético após o fim da captura.";
+  const observed = Promise.withResolvers<void>();
+  const api = await setup({
+    audio: {
+      transcription: () => ({
+        recognize: ({ frames }) =>
+          Stream.concat(
+            Stream.drain(Stream.tap(frames, () => Effect.sync(() => observed.resolve()))),
+            // The recognizer consumed the original frame under a live grant. Closing
+            // its input releases the final; this sends no more PCM to a provider.
+            Stream.succeed({
+              kind: "final",
+              text,
+              speaker: "unknown",
+              startedAtMs: 0,
+              endedAtMs: 250,
+            }),
+          ),
+      }),
+    },
+  });
+  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  const actualNow = Date.now;
+  const expires = actualNow() + 60_000;
+  const { capture, streamId, pcm } = await sendQrFixtureFrame(api, expires);
+  await observed.promise;
   const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
   expect(await transcripts()).toEqual([]);
+  using clock = spyOn(Date, "now");
+  clock.mockImplementation(() => actualNow() + 60_001);
   await reaches(async () => (await transcripts())[0]?.text, text);
-  const turns = await transcripts();
-  expect(turns).toMatchObject([{ text, encounterId: api.consultation.id, audioBlobId: streamId }]);
+  expect(await transcripts()).toMatchObject([
+    { text, encounterId: api.consultation.id, audioBlobId: streamId },
+  ]);
   expect(
-    await api.inVault((vault) =>
-      Effect.sync(() => vault.readBlob(streamId).equals(frame.subarray(41))),
-    ),
+    await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId).equals(pcm))),
   ).toBe(true);
   expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
-}, 15000);
+}, 30000);
+
+test("an expired capture grant drops a late interim preview without losing the final turn", async () => {
+  const interimText = "Prévia efêmera após o fim da captura.";
+  const finalText = "Final persistido após prévia expirada.";
+  const observed = Promise.withResolvers<void>();
+  const api = await setup({
+    audio: {
+      transcription: () => ({
+        recognize: ({ frames }) =>
+          Stream.concat(
+            Stream.drain(Stream.tap(frames, () => Effect.sync(() => observed.resolve()))),
+            Stream.fromIterable([
+              {
+                kind: "interim" as const,
+                text: interimText,
+                speaker: "unknown" as const,
+                segment: { id: "seg-expired", speakerId: "spk-0", revision: 0 },
+                startedAtMs: 0,
+                updatedAtMs: 200,
+              },
+              {
+                kind: "final" as const,
+                text: finalText,
+                speaker: "unknown" as const,
+                segment: { id: "seg-expired", speakerId: "spk-0", revision: 1 },
+                startedAtMs: 0,
+                endedAtMs: 250,
+              },
+            ]),
+          ),
+      }),
+    },
+  });
+  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  const reader = await api.open();
+  reader.send("join", { clientId: 9878, deviceKind: "desktop" });
+  await reaches(() => reader.binary.length, 2);
+  const actualNow = Date.now;
+  const expires = actualNow() + 60_000;
+  const { capture, streamId, pcm } = await sendQrFixtureFrame(api, expires);
+  await observed.promise;
+  const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
+  expect(await transcripts()).toEqual([]);
+  using clock = spyOn(Date, "now");
+  clock.mockImplementation(() => actualNow() + 60_001);
+  await reaches(async () => (await transcripts())[0]?.text, finalText);
+  await reaches(
+    () =>
+      reader.events.some(
+        ({ type, payload }) =>
+          type === "transcript" && payload?.["kind"] === "final" && payload?.["text"] === finalText,
+      ),
+    true,
+  );
+  expect(await transcripts()).toMatchObject([
+    { text: finalText, encounterId: api.consultation.id, audioBlobId: streamId },
+  ]);
+  expect(
+    await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId).equals(pcm))),
+  ).toBe(true);
+  expect(
+    reader.events.some(
+      ({ type, payload }) => type === "transcript" && payload?.["kind"] === "interim",
+    ),
+  ).toBe(false);
+  expect(
+    reader.events.some(
+      ({ type, payload }) =>
+        type === "proposal.generation" && payload?.["status"] === "transcription_failed",
+    ),
+  ).toBe(false);
+  expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
+}, 30000);
+
+test("an expired capture grant seals buffered audio without sending it to Whisper and reports incomplete transcription", async () => {
+  const received: string[] = [];
+  const receiver = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const media = (await request.formData()).get("file");
+      if (!(media instanceof Blob) || media.size !== 8044)
+        return new Response(null, { status: 400 });
+      received.push(new URL(request.url).pathname);
+      return Response.json({ text: "Retorno do receptor autorizado." });
+    },
+  });
+  try {
+    const api = await setup({ audio: { diarize: async () => null } });
+    expect(
+      (
+        await api.send("/api/settings/ai", "PUT", {
+          stt: { ...provider, baseUrl: receiver.url.origin + "/v1" },
+        })
+      ).status,
+    ).toBe(200);
+    const actualNow = Date.now;
+    const expires = actualNow() + 60_000;
+    const positive = await sendQrFixtureFrame(api, expires);
+    positive.capture.send("audio.stop", { streamId: positive.streamId });
+    const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
+    await reaches(async () => (await transcripts())[0]?.text, "Retorno do receptor autorizado.");
+    await reaches(() => positive.capture.events.some(({ type }) => type === "audio.stopped"), true);
+    expect(received).toEqual(["/v1/inference"]);
+    positive.capture.socket.terminate();
+
+    const reader = await api.open();
+    reader.send("join", { clientId: 9877, deviceKind: "desktop" });
+    await reaches(() => reader.binary.length, 2);
+    const denied = await sendQrFixtureFrame(api, expires);
+    // Whisper has not accumulated a full inference window. Auto-finalization would
+    // need its first POST; the clinician sees the incomplete state instead.
+    using clock = spyOn(Date, "now");
+    clock.mockImplementation(() => actualNow() + 60_001);
+    await reaches(
+      () =>
+        reader.events.some(
+          ({ type, payload }) =>
+            type === "proposal.generation" && payload?.status === "transcription_failed",
+        ),
+      true,
+    );
+    expect(received).toEqual(["/v1/inference"]);
+    expect(await transcripts()).toMatchObject([
+      { audioBlobId: positive.streamId, text: "Retorno do receptor autorizado." },
+    ]);
+    expect(
+      await api.inVault((vault) =>
+        Effect.sync(() => vault.readBlob(denied.streamId).equals(denied.pcm)),
+      ),
+    ).toBe(true);
+    expect(
+      denied.capture.events.some(
+        ({ type }) => type === "transcript" || type === "proposal.generation",
+      ),
+    ).toBe(false);
+  } finally {
+    await receiver.stop(true);
+  }
+}, 30000);
 
 test("audio is accepted and sealed before Nemotron has GPU capacity", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-nemotron-capacity-"));
@@ -1398,6 +1590,7 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
           : Schema.decodeUnknownSync(consultationOutputSchema)(
               await (
                 await api.send("/api/consultations/start", "POST", {
+                  aiPreference: "informed",
                   patientId: (await api.registerPatient("52998224725")).id,
                 })
               ).json(),
@@ -1523,7 +1716,10 @@ test("historical encounter proposals respect consultation date and admin/clinici
   });
   expect(registered.status).toBe(201);
   const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await registered.json());
-  const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
+  const started = await api.send("/api/consultations/start", "POST", {
+    aiPreference: "informed",
+    patientId: patient.id,
+  });
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
   const note = await api.send("/api/consultations/" + consultation.id, "PATCH", {
     expectedUpdatedAt: consultation.updatedAt,
@@ -1625,10 +1821,16 @@ test("historical encounter proposals respect consultation date and admin/clinici
       expect.objectContaining({ code: "unstable_creatinine", severity: "blocking" }),
     ]),
   });
-  const blockedApproval = await api.send(encounterPath + "/rx/approve", "POST", {
-    proposalId: proposal?.proposalId,
-    quantities: ["1 embalagem"],
-  });
+  if (!proposal) throw new Error("Expected renal proposal.");
+  const blockedApproval = await prepareSyntheticAiReviewResponse(
+    api.send,
+    patient.id,
+    consultation.id,
+    {
+      proposalId: proposal.proposalId,
+      quantities: ["1 embalagem"],
+    },
+  );
   expect(blockedApproval.status).toBe(409);
   expect(await blockedApproval.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });
 
@@ -1675,34 +1877,37 @@ test("historical encounter proposals respect consultation date and admin/clinici
       medications: [{ dcb: "sulfato de salbutamol" }, { dcb: "prednisona", conditional: true }],
     });
     if (!regimen) throw new Error("Expected asthma proposal");
-    const reviewedWarnings = regimen.alerts
+    const protocolWarnings = regimen.alerts
       .filter(({ severity }) => severity === "warning")
       .map(({ message }) => message);
-    expect(reviewedWarnings.length).toBeGreaterThan(0);
-    const approve = (
-      selectedMedications: readonly string[],
-      quantities: readonly string[],
-      acknowledge = true,
-    ) =>
-      send(api.path + "/rx/approve", "POST", {
+    expect(protocolWarnings.length).toBeGreaterThan(0);
+    const prepare = (selectedMedications: readonly string[], quantities: readonly string[]) =>
+      prepareSyntheticAiReviewResponse(send, api.patient.id, api.consultation.id, {
         proposalId: regimen.proposalId,
         selectedMedications,
         quantities,
-        ...(acknowledge && {
-          warningOverride: {
-            acknowledged: true,
-            reviewedWarnings,
-            reason: "Alertas do protocolo revisados na consulta sintética",
-          },
-        }),
       });
-    expect((await approve([], [])).status).toBe(400);
-    expect((await approve(["Não proposto"], ["1 embalagem"])).status).toBe(400);
-    expect((await approve(["sulfato de salbutamol"], [])).status).toBe(400);
-    expect((await approve(["sulfato de salbutamol"], ["1 embalagem"], false)).status).toBe(409);
-    const approved = await approve(["sulfato de salbutamol"], ["1 embalagem"]);
+    expect((await prepare([], [])).status).toBe(400);
+    expect((await prepare(["Não proposto"], ["1 embalagem"])).status).toBe(400);
+    expect((await prepare(["sulfato de salbutamol"], [])).status).toBe(400);
+    const review = await readSyntheticReviewResponse(
+      await prepare(["sulfato de salbutamol"], ["1 embalagem"]),
+    );
+    const reviewedWarnings = syntheticReviewWarnings(review);
+    expect(reviewedWarnings).toEqual(expect.arrayContaining(protocolWarnings));
+    const requestId = crypto.randomUUID();
+    const reason = "Alertas do protocolo revisados na consulta sintética";
+    expect((await confirmSyntheticDocumentResponse(send, review, { requestId })).status).toBe(409);
+    const approved = await confirmSyntheticDocumentResponse(send, review, {
+      requestId,
+      warningOverride: { acknowledged: true, reviewedWarnings, reason },
+    });
     expect(approved.status).toBe(201);
-    const issued = Schema.decodeUnknownSync(prescriptionSchema)(await approved.json());
+    const issuedResult = Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
+      await approved.json(),
+    );
+    if (issuedResult.kind !== "prescription") throw new Error("Expected prescription");
+    const issued = issuedResult.entity;
     expect(issued).toMatchObject({
       medications: [{ medicationName: "sulfato de salbutamol", quantity: "1 embalagem" }],
       interactionWarnings: reviewedWarnings,
@@ -1716,22 +1921,59 @@ test("historical encounter proposals respect consultation date and admin/clinici
     const preview = await send(path + "/preview", "POST", notesOnly);
     expect(await preview.json()).toMatchObject({
       blocked: false,
-      interactionWarnings: reviewedWarnings,
+      interactionWarnings: expect.arrayContaining(protocolWarnings),
       priorAcknowledgementReason: issued.warningAcknowledgementReason,
     });
-    const edit = await send(path, "PATCH", notesOnly);
-    expect(edit.status).toBe(200);
-    const edited = Schema.decodeUnknownSync(prescriptionSchema)((await edit.json()).prescription);
-    expect(edited).toMatchObject({
-      interactionWarnings: reviewedWarnings,
-      warningAcknowledgementReason: issued.warningAcknowledgementReason,
-      warningAcknowledgedAt: issued.warningAcknowledgedAt,
+    const amend = async (
+      current: typeof issuedResult,
+      medications = current.entity.medications,
+      notes = current.entity.notes,
+    ) =>
+      prepareSyntheticDocument(send, {
+        target: {
+          operation: "amend",
+          id: current.entity.id,
+          expectedUpdatedAt: current.entity.updatedAt,
+          expectedSourceHead: current.sourceHead,
+        },
+        editorScope: await readActiveSyntheticEditorScope(
+          send,
+          api.patient.id,
+          api.consultation.id,
+          "prescription",
+        ),
+        mode: "clinical_record",
+        content: syntheticPrescriptionContent({ medications, notes }),
+      });
+    // Every changed content now requires an exact, fresh canonical review, including notes-only edits.
+    expect((await send(path, "PATCH", notesOnly)).status).toBe(409);
+    const noteReview = requireReviewableDocument(
+      await amend(issuedResult, issued.medications, notesOnly.notes),
+    );
+    const newWarnings = syntheticReviewWarnings(noteReview);
+    expect(newWarnings).toEqual(expect.arrayContaining(protocolWarnings));
+    const editedResult = await confirmSyntheticDocument(send, noteReview, {
+      requestId: crypto.randomUUID(),
+      amendmentReason: "Observação administrativa revisada",
+      warningOverride: { acknowledged: true, reviewedWarnings: newWarnings, reason },
     });
-    const revisedQuantity = {
-      expectedUpdatedAt: edited.updatedAt,
-      medications: [{ ...edited.medications[0]!, quantity: "2 embalagens" }],
-    };
-    expect((await send(path, "PATCH", revisedQuantity)).status).toBe(409);
+    if (editedResult.kind !== "prescription") throw new Error("Expected prescription");
+    const edited = editedResult.entity;
+    expect(edited).toMatchObject({
+      interactionWarnings: newWarnings,
+      warningAcknowledgementReason: reason,
+    });
+    expect(edited.issue?.previousSourceHead).toBe(issuedResult.sourceHead);
+    const revisedQuantity = [{ ...edited.medications[0]!, quantity: "2 embalagens" }];
+    const quantityReview = requireReviewableDocument(await amend(editedResult, revisedQuantity));
+    expect(
+      (
+        await confirmSyntheticDocumentResponse(send, quantityReview, {
+          requestId: crypto.randomUUID(),
+          amendmentReason: "Revisão sintética da quantidade",
+        })
+      ).status,
+    ).toBe(409);
     if (send === api.send) {
       expect(
         (
@@ -1748,34 +1990,51 @@ test("historical encounter proposals respect consultation date and admin/clinici
         blocked: true,
         alerts: expect.arrayContaining([expect.objectContaining({ severity: "blocking" })]),
       });
-      expect(
-        (
-          await send(path, "PATCH", {
-            ...blockedEdit,
-            warningOverride: { acknowledged: true, reviewedWarnings, reason: "Revisão sintética" },
-          })
-        ).status,
-      ).toBe(409);
-      const replacement = await send(path, "PATCH", {
-        expectedUpdatedAt: edited.updatedAt,
-        medications: [
-          { ...edited.medications[0]!, medicationName: "Medicamento sintético distinto" },
-        ],
+      const blockedReview = await amend(editedResult, edited.medications, notesOnly.notes);
+      expect(blockedReview).toMatchObject({ status: "blocked", reviewId: null });
+      const unknownReplacement = await amend(editedResult, [
+        { ...edited.medications[0]!, medicationName: "Medicamento sintético distinto" },
+      ]);
+      expect(unknownReplacement).toMatchObject({ status: "blocked", reviewId: null });
+      // A genuinely identified, distinct ingredient may leave the former protocol. Free text cannot.
+      const replacementReview = requireReviewableDocument(
+        await amend(editedResult, [
+          {
+            medicationName: "Paracetamol",
+            dosage: "500 mg",
+            route: "oral",
+            frequency: "a cada 8 horas",
+            duration: "3 dias",
+            quantity: "1 caixa",
+            instructions: "",
+          },
+        ]),
+      );
+      const replacementWarnings = syntheticReviewWarnings(replacementReview);
+      const replacement = await confirmSyntheticDocument(send, replacementReview, {
+        requestId: crypto.randomUUID(),
+        amendmentReason: "Substituição sintética revisada",
+        ...(replacementWarnings.length && {
+          warningOverride: {
+            acknowledged: true as const,
+            reviewedWarnings: replacementWarnings,
+            reason,
+          },
+        }),
       });
-      expect(replacement.status).toBe(200);
-      expect((await replacement.json()).prescription).toMatchObject({
+      expect(replacement.entity).toMatchObject({
         protocolId: null,
-        interactionWarnings: [],
-        warningAcknowledgementReason: null,
+        interactionWarnings: replacementWarnings,
       });
+      expect(replacementWarnings).not.toEqual(expect.arrayContaining(protocolWarnings));
       const history = await send("/api/revisions?entityType=prescription&entityId=" + issued.id);
       expect((await history.json()).revisions.at(-1)).toMatchObject({
         previousSnapshot: {
-          interactionWarnings: reviewedWarnings,
-          warningAcknowledgementReason: issued.warningAcknowledgementReason,
-          warningAcknowledgedAt: issued.warningAcknowledgedAt,
+          interactionWarnings: newWarnings,
+          warningAcknowledgementReason: reason,
+          warningAcknowledgedAt: edited.warningAcknowledgedAt,
         },
-        nextSnapshot: { interactionWarnings: [], warningAcknowledgementReason: null },
+        nextSnapshot: { interactionWarnings: replacementWarnings, protocolId: null },
       });
     }
   }
@@ -1815,7 +2074,12 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
     await (await register(demographics.dateOfBirth)).json(),
   );
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await (await api.send("/api/consultations/start", "POST", { patientId: patient.id })).json(),
+    await (
+      await api.send("/api/consultations/start", "POST", {
+        aiPreference: "informed",
+        patientId: patient.id,
+      })
+    ).json(),
   );
   const encounter = "/api/consultations/" + consultation.id;
   const rx = "/api/encounters/" + consultation.id + "/rx";
@@ -1906,18 +2170,25 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
   await lab("creatinine", 1.4, "mg/dL", "2026-06-01T10:00:00Z");
   const eligible = await propose();
   expect(eligible.medications[0]?.dose.value).toBe(250);
-  const approve = (proposal: PrescriptionProposal) =>
-    api.send(rx + "/approve", "POST", {
+  const approve = async (proposal: PrescriptionProposal) => {
+    const prepared = await prepareSyntheticAiReviewResponse(api.send, patient.id, consultation.id, {
       proposalId: proposal.proposalId,
       quantities: ["1 caixa"],
-      warningOverride: {
-        acknowledged: true,
-        reason: "Revisão clínica dos alertas",
-        reviewedWarnings: proposal.alerts
-          .filter((a) => a.severity === "warning")
-          .map((a) => a.message),
-      },
     });
+    if (!prepared.ok) return prepared;
+    const review = await readSyntheticReviewResponse(prepared);
+    const reviewedWarnings = syntheticReviewWarnings(review);
+    return confirmSyntheticDocumentResponse(api.send, review, {
+      requestId: crypto.randomUUID(),
+      ...(reviewedWarnings.length && {
+        warningOverride: {
+          acknowledged: true as const,
+          reason: "Revisão clínica dos alertas",
+          reviewedWarnings,
+        },
+      }),
+    });
+  };
   expect((await approve(eligible)).ok).toBe(true);
   await update({ reasonForEncounter: "Pielonefrite aguda." });
   await lab("creatinine_clearance", 27.8, "mL/min", "2026-06-01T10:00:00Z");
@@ -2046,3 +2317,274 @@ test("calculator discovery is private, persistent, independent of provider setti
     excludedIds: [],
   });
 });
+
+test("the integrated score reader keeps a censored result visible but does not substitute its threshold or an older exact lab", async () => {
+  const model = responses({ fields: [] }, { fields: [] });
+  const api = await setup({ models: { models: { score_extractor: model } } });
+  const record = async (
+    measuredAt: string,
+    value: typeof VersionedEncounterLabResult.Type.value,
+  ) => {
+    const response = await api.send("/api/patients/" + api.patient.id + "/labs", "POST", {
+      requestId: crypto.randomUUID(),
+      analyte: "Ureia",
+      value,
+      unit: "mmol/L",
+      measuredAt,
+    });
+    expect(response.status).toBe(201);
+    return Schema.decodeUnknownSync(VersionedEncounterLabResult)(await response.json());
+  };
+  const propose = async () => {
+    const response = await api.send(api.path + "/scores/propose", "POST", {
+      calculatorId: "curb-65",
+    });
+    expect(response.status).toBe(200);
+    const [proposal] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(
+      await response.json(),
+    );
+    return proposal?.fields.urea;
+  };
+  const early = await record("2025-08-01", 7);
+  expect(await propose()).toMatchObject({
+    state: "Confirmed",
+    value: { value: 7, unit: "mmol-l" },
+    evidence: { sourceKind: "lab_result", sourceId: early.id },
+  });
+  await record("2025-09-01", { kind: "censored", operator: "<", threshold: 5 });
+  expect(await propose()).toMatchObject({ state: "Missing" });
+  expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("Ureia: <5 mmol/L");
+}, 30_000);
+
+test("versioned clinical library reviews require explicit human act, preserve prior versions, enforce RBAC, and keep consultative Rx protocols ineligible", async () => {
+  const api = await setup();
+  const listReviews = async (query = "") => {
+    const res = await api.send(`/api/library/clinical-reviews${query}`);
+    expect(res.status).toBe(200);
+    return Schema.decodeUnknownSync(
+      Schema.Struct({ reviews: Schema.Array(clinicalLibraryReviewSchema) }),
+    )(await res.json()).reviews;
+  };
+
+  // Default: zero reviews -> effective status is pending with humanReviewConfirmed=false
+  const initial = await listReviews("?itemKind=medcalc&itemId=qtc");
+  expect(initial).toEqual([]);
+  expect(
+    resolveVersionedLibraryReview(initial, {
+      itemKind: "medcalc",
+      itemId: "qtc",
+      currentVersion: "1.1.0",
+    }),
+  ).toMatchObject({
+    currentReview: null,
+    priorVersions: [],
+    effectiveStatus: "pending",
+    humanReviewConfirmed: false,
+  });
+
+  // Rejects approval without explicit human confirmation
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: false,
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects limited without divergenceReason
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "limited",
+        humanReviewConfirmed: true,
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects pending status with humanReviewConfirmed === true
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "pending",
+        humanReviewConfirmed: true,
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects non-ISO sourceCheckedAt and validUntil earlier than sourceCheckedAt
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: true,
+        sourceCheckedAt: "26/12/2026",
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: true,
+        sourceCheckedAt: "2026-12-26",
+        validUntil: "2026-12-20",
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects mismatched associatedCalculation version
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "qtc",
+        itemVersion: "1.1.0",
+        status: "approved",
+        humanReviewConfirmed: true,
+        associatedCalculation: {
+          calculatorId: "qtc",
+          calculatorVersion: "0.0.1-stale",
+        },
+      })
+    ).status,
+  ).toBe(400);
+
+  // Rejects unknown calculator / protocol IDs
+  expect(
+    (
+      await api.send("/api/library/clinical-reviews", "POST", {
+        itemKind: "medcalc",
+        itemId: "inexistente",
+        itemVersion: "1.0.0",
+        status: "pending",
+      })
+    ).status,
+  ).toBe(404);
+
+  // Record prior version 1.0.0 as limited with divergence reason + associated calculation + temporal provenance
+  const v100Res = await api.send("/api/library/clinical-reviews", "POST", {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    itemVersion: "1.0.0",
+    status: "limited",
+    humanReviewConfirmed: true,
+    divergenceReason: "Divergência SBC 450/470 ms vs AHA 470/480 ms documentada para conferência.",
+    associatedCalculation: {
+      calculatorId: "qtc",
+      calculatorVersion: "1.1.0",
+      verificationStatus: "partially-verified",
+    },
+    sourceCheckedAt: "2026-12-26",
+    sourceReference: "SBC Diretrizes ECG 2022",
+    validUntil: "2027-12-26",
+  });
+  expect(v100Res.status).toBe(201);
+
+  // Record current version 1.1.0 as approved with explicit human confirmation
+  const v110Res = await api.send("/api/library/clinical-reviews", "POST", {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    itemVersion: "1.1.0",
+    status: "approved",
+    humanReviewConfirmed: true,
+    associatedCalculation: {
+      calculatorId: "qtc",
+      calculatorVersion: "1.1.0",
+    },
+    sourceCheckedAt: "2026-12-26",
+    sourceReference: "SBC 2022 / Vandenberk 2016",
+  });
+  expect(v110Res.status).toBe(201);
+
+  const allQtc = await listReviews("?itemKind=medcalc&itemId=qtc");
+  expect(allQtc).toHaveLength(2);
+  const forCurrent = resolveVersionedLibraryReview(allQtc, {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    currentVersion: "1.1.0",
+  });
+  expect(forCurrent.effectiveStatus).toBe("approved");
+  expect(forCurrent.humanReviewConfirmed).toBe(true);
+  expect(forCurrent.priorVersions.map((r) => r.itemVersion)).toEqual(["1.0.0"]);
+
+  // A future version 1.2.0 automatically falls back to pending without inheriting 1.1.0 approval
+  const forFuture = resolveVersionedLibraryReview(allQtc, {
+    itemKind: "medcalc",
+    itemId: "qtc",
+    currentVersion: "1.2.0",
+  });
+  expect(forFuture.effectiveStatus).toBe("pending");
+  expect(forFuture.humanReviewConfirmed).toBe(false);
+  expect(forFuture.priorVersions.map((r) => r.itemVersion).toSorted()).toEqual(["1.0.0", "1.1.0"]);
+
+  // Consultative Rx reference protocol review preserves issuanceEligible === false
+  const refReviewRes = await api.send("/api/library/clinical-reviews", "POST", {
+    itemKind: "rx_protocol",
+    itemId: "ref-anafilaxia",
+    itemVersion: "reference-v1",
+    status: "limited",
+    humanReviewConfirmed: true,
+    divergenceReason: "Protocolo de emergência consultivo; uso apenas como referência local.",
+  });
+  expect(refReviewRes.status).toBe(201);
+  expect(getProtocol("ref-anafilaxia")?.issuanceEligible).toBe(false);
+
+  // Viewer cannot write clinical library reviews (403) but can read them (200)
+  const viewer = {
+    name: "Observador Biblioteca",
+    role: "viewer",
+    email: "viewer-library@example.invalid",
+    password: "SYNTHETIC_LIBRARY_VIEWER_PASSWORD",
+  };
+  expect((await api.adminSend("/api/users", "POST", viewer)).status).toBe(201);
+  const viewerLogin = await api.adminSend(
+    "/api/auth/sign-in/password",
+    "POST",
+    { email: viewer.email, password: viewer.password },
+    "",
+  );
+  expect(viewerLogin.status).toBe(200);
+  const viewerCookie = viewerLogin.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  expect(
+    (
+      await fetch(api.origin + "/api/library/clinical-reviews?itemKind=medcalc&itemId=qtc", {
+        method: "GET",
+        headers: { origin: api.origin, cookie: viewerCookie },
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await fetch(api.origin + "/api/library/clinical-reviews", {
+        method: "POST",
+        headers: { origin: api.origin, cookie: viewerCookie, "content-type": "application/json" },
+        body: JSON.stringify({
+          itemKind: "medcalc",
+          itemId: "qtc",
+          itemVersion: "1.1.0",
+          status: "approved",
+          humanReviewConfirmed: true,
+        }),
+      })
+    ).status,
+  ).toBe(403);
+}, 30_000);

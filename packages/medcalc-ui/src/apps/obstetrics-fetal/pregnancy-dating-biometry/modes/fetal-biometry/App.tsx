@@ -35,6 +35,7 @@ import {
   CalculatorInputReview,
   CalculatorFormStatus,
   CalculatorResultNavigation,
+  CalculatorLoadingPanel,
 } from "../../../../../shared/components/calculator/index";
 
 import {
@@ -316,7 +317,7 @@ const App: React.FC<CalculatorAppProps> = ({ meta: _meta }) => {
               </CalculatorNote>
             ) : null}
             {catalog.status === "loading" ? (
-              <output aria-live="polite">Carregando medidas…</output>
+              <CalculatorLoadingPanel label="Carregando as medidas de biometria fetal" />
             ) : null}
             {catalog.status === "ready" &&
               CATEGORY_ORDER.map((cat) => {

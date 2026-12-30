@@ -4,6 +4,7 @@ import {
   LabExtractionProposal,
   OcrExtractionResult,
   OcrUploadInput,
+  canonicalBase64DecodedBytes,
   ocrMaxBytes,
 } from "@pluma/contracts/ai/ocr";
 import { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
@@ -38,16 +39,15 @@ export function registerNativeOcrRoutes(
   const extract = async (
     c: Context,
     input: typeof OcrUploadInput.Type,
-    deviceReport?: typeof OcrExtractionResult.Type,
+    deviceReport: typeof OcrExtractionResult.Type | undefined,
+    beforeSend: () => Promise<void>,
   ) => {
+    const decodedBytes = canonicalBase64DecodedBytes(input.contentBase64);
+    if (!decodedBytes || decodedBytes > ocrMaxBytes)
+      throw new AppError("Arquivo inválido ou maior que 10 MB.");
     const bytes = Buffer.from(input.contentBase64, "base64");
     try {
-      if (
-        !bytes.length ||
-        bytes.length > ocrMaxBytes ||
-        bytes.toString("base64") !== input.contentBase64
-      )
-        throw new AppError("Arquivo inválido ou maior que 10 MB.");
+      if (bytes.length !== decodedBytes) throw new AppError("Arquivo inválido ou maior que 10 MB.");
       if (deviceReport) {
         const validMagic =
           input.mediaType === "application/pdf"
@@ -70,7 +70,9 @@ export function registerNativeOcrRoutes(
         return deviceReport;
       }
       const result = await runtime.runPromiseExit(
-        Effect.flatMap(NativeOcr, (ocr) => ocr.extract(bytes, input.mediaType)),
+        Effect.flatMap(NativeOcr, (ocr) =>
+          ocr.extract(bytes, input.mediaType, undefined, beforeSend),
+        ),
         { signal: c.req.raw.signal },
       );
       if (Exit.isFailure(result)) throw Cause.squash(result.cause);
@@ -84,10 +86,14 @@ export function registerNativeOcrRoutes(
     const author = await access.requireAuthenticatedSession(c);
     await access.actor(c, "clinical:write");
     const input = decodeNativeRequest(OcrUploadInput, await c.req.json());
-    const report = await extract(c, input);
-    const current = await access.requireAuthenticatedSession(c);
-    if (author.sessionId !== current.sessionId) throw new AppError("Autenticação necessária.", 401);
-    await access.actor(c, "clinical:write");
+    const verify = async () => {
+      const current = await access.requireAuthenticatedSession(c);
+      if (author.sessionId !== current.sessionId)
+        throw new AppError("Autenticação necessária.", 401);
+      await access.actor(c, "clinical:write");
+    };
+    const report = await extract(c, input, undefined, verify);
+    await verify();
     return c.json(Schema.encodeSync(OcrExtractionResult)(report));
   });
 
@@ -98,17 +104,28 @@ export function registerNativeOcrRoutes(
     const input = decodeNativeRequest(LabExtractionInput, await c.req.json());
     const headers = c.req.raw.headers;
     const consultationId = input.consultationId ?? null;
+    if (consultationId && input.deviceOcrReport && input.expectedAiChoiceAt === undefined)
+      throw new AppError(
+        "Confirme a escolha de IA antes de ler o documento neste dispositivo.",
+        409,
+      );
     const before = await run(c, "clinical:write", (repo) =>
-      labReviewScope(repo.context, headers, patientId, consultationId),
+      labReviewScope(repo.context, headers, patientId, consultationId, input.expectedAiChoiceAt),
     );
-    const report = await extract(c, input, input.deviceOcrReport);
+    const verify = () =>
+      run(c, "clinical:write", (repo) => {
+        const current = labReviewScope(repo.context, headers, patientId, consultationId);
+        repo.context.expected(current.sessionId, before.sessionId);
+        repo.context.expected(current.revision, before.revision);
+      });
+    const report = await extract(c, input, input.deviceOcrReport, verify);
     if (c.req.raw.signal.aborted) throw new AppError("Leitura cancelada.");
     const program = input.refineLabels
       ? await run(c, "clinical:write", (repo) => {
           const current = labReviewScope(repo.context, headers, patientId, consultationId);
           repo.context.expected(current.sessionId, before.sessionId);
           repo.context.expected(current.revision, before.revision);
-          return labRefinement(repo, patientId, report);
+          return labRefinement(repo, patientId, report, consultationId, before);
         })
       : undefined;
     const refined = program

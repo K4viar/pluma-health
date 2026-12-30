@@ -62,7 +62,6 @@ export function SuiteCalculatorApp({
           value: instrument.id,
           label: instrument.name,
         }))}
-        description={selectedTool.description}
         {...(notice ? { notice } : {})}
         onChange={selectTool}
       />

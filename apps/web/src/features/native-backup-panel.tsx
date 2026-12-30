@@ -1,12 +1,17 @@
+import { useAtomValue } from "@effect/atom-react";
+import { serverConnectionAtom } from "@pluma/client-runtime";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NativeBackupPolicy, NativeJobSummary } from "@pluma/contracts/vault-jobs";
 import { nativeRestoreUploadMaxBytes } from "@pluma/contracts/vault-jobs";
 import { newId } from "@pluma/shared/ids";
 import { ArcRings } from "@pluma/ui";
+import { useConfirmDialog } from "../components/confirm-dialog";
 import { Button, Field, FileInput, Input, Panel } from "../components/ui/primitives";
 import { nativeBackups } from "../lib/api/native-backups";
 import { queryKeys } from "../lib/api/query-keys";
+import { JobRow, RecoveryVerificationSummaryCard } from "./native-backup-jobs";
+import { BackupPolicyForm } from "./native-backup-policy";
+import { ErrorNotice, RowsSkeleton } from "./ui-feedback";
 
 type PreflightSource =
   | { kind: "upload"; uploadId: string }
@@ -18,17 +23,27 @@ type RestoreDraft =
   | { kind: "preflight"; source: PreflightSource; jobId: string; confirmation: string };
 
 export function NativeBackupPanel() {
+  const { confirm, dialog } = useConfirmDialog();
   const client = useQueryClient();
+  const connection = useAtomValue(serverConnectionAtom);
+  const wsConnected = connection.status === "connected";
+  const jobs = useQuery({
+    queryKey: queryKeys.jobs,
+    queryFn: nativeBackups.jobs,
+    refetchInterval: ({ state }) => {
+      const active = state.data?.jobs.some(
+        (job) => job.status === "queued" || job.status === "running",
+      );
+      return active ? 1500 : wsConnected ? false : 10_000;
+    },
+  });
+  const hasActiveJob =
+    jobs.data?.jobs.some((job) => job.status === "queued" || job.status === "running") ?? false;
   const policy = useQuery({
     queryKey: queryKeys.backupPolicy,
     queryFn: nativeBackups.policy,
     refetchOnWindowFocus: false,
-    refetchInterval: 5000,
-  });
-  const jobs = useQuery({
-    queryKey: queryKeys.jobs,
-    queryFn: nativeBackups.jobs,
-    refetchInterval: 1500,
+    refetchInterval: hasActiveJob ? 5000 : wsConnected ? false : 30_000,
   });
   const [draft, setDraft] = useState<RestoreDraft>({ kind: "select", source: { kind: "empty" } });
   const [passphrase, setPassphrase] = useState("");
@@ -38,7 +53,11 @@ export function NativeBackupPanel() {
     setDraft({ kind: "select", source: sourceLocal });
     if (sourceLocal.kind !== "file" && fileInput.current) fileInput.current.value = "";
   };
-  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.jobs });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.jobs }),
+      client.invalidateQueries({ queryKey: queryKeys.backupPolicy }),
+    ]);
   const create = useMutation({
     mutationFn: () => nativeBackups.create(newId(), "recovery"),
     onSuccess: refresh,
@@ -110,15 +129,6 @@ export function NativeBackupPanel() {
     (source.kind === "path" && policy.data?.canUseLocalPaths && source.path.trim().length > 0)
       ? source
       : null;
-  const failure =
-    create.error ??
-    archive.error ??
-    upload.error ??
-    preflight.error ??
-    apply.error ??
-    discard.error ??
-    jobs.error ??
-    policy.error;
   const managed = policy.data?.managed === true;
   const history = jobs.data?.jobs ?? [];
   const clinicalVersions = history.filter(
@@ -138,15 +148,42 @@ export function NativeBackupPanel() {
   const recoveryJobs = history.filter(
     (job) => !(job.result?.type === "snapshot" && job.result.clinicalArchive),
   );
+  // Until policy and jobs resolve, managed/empty/actionable states would be
+  // guesses; show loading (or the load error) instead of a false empty state.
+  if (policy.data === undefined || jobs.data === undefined) {
+    const loadError = policy.error ?? jobs.error;
+    return (
+      <Panel>
+        {loadError ? (
+          <>
+            <p role="alert" className="mb-2 text-sm text-clinical-danger-ink">
+              Não foi possível consultar as cópias de segurança.
+            </p>
+            <Button
+              variant="secondary"
+              disabled={policy.isFetching || jobs.isFetching}
+              onClick={() => {
+                void policy.refetch();
+                void jobs.refetch();
+              }}
+            >
+              Tentar novamente
+            </Button>
+          </>
+        ) : (
+          <RowsSkeleton label="Consultando cópias de segurança" rows={3} />
+        )}
+      </Panel>
+    );
+  }
   return (
     <div className="grid gap-6">
+      {dialog}
       {!managed && (
         <Panel>
           <h2 className="text-lg font-semibold">Histórico dos prontuários</h2>
           <p className="mt-2 text-sm text-clinical-muted">
-            Repositório clínico incremental (.plumaclinical). Preserva registros concluídos,
-            documentos aprovados, adendos e arquivos clínicos. Cada alteração relevante gera uma
-            versão; quando nada muda, a versão existente é verificada. Não restaura contas nem
+            Versões dos prontuários concluídos e documentos aprovados. Não restaura contas nem
             configurações do aplicativo.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -154,7 +191,7 @@ export function NativeBackupPanel() {
               disabled={archive.isPending || !policy.data?.policy.clinicalArchive}
               onClick={() => archive.mutate()}
             >
-              Registrar versão agora
+              {archive.isPending ? "Registrando versão…" : "Registrar versão agora"}
             </Button>
           </div>
           {!policy.data?.policy.clinicalArchive && (
@@ -162,11 +199,21 @@ export function NativeBackupPanel() {
               Configure o histórico clínico abaixo para começar.
             </p>
           )}
-          <ul className="mt-4 grid gap-3">
+          <ErrorNotice
+            error={archive.error}
+            message="Não foi possível registrar a versão clínica."
+            className="mt-3"
+          />
+          <ul className="mt-4 grid min-h-24 content-start gap-3">
             {clinicalVersions.slice(0, 8).map((job) => (
               <JobRow key={job.id} job={job} restoreBusy={restoreBusy} onRestore={() => {}} />
             ))}
           </ul>
+          {clinicalVersions.length > 8 && (
+            <p className="mt-2 text-sm text-clinical-muted">
+              Mostrando as 8 versões mais recentes de {clinicalVersions.length}.
+            </p>
+          )}
           {clinicalVersions.length === 0 && (
             <p className="mt-2 text-sm text-clinical-muted">Nenhuma versão clínica publicada.</p>
           )}
@@ -175,10 +222,12 @@ export function NativeBackupPanel() {
       <Panel>
         <h2 className="text-lg font-semibold">Recuperação do aplicativo e do cofre</h2>
         <p className="mt-2 text-sm text-clinical-muted">
-          A cópia completa (.plumavault) restaura o cofre operacional: contas, configurações e todos
-          os dados persistidos, inclusive transcrições e rascunhos. Use um destino separado do
-          histórico clínico. Guarde a senha de recuperação fora deste computador.
+          A cópia completa restaura contas, configurações e todos os dados, inclusive transcrições e
+          rascunhos. Guarde a senha de recuperação fora deste computador.
         </p>
+        {policy.data?.verificationSummary ? (
+          <RecoveryVerificationSummaryCard summary={policy.data.verificationSummary} />
+        ) : null}
         {managed && (
           <p className="mt-2 text-sm text-clinical-muted">
             Rotina automática administrada pelo serviço. Para restaurar ou migrar uma cópia,
@@ -194,20 +243,45 @@ export function NativeBackupPanel() {
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={() => create.mutate()} disabled={create.isPending}>
             {create.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
-            Criar cópia completa agora
+            {create.isPending ? "Criando cópia completa…" : "Criar cópia completa agora"}
           </Button>
           {!managed && (
-            <Button variant="secondary" onClick={() => discard.mutate()} disabled={restoreBusy}>
+            <Button
+              variant="secondary"
+              disabled={restoreBusy}
+              onClick={async () => {
+                const confirmed = await confirm({
+                  title: "Descartar prévias pendentes?",
+                  description:
+                    "As prévias de restauração e os arquivos temporários que você enviou serão descartados. As cópias de segurança e a fila de replicação serão mantidas.",
+                  confirmLabel: "Descartar prévias",
+                  tone: "danger",
+                });
+                if (confirmed) discard.mutate();
+              }}
+            >
               Descartar minhas prévias pendentes
             </Button>
           )}
         </div>
-        {failure ? (
-          <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-            {failure.message}
-          </p>
+        <ErrorNotice
+          error={create.error ?? discard.error}
+          message="Não foi possível concluir a operação de cópia. Nenhuma cópia foi alterada."
+          className="mt-3"
+        />
+        <ErrorNotice
+          error={jobs.error ?? policy.error}
+          message="Não foi possível carregar as cópias e a rotina de backup."
+          onRetry={() => {
+            void jobs.refetch();
+            void policy.refetch();
+          }}
+          className="mt-3"
+        />
+        {recoveryJobs.length === 0 ? (
+          <p className="mt-2 text-sm text-clinical-muted">Nenhuma cópia completa registrada.</p>
         ) : null}
-        <ul className="mt-4 grid gap-3">
+        <ul className="mt-4 grid min-h-24 content-start gap-3">
           {recoveryJobs.slice(0, 8).map((job) => (
             <JobRow
               key={job.id}
@@ -221,6 +295,11 @@ export function NativeBackupPanel() {
             />
           ))}
         </ul>
+        {recoveryJobs.length > 8 && (
+          <p className="mt-2 text-sm text-clinical-muted">
+            Mostrando as 8 cópias mais recentes de {recoveryJobs.length}.
+          </p>
+        )}
       </Panel>
       {!managed && (
         <Panel>
@@ -263,7 +342,9 @@ export function NativeBackupPanel() {
                   className="text-clinical-primary"
                 />
               ) : null}
-              Enviar arquivo criptografado
+              {upload.isPending
+                ? "Enviando arquivo criptografado…"
+                : "Enviar arquivo criptografado"}
             </Button>
             {source.kind === "upload" ? (
               <output className="block text-sm text-clinical-success-ink">
@@ -290,7 +371,9 @@ export function NativeBackupPanel() {
             ) : null}
             <Field
               label={
-                preview ? "Digite novamente a senha da cópia" : "Senha de recuperação da cópia"
+                preview
+                  ? "Digite novamente a senha da cópia"
+                  : "Senha de recuperação da cópia (mínimo 12 caracteres)"
               }
             >
               <Input
@@ -315,7 +398,9 @@ export function NativeBackupPanel() {
                 {preflight.isPending || preflightRunning ? (
                   <ArcRings animation="assemble" size={16} decorative />
                 ) : null}
-                Validar cópia antes de restaurar
+                {preflight.isPending || preflightRunning
+                  ? "Validando cópia…"
+                  : "Validar cópia antes de restaurar"}
               </Button>
             ) : null}
             {preflightRunning ? (
@@ -329,6 +414,10 @@ export function NativeBackupPanel() {
                 <span>{selected.progress?.message ?? "Validando arquivo..."}</span>
               </output>
             ) : null}
+            <ErrorNotice
+              error={upload.error ?? preflight.error ?? apply.error}
+              message="Não foi possível concluir esta etapa da restauração. Nenhum registro clínico foi substituído."
+            />
             {selected?.status === "failed" ? (
               <p role="alert" className="text-sm text-clinical-danger-ink">
                 A cópia não pôde ser validada. Confira o arquivo e a senha; nenhum registro clínico
@@ -338,7 +427,8 @@ export function NativeBackupPanel() {
             {preview && draft.kind === "preflight" ? (
               <div className="grid gap-3 rounded-lg border border-clinical-warning/35 bg-clinical-warning-surface text-clinical-warning-ink p-4">
                 <p className="font-medium">
-                  Prévia validada: {preview.facts} fatos e {preview.projections} projeções.
+                  Prévia validada: a cópia contém {preview.facts} registros e {preview.projections}{" "}
+                  índices derivados.
                 </p>
                 <p className="text-sm">
                   {preview.sameVault
@@ -363,7 +453,7 @@ export function NativeBackupPanel() {
                   onClick={() => apply.mutate(preview.preflightId)}
                 >
                   {apply.isPending ? <ArcRings animation="transfer" size={16} decorative /> : null}
-                  Restaurar cópia validada
+                  {apply.isPending ? "Restaurando cópia validada…" : "Restaurar cópia validada"}
                 </Button>
               </div>
             ) : null}
@@ -371,681 +461,17 @@ export function NativeBackupPanel() {
         </Panel>
       )}
       {policy.data && !managed ? (
-        <BackupPolicyForm
-          key={policy.data.policy.updatedAt}
-          policy={policy.data.policy}
-          local={policy.data.canUseLocalPaths}
-        />
+        <details className="grid gap-3">
+          <summary className="min-h-9 cursor-pointer rounded-sm py-1 font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
+            Avançado: rotinas, agendas, espelhos e retenção
+          </summary>
+          <BackupPolicyForm
+            key={policy.data.policy.updatedAt}
+            policy={policy.data.policy}
+            local={policy.data.canUseLocalPaths}
+          />
+        </details>
       ) : null}
     </div>
-  );
-}
-function JobRow({
-  job,
-  restoreBusy,
-  onRestore,
-  allowRestore = true,
-}: {
-  job: NativeJobSummary;
-  allowRestore?: boolean;
-  restoreBusy: boolean;
-  onRestore: (artifactId: string) => void;
-}) {
-  const labels = {
-    "vault.snapshot.create": "Cópia criptografada",
-    "vault.restore.preflight": "Prévia de restauração",
-    "vault.restore.apply": "Restauração",
-  };
-  const status = {
-    queued: "Na fila",
-    running: "Em andamento",
-    succeeded: "Concluído",
-    failed: "Falhou",
-    cancelled: "Interrompido",
-  };
-  const artifact =
-    job.result?.type === "snapshot"
-      ? job.result.artifactId
-      : job.result?.type === "restore"
-        ? job.result.safetyArtifactId
-        : null;
-  return (
-    <li className="rounded-lg border border-clinical-border p-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-2">
-          {job.status === "running" || job.status === "queued" ? (
-            <ArcRings
-              animation={job.type === "vault.restore.preflight" ? "assemble" : "transfer"}
-              size={16}
-              decorative
-              className="text-clinical-primary"
-            />
-          ) : null}
-          <span>
-            {job.result?.type === "snapshot" && job.result.clinicalArchive
-              ? `${job.result.unchanged ? "Versão existente verificada" : "Versão clínica"} · ${new Date(job.createdAt).toLocaleString("pt-BR")}`
-              : labels[job.type]}{" "}
-            · {status[job.status]}
-          </span>
-        </span>
-        {artifact ? (
-          <div className="flex flex-wrap items-center gap-3">
-            {job.result?.type === "snapshot" && job.result.clinicalArchive ? (
-              <span className="text-clinical-muted">Arquivo clínico seletivo (.plumaclinical)</span>
-            ) : job.result?.type === "snapshot" && job.result.repository ? (
-              <span className="text-clinical-muted">Versão deduplicada (repositório)</span>
-            ) : (
-              <a
-                className="font-medium text-clinical-primary underline"
-                href={nativeBackups.downloadUrl(artifact)}
-              >
-                {job.result?.type === "restore"
-                  ? "Baixar cópia anterior preservada"
-                  : "Baixar .plumavault"}
-              </a>
-            )}
-            {allowRestore && !(job.result?.type === "snapshot" && job.result.clinicalArchive) && (
-              <Button
-                variant="secondary"
-                onClick={() => onRestore(artifact)}
-                disabled={restoreBusy}
-              >
-                Usar na restauração
-              </Button>
-            )}
-          </div>
-        ) : null}
-      </div>
-      {job.progress?.message ? (
-        <p className="mt-1 text-clinical-muted">{job.progress.message}</p>
-      ) : null}
-      {job.error ? (
-        <p role="alert" className="mt-1 text-clinical-danger-ink">
-          {job.error}
-        </p>
-      ) : null}
-      {job.result?.type === "snapshot" && (job.result.retentionWarnings ?? 0) > 0 ? (
-        <output className="block mt-1 text-clinical-warning-ink">
-          Algumas versões antigas não puderam ser excluídas com segurança.
-        </output>
-      ) : null}
-      {job.result?.type === "snapshot" ? (
-        <p className="mt-1 break-all font-mono text-xs text-clinical-muted">
-          SHA-256: {job.result.sha256}
-        </p>
-      ) : null}
-    </li>
-  );
-}
-function BackupPolicyForm({ policy, local }: { policy: NativeBackupPolicy; local: boolean }) {
-  const client = useQueryClient();
-  const [enabled, setEnabled] = useState(Boolean(policy.clinicalArchive) && policy.enabled);
-  const [timestampFrequency, setTimestampFrequency] = useState<
-    "off" | "consultation" | "daily" | "weekly" | "monthly"
-  >(policy.timestamp?.frequency ?? "off");
-  const [timestampEndpoint, setTimestampEndpoint] = useState(policy.timestamp?.endpoint ?? "");
-  const [timestampPem, setTimestampPem] = useState(
-    (policy.timestamp?.trustedCertificates ?? []).join("\n"),
-  );
-  const [timestampOid, setTimestampOid] = useState(policy.timestamp?.policyOid ?? "");
-  const [timestampRevocation, setTimestampRevocation] = useState(
-    policy.timestamp?.requireRevocationEvidence ?? true,
-  );
-
-  const recovery = policy.recoveryRoutine;
-  const [recoveryEnabled, setRecoveryEnabled] = useState(
-    recovery?.enabled ?? (!policy.clinicalArchive && policy.enabled),
-  );
-  const [recoveryIntervalEnabled, setRecoveryIntervalEnabled] = useState(
-    recovery?.intervalEnabled ?? true,
-  );
-  const [recoveryInterval, setRecoveryInterval] = useState(
-    String(recovery?.intervalMinutes ?? (!policy.clinicalArchive ? policy.intervalMinutes : 1440)),
-  );
-  const [recoveryDaily, setRecoveryDaily] = useState(Boolean(recovery?.dailyAt));
-  const [recoveryTime, setRecoveryTime] = useState(recovery?.dailyAt ?? "23:00");
-  const [recoveryClose, setRecoveryClose] = useState(recovery?.onClose ?? false);
-  const [recoveryLock, setRecoveryLock] = useState(recovery?.onLock ?? false);
-  const [recoveryDirectory, setRecoveryDirectory] = useState(
-    recovery?.directory ?? policy.directory,
-  );
-  const [recoveryMirrors, setRecoveryMirrors] = useState(
-    (
-      recovery?.mirrorDirectories ??
-      (!policy.clinicalArchive ? policy.mirrorDirectories : []) ??
-      []
-    ).join("\n"),
-  );
-  const [deduplicate, setDeduplicate] = useState(recovery?.deduplicate ?? false);
-  const [transcripts, setTranscripts] = useState(policy.clinicalArchive?.transcripts ?? false);
-  const [drafts, setDrafts] = useState(policy.clinicalArchive?.drafts ?? false);
-  const [scheduling, setScheduling] = useState(policy.clinicalArchive?.scheduling ?? false);
-  const [compressionLevel, setCompressionLevel] = useState(policy.compressionLevel ?? 6);
-  const [onLock, setOnLock] = useState(policy.onLock ?? false);
-  const [intervalEnabled, setIntervalEnabled] = useState(policy.intervalEnabled !== false);
-  const [interval, setInterval] = useState(String(policy.intervalMinutes));
-  const [afterConsultation, setAfterConsultation] = useState(
-    policy.clinicalArchive ? (policy.afterConsultation ?? true) : true,
-  );
-  const [onClose, setOnClose] = useState(policy.onClose ?? false);
-  const [dailyEnabled, setDailyEnabled] = useState(Boolean(policy.dailyAt));
-  const [dailyAt, setDailyAt] = useState(policy.dailyAt ?? "20:00");
-  const [timezone, setTimezone] = useState(policy.timezone ?? "America/Sao_Paulo");
-  const [directory, setDirectory] = useState(
-    policy.clinicalArchive ? policy.directory : policy.directory + "-clinical",
-  );
-  const [mirrors, setMirrors] = useState(
-    (policy.clinicalArchive ? (policy.mirrorDirectories ?? []) : []).join("\n"),
-  );
-  const [retentionEnabled, setRetentionEnabled] = useState(
-    Boolean(recovery?.retention ?? (!policy.clinicalArchive ? policy.retention : null)),
-  );
-  const [daily, setDaily] = useState(
-    String(
-      recovery?.retention?.daily ??
-        (!policy.clinicalArchive ? policy.retention?.daily : undefined) ??
-        30,
-    ),
-  );
-  const [weekly, setWeekly] = useState(
-    String(
-      recovery?.retention?.weekly ??
-        (!policy.clinicalArchive ? policy.retention?.weekly : undefined) ??
-        12,
-    ),
-  );
-  const [monthly, setMonthly] = useState(
-    String(
-      recovery?.retention?.monthly ??
-        (!policy.clinicalArchive ? policy.retention?.monthly : undefined) ??
-        12,
-    ),
-  );
-  const mutation = useMutation({
-    mutationFn: () =>
-      nativeBackups.setPolicy({
-        enabled,
-        deduplicate: false,
-        clinicalArchive: { transcripts, drafts, scheduling },
-        ...(local
-          ? {
-              recoveryRoutine: {
-                enabled: recoveryEnabled,
-                intervalMinutes: Number(recoveryInterval),
-                intervalEnabled: recoveryIntervalEnabled,
-                dailyAt: recoveryDaily ? recoveryTime : null,
-                onClose: recoveryClose,
-                onLock: recoveryLock,
-                directory: recoveryDirectory,
-                mirrorDirectories: recoveryMirrors
-                  .split("\n")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-                deduplicate,
-                retention: retentionEnabled
-                  ? { daily: Number(daily), weekly: Number(weekly), monthly: Number(monthly) }
-                  : null,
-              },
-            }
-          : {}),
-        compressionLevel,
-        onLock,
-        intervalEnabled,
-        intervalMinutes: Number(interval),
-        afterConsultation,
-        onClose,
-        dailyAt: dailyEnabled ? dailyAt : null,
-        timezone,
-        ...(local
-          ? {
-              directory,
-              timestamp:
-                timestampFrequency === "off"
-                  ? null
-                  : {
-                      frequency: timestampFrequency,
-                      endpoint: timestampEndpoint.trim(),
-                      trustedCertificates:
-                        timestampPem.match(
-                          /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu,
-                        ) ?? [],
-                      ...(timestampOid.trim() ? { policyOid: timestampOid.trim() } : {}),
-                      requireRevocationEvidence: timestampRevocation,
-                    },
-              mirrorDirectories: mirrors
-                .split("\n")
-                .map((item) => item.trim())
-                .filter(Boolean),
-            }
-          : {}),
-        retention: null,
-      }),
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.backupPolicy }),
-  });
-  return (
-    <Panel>
-      <h2 className="text-lg font-semibold">Configuração das rotinas</h2>
-      <p className="mt-2 text-sm text-clinical-muted">
-        As duas rotinas são independentes. O histórico clínico é sempre incremental; a recuperação
-        operacional tem agenda, destinos e rotação próprios. Não sincronize a pasta ativa do cofre.
-      </p>
-      {!local && !policy.clinicalArchive && (
-        <p className="mt-2 text-sm text-clinical-warning-ink">
-          Configure os destinos iniciais no computador servidor.
-        </p>
-      )}
-      <form
-        className="mt-4 grid gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          mutation.mutate();
-        }}
-      >
-        <fieldset className="grid gap-4 rounded-lg border border-clinical-border p-4">
-          <legend className="font-semibold">1. Histórico dos prontuários — incremental</legend>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(event) => setEnabled(event.target.checked)}
-            />
-            Ativar histórico clínico automático
-          </label>
-          <div className="grid gap-2 rounded-md border border-clinical-border p-3 text-sm">
-            <p>
-              Prontuário concluído, documentos aprovados e adendos, dados clínicos estruturados,
-              exames, áudios arquivados e suas autorizações são preservados.
-            </p>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={transcripts}
-                onChange={(e) => setTranscripts(e.target.checked)}
-              />{" "}
-              Transcrições brutas
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={drafts}
-                onChange={(e) => setDrafts(e.target.checked)}
-              />{" "}
-              Rascunhos e documentos não aprovados
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={scheduling}
-                onChange={(e) => setScheduling(e.target.checked)}
-              />{" "}
-              Agenda e agendamentos
-            </label>
-            <p className="text-clinical-warning-ink">
-              Versões são preservadas sem rotação automática. Preserve a pasta inteira, inclusive
-              .pluma-clinical-v1. Alterar categorias não remove arquivos já publicados.
-            </p>
-          </div>
-          <Field label="Compressão antes da criptografia (novos dados)">
-            <select
-              className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-              value={compressionLevel}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                if (value === 3 || value === 6 || value === 12 || value === 22)
-                  setCompressionLevel(value);
-              }}
-            >
-              <option value={3}>Rápida — Zstd 3</option>
-              <option value={6}>Equilibrada — Zstd 6</option>
-              <option value={12}>Alta — Zstd 12</option>
-              <option value={22}>Máxima — Zstd 22</option>
-            </select>
-          </Field>
-          {local ? (
-            <fieldset className="grid gap-3 rounded-lg border border-clinical-border p-3">
-              <legend className="text-sm font-semibold">Carimbo de tempo RFC 3161</legend>
-              <Field label="Frequência">
-                <select
-                  className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-                  value={timestampFrequency}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (
-                      value === "off" ||
-                      value === "consultation" ||
-                      value === "daily" ||
-                      value === "weekly" ||
-                      value === "monthly"
-                    )
-                      setTimestampFrequency(value);
-                  }}
-                >
-                  <option value="off">Desativado</option>
-                  <option value="consultation">
-                    Após atendimentos (verificação a cada minuto)
-                  </option>
-                  <option value="daily">Diária</option>
-                  <option value="weekly">Semanal</option>
-                  <option value="monthly">Mensal</option>
-                </select>
-              </Field>
-              {timestampFrequency !== "off" ? (
-                <>
-                  <Field label="URL HTTPS da autoridade de carimbo">
-                    <input
-                      className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-                      type="url"
-                      required
-                      value={timestampEndpoint}
-                      onChange={(event) => setTimestampEndpoint(event.target.value)}
-                    />
-                  </Field>
-                  <Field label="Certificados de confiança (PEM)">
-                    <textarea
-                      className="rounded-md border border-clinical-border bg-clinical-surface p-2 font-mono text-xs"
-                      required
-                      rows={5}
-                      value={timestampPem}
-                      onChange={(event) => setTimestampPem(event.target.value)}
-                    />
-                  </Field>
-                  <Field label="OID da política (opcional)">
-                    <input
-                      className="rounded-md border border-clinical-border bg-clinical-surface p-2"
-                      value={timestampOid}
-                      onChange={(event) => setTimestampOid(event.target.value)}
-                    />
-                  </Field>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={timestampRevocation}
-                      onChange={(event) => setTimestampRevocation(event.target.checked)}
-                    />{" "}
-                    Exigir evidência de revogação na validação
-                  </label>
-                  <p className="text-sm text-clinical-muted">
-                    Apenas o resumo criptográfico é transmitido. Configure uma autoridade
-                    credenciada na ICP-Brasil se precisar dessa qualificação. A verificação RFC 3161
-                    não comprova por si só o credenciamento. Os lotes são avaliados após as 20h, no
-                    fuso configurado, enquanto o cofre está aberto.
-                  </p>
-                </>
-              ) : null}
-            </fieldset>
-          ) : null}
-          <fieldset className="grid gap-3 rounded-lg border border-clinical-border p-3">
-            <legend className="text-sm font-semibold">Quando criar uma cópia</legend>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={onLock}
-                onChange={(event) => setOnLock(event.target.checked)}
-              />
-              Antes de bloquear o cofre
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={afterConsultation}
-                onChange={(event) => setAfterConsultation(event.target.checked)}
-              />
-              Após concluir atendimentos
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={onClose}
-                onChange={(event) => setOnClose(event.target.checked)}
-              />
-              Ao fechar o aplicativo, se houver alterações
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={dailyEnabled}
-                onChange={(event) => setDailyEnabled(event.target.checked)}
-              />
-              Diariamente em horário definido
-            </label>
-            {dailyEnabled ? (
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Field label="Horário diário">
-                  <Input
-                    type="time"
-                    required
-                    value={dailyAt}
-                    onChange={(event) => setDailyAt(event.target.value)}
-                  />
-                </Field>
-                <Field label="Fuso horário IANA">
-                  <Input
-                    value={timezone}
-                    required
-                    onChange={(event) => setTimezone(event.target.value)}
-                  />
-                </Field>
-              </div>
-            ) : null}
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={intervalEnabled}
-                onChange={(event) => setIntervalEnabled(event.target.checked)}
-              />
-              Em intervalos regulares
-            </label>
-            <Field label="Intervalo entre cópias (minutos)">
-              <Input
-                type="number"
-                min={5}
-                max={10080}
-                required
-                value={interval}
-                onChange={(event) => setInterval(event.target.value)}
-              />
-            </Field>
-          </fieldset>
-          <Field label="Pasta do histórico clínico">
-            <Input
-              value={directory}
-              disabled={!local}
-              onChange={(event) => setDirectory(event.target.value)}
-            />
-          </Field>
-          <Field label="Destinos adicionais (um caminho absoluto por linha)">
-            <textarea
-              className="min-h-24 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm"
-              value={mirrors}
-              disabled={!local}
-              onChange={(event) => setMirrors(event.target.value)}
-            />
-          </Field>
-          <p className="text-sm text-clinical-muted">
-            Crie as pastas adicionais antes de salvar. Podem ser pastas sincronizadas pelo OneDrive,
-            Google Drive, Dropbox, iCloud, Nextcloud ou unidades externas. A verificação confirma o
-            arquivo no destino local, não o envio pelo provedor. As cópias pendentes são retomadas
-            após desbloqueio.
-          </p>
-        </fieldset>
-        <fieldset
-          disabled={!local}
-          className="grid gap-4 rounded-lg border border-clinical-border p-4"
-        >
-          <legend className="font-semibold">2. Recuperação operacional — cofre completo</legend>
-          <p className="text-sm text-clinical-warning-ink">
-            Inclui todos os dados persistidos, inclusive os excluídos do histórico clínico. Mantenha
-            estes destinos separados.
-          </p>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryEnabled}
-              onChange={(e) => setRecoveryEnabled(e.target.checked)}
-            />{" "}
-            Ativar recuperação operacional automática
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryIntervalEnabled}
-              onChange={(e) => setRecoveryIntervalEnabled(e.target.checked)}
-            />{" "}
-            Em intervalos regulares
-          </label>
-          <Field label="Intervalo (minutos)">
-            <Input
-              type="number"
-              min={5}
-              max={10080}
-              value={recoveryInterval}
-              onChange={(e) => setRecoveryInterval(e.target.value)}
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryDaily}
-              onChange={(e) => setRecoveryDaily(e.target.checked)}
-            />{" "}
-            Diariamente em horário definido
-          </label>
-          {recoveryDaily && (
-            <Field label="Horário">
-              <Input
-                type="time"
-                value={recoveryTime}
-                onChange={(e) => setRecoveryTime(e.target.value)}
-              />
-            </Field>
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryClose}
-              onChange={(e) => setRecoveryClose(e.target.checked)}
-            />{" "}
-            Ao fechar, se houver alterações
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={recoveryLock}
-              onChange={(e) => setRecoveryLock(e.target.checked)}
-            />{" "}
-            Antes de bloquear o cofre
-          </label>
-          <Field label="Pasta da recuperação operacional">
-            <Input
-              value={recoveryDirectory}
-              onChange={(e) => setRecoveryDirectory(e.target.value)}
-            />
-          </Field>
-          <Field label="Destinos adicionais exclusivos (um caminho por linha)">
-            <textarea
-              className="min-h-24 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm"
-              value={recoveryMirrors}
-              onChange={(e) => setRecoveryMirrors(e.target.value)}
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={deduplicate}
-              onChange={(e) => setDeduplicate(e.target.checked)}
-            />{" "}
-            Reutilizar blocos de cópias completas automáticas (experimental)
-          </label>
-          {deduplicate && (
-            <p className="text-sm text-clinical-muted">
-              Preserve a pasta .pluma-repository-v1 junto com os manifestos. Cópias manuais são
-              portáteis. A retenção limita manifestos, não o espaço ocupado pelos blocos
-              compartilhados. Para recuperar espaço, use a compactação offline verificada em uma
-              nova pasta, sem alterar a original.
-            </p>
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={retentionEnabled}
-              onChange={(event) => setRetentionEnabled(event.target.checked)}
-            />
-            Limitar versões automáticas na pasta principal
-          </label>
-          {retentionEnabled ? (
-            <div className="grid gap-3">
-              <p className="text-sm text-clinical-warning-ink">
-                ATENÇÃO: cópias automáticas antigas serão excluídas da pasta principal após uma nova
-                cópia verificada. Cópias manuais, de segurança da restauração, pendentes de
-                replicação e das últimas 24h são preservadas. Pastas adicionais não são limpas
-                automaticamente.
-              </p>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <Field label="Diárias">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={365}
-                    required
-                    value={daily}
-                    onChange={(event) => setDaily(event.target.value)}
-                  />
-                </Field>
-                <Field label="Semanais">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={104}
-                    required
-                    value={weekly}
-                    onChange={(event) => setWeekly(event.target.value)}
-                  />
-                </Field>
-                <Field label="Mensais">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={120}
-                    required
-                    value={monthly}
-                    onChange={(event) => setMonthly(event.target.value)}
-                  />
-                </Field>
-              </div>
-            </div>
-          ) : null}
-        </fieldset>
-        {mutation.error ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
-          </p>
-        ) : null}
-        <Button
-          type="submit"
-          disabled={
-            mutation.isPending ||
-            Number(interval) < 5 ||
-            Number(interval) > 10080 ||
-            (!local && !policy.clinicalArchive) ||
-            (local &&
-              (Number(recoveryInterval) < 5 ||
-                Number(recoveryInterval) > 10080 ||
-                (recoveryEnabled &&
-                  !recoveryIntervalEnabled &&
-                  !recoveryDaily &&
-                  !recoveryClose &&
-                  !recoveryLock))) ||
-            (enabled &&
-              !intervalEnabled &&
-              !afterConsultation &&
-              !onClose &&
-              !onLock &&
-              !dailyEnabled)
-          }
-        >
-          Salvar as duas rotinas
-        </Button>
-      </form>
-    </Panel>
   );
 }

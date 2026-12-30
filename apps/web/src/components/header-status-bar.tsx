@@ -20,7 +20,7 @@ import { useAccessScope } from "../lib/access-scope";
 import { Badge, Button } from "./ui/primitives";
 
 const pillBase =
-  "btn-tactile btn-surface-press relative inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 md:min-h-7 md:px-2";
+  "btn-tactile btn-surface-press relative inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clinical-primary disabled:pointer-events-none disabled:opacity-50 lg:min-h-7 lg:px-2";
 
 function webSocketStatusLabel(status: string): string {
   return (
@@ -41,12 +41,12 @@ function webSocketStatusLabel(status: string): string {
   );
 }
 
-function originProviderLabel(origin: string): { label: string; tone: "green" | "blue" | "slate" } {
+function originProviderLabel(origin: string): string {
   const provider = classifyOriginProvider(origin);
-  if (provider === "tailscale") return { label: "Tailscale", tone: "green" };
-  if (provider === "lan") return { label: "Rede local (LAN)", tone: "blue" };
-  if (provider === "manual") return { label: "HTTPS remoto", tone: "green" };
-  return { label: "Local neste PC", tone: "slate" };
+  if (provider === "tailscale") return "Tailscale";
+  if (provider === "lan") return "Rede local (LAN)";
+  if (provider === "manual") return "HTTPS remoto";
+  return "Somente este computador";
 }
 
 function currentBrowserOrigin(): string {
@@ -119,7 +119,8 @@ function ConnectionStatusSection({
   const statusLabel = nativeMode ? "Cofre aberto" : webSocketStatusLabel(ws.status);
   const tone = connectionTone(ws.status, nativeMode);
   const origin = currentBrowserOrigin();
-  const routeMeta = origin ? originProviderLabel(origin) : null;
+  const routeLabel = origin ? originProviderLabel(origin) : null;
+  const loopbackOnly = routeLabel === "Somente este computador";
 
   return (
     <div className="grid gap-3 p-3.5 text-sm">
@@ -139,18 +140,20 @@ function ConnectionStatusSection({
           )}
           <div>
             <p className="font-semibold text-clinical-text">Conexão em tempo real</p>
-            <p className="text-xs text-clinical-muted">
-              {tone === "connected"
-                ? "Sincronização ativa com o servidor principal."
-                : tone === "pending"
+            {tone !== "connected" ? (
+              <p className="text-xs text-clinical-muted">
+                {tone === "pending"
                   ? "Estabelecendo canal em tempo real com o servidor..."
                   : "Sem comunicação em tempo real com o servidor."}
-            </p>
+              </p>
+            ) : null}
           </div>
         </div>
-        <Badge tone={tone === "connected" ? "green" : tone === "pending" ? "amber" : "red"}>
-          {statusLabel}
-        </Badge>
+        {tone === "connected" ? (
+          <span className="text-xs text-clinical-muted">{statusLabel}</span>
+        ) : (
+          <Badge tone={tone === "pending" ? "amber" : "red"}>{statusLabel}</Badge>
+        )}
       </div>
 
       <div className="grid gap-1.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-2.5 text-xs">
@@ -158,16 +161,24 @@ function ConnectionStatusSection({
           <div className="grid gap-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-clinical-muted">Servidor</span>
-              {routeMeta ? <Badge tone={routeMeta.tone}>{routeMeta.label}</Badge> : null}
+              {routeLabel ? (
+                <span
+                  className={
+                    loopbackOnly ? "font-medium text-clinical-warning-ink" : "text-clinical-text"
+                  }
+                >
+                  {routeLabel}
+                </span>
+              ) : null}
             </div>
             <p className="truncate font-mono text-[11px] text-clinical-muted">{origin}</p>
           </div>
         ) : null}
         <div className="flex items-center justify-between gap-2 pt-1">
           <span className="text-clinical-muted">Cofre criptografado</span>
-          <span className="inline-flex items-center gap-1 font-medium text-clinical-success-ink">
-            <ShieldCheck size={13} aria-hidden="true" />
-            Desbloqueado
+          <span className="inline-flex items-center gap-1 text-clinical-text">
+            <ShieldCheck size={13} aria-hidden="true" className="text-clinical-muted" />
+            Destrancado
           </span>
         </div>
         {inactivityMinutes ? (
@@ -200,7 +211,7 @@ function ConnectionStatusSection({
             to="/settings"
             search={{ section: "access" }}
             data-popover-close
-            className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2"
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 lg:min-h-8 text-xs font-medium text-clinical-primary hover:bg-clinical-surface-subtle focus-visible:outline-2"
           >
             <Settings size={13} aria-hidden="true" />
             Configurações e acesso local
@@ -211,15 +222,7 @@ function ConnectionStatusSection({
   );
 }
 
-function MicrophoneStatusSection({
-  onMicrophoneRoute,
-  canMintToken,
-  onOpenQr,
-}: {
-  onMicrophoneRoute: boolean;
-  canMintToken: boolean;
-  onOpenQr: () => void;
-}) {
+function MicrophoneStatusSection({ onMicrophoneRoute }: { onMicrophoneRoute: boolean }) {
   const navigate = useNavigate();
   const { visualState, mic, focused, recorderLabel } = useMicrophoneState(onMicrophoneRoute);
 
@@ -242,22 +245,20 @@ function MicrophoneStatusSection({
         (mic?.connectedMicrophones ?? 0) > 1
           ? `${mic?.connectedMicrophones} celulares prontos`
           : "Celular conectado",
-      badgeTone: "green" as const,
-      description: `Microfone remoto sincronizado e pronto para gravar${mic ? ` em ${mic.patientName}` : ""}.`,
+      badgeTone: null,
+      description: mic ? `Pronto para gravar em ${mic.patientName}.` : null,
     },
     mode: {
       badgeText: "Modo Microfone aberto",
-      badgeTone: "blue" as const,
+      badgeTone: null,
       description: focused
         ? `Pronto para captar áudio na consulta de ${focused.patientName}.`
         : "Aguardando uma consulta em andamento para sincronizar.",
     },
     idle: {
       badgeText: "Nenhum celular conectado como microfone",
-      badgeTone: "slate" as const,
-      description: focused
-        ? `Nenhum celular conectado. Consulta aberta: ${focused.patientName}.`
-        : "Nenhum celular conectado e nenhuma consulta aberta no momento.",
+      badgeTone: null,
+      description: focused ? `Consulta aberta: ${focused.patientName}.` : null,
     },
   }[visualState];
 
@@ -289,10 +290,16 @@ function MicrophoneStatusSection({
           ) : null}
           Microfone da consulta
         </p>
-        <Badge tone={pillConfig.badgeTone}>{pillConfig.badgeText}</Badge>
+        {pillConfig.badgeTone ? (
+          <Badge tone={pillConfig.badgeTone}>{pillConfig.badgeText}</Badge>
+        ) : (
+          <span className="text-right text-xs text-clinical-muted">{pillConfig.badgeText}</span>
+        )}
       </div>
 
-      <p className="text-xs text-clinical-muted">{pillConfig.description}</p>
+      {pillConfig.description ? (
+        <p className="text-xs text-clinical-muted">{pillConfig.description}</p>
+      ) : null}
 
       {targetEncounter ? (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-clinical-border bg-clinical-surface-subtle px-2.5 py-2 text-xs">
@@ -333,17 +340,6 @@ function MicrophoneStatusSection({
           {onMicrophoneRoute
             ? "Tela da Função Microfone ativa"
             : "Usar este aparelho como microfone"}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          data-popover-close
-          data-testid="header-connect-phone-qr"
-          onClick={onOpenQr}
-        >
-          <QrCode size={14} aria-hidden="true" />
-          {canMintToken ? "Conectar celular via QR Code" : "Mostrar QR de acesso"}
         </Button>
       </div>
     </div>
@@ -404,7 +400,7 @@ function StatusDotControl({
       testId="header-status-dot"
       align="end"
       className="w-[min(22rem,calc(100vw-1.5rem))] p-0 max-sm:fixed max-sm:inset-x-3 max-sm:top-11 max-sm:w-auto"
-      triggerClassName="flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-clinical-surface-subtle md:min-h-8"
+      triggerClassName="flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-md px-2 text-xs font-medium hover:bg-clinical-surface-subtle lg:min-h-8 lg:min-w-9"
       trigger={
         <span
           className="relative inline-flex items-center gap-2"
@@ -412,17 +408,13 @@ function StatusDotControl({
           data-mic-state={micState}
           data-status-tone={tone}
         >
-          {tone === "recording" ? (
-            <span
-              aria-hidden="true"
-              className="absolute size-2.5 motion-safe:animate-ping rounded-full bg-clinical-danger opacity-60"
-            />
-          ) : null}
           <span
             aria-hidden="true"
             className={`relative size-2.5 shrink-0 rounded-full ${dotClass}`}
           />
-          <span className="hidden sm:inline md:hidden lg:inline">{triggerLabel}</span>
+          <span className="hidden w-40 truncate text-left sm:inline md:hidden lg:inline">
+            {triggerLabel}
+          </span>
           {micState === "idle" ? (
             <Wifi size={15} className="sm:hidden" aria-hidden />
           ) : (
@@ -440,11 +432,7 @@ function StatusDotControl({
       {showMicrophone ? (
         <>
           <div aria-hidden="true" className="border-t border-clinical-border" />
-          <MicrophoneStatusSection
-            onMicrophoneRoute={onMicrophoneRoute}
-            canMintToken={canMintToken}
-            onOpenQr={onOpenQr}
-          />
+          <MicrophoneStatusSection onMicrophoneRoute={onMicrophoneRoute} />
         </>
       ) : null}
     </Popover>
@@ -452,9 +440,9 @@ function StatusDotControl({
 }
 
 export function HeaderStatusBar({
+  minimal = false,
   clinical,
   nativeActions,
-  headerSlots,
   canUseAssistant,
   canMintToken,
   helpOpen,
@@ -463,9 +451,9 @@ export function HeaderStatusBar({
   onShowHelp,
   onLockSession,
 }: {
+  minimal?: boolean;
   clinical: boolean;
   nativeActions?: React.ReactNode;
-  headerSlots?: React.ReactNode;
   canUseAssistant: boolean;
   canMintToken: boolean;
   helpOpen: boolean;
@@ -493,20 +481,15 @@ export function HeaderStatusBar({
           onOpenQr={() => setConnectQrOpen(true)}
         />
 
-        {clinical ? (
+        {clinical && !minimal ? (
           <>
-            {headerSlots}
-            <span
-              aria-hidden="true"
-              className="mx-0.5 hidden h-5 w-px bg-clinical-border sm:block"
-            />
             <button
               type="button"
               aria-label="Ajuda"
               aria-pressed={helpOpen}
               title="Ajuda rápida e atalhos"
               onClick={onShowHelp}
-              className={`${pillBase} size-9 px-0 md:size-7 md:px-0 ${
+              className={`${pillBase} size-10 px-0 lg:size-7 lg:px-0 ${
                 helpOpen
                   ? "border-clinical-primary/35 bg-clinical-primary/10 text-clinical-primary"
                   : "border-transparent text-clinical-muted hover:bg-clinical-surface-subtle hover:text-clinical-text"
@@ -529,7 +512,9 @@ export function HeaderStatusBar({
           className={`${pillBase} min-w-9 border-clinical-border bg-clinical-surface text-clinical-text hover:bg-clinical-surface-subtle md:min-w-7`}
         >
           <LockKeyhole size={14} aria-hidden="true" />
-          <span className="hidden lg:inline">{lockingSession ? "Bloqueando…" : "Bloquear"}</span>
+          <span className="hidden w-[5.5rem] text-left lg:inline">
+            {lockingSession ? "Bloqueando…" : "Bloquear"}
+          </span>
         </button>
       </div>
 

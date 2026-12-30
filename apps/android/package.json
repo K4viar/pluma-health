@@ -22,7 +22,6 @@
     "react-native-get-random-values": "2.1.0",
     "react-native-safe-area-context": "5.11.1",
     "react-native-url-polyfill": "4.0.0",
-    "text-encoding": "0.7.0",
     "yjs": "catalog:"
   },
   "devDependencies": {

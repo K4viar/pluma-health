@@ -6,7 +6,7 @@ type ConfirmDialogProps = {
   open: boolean;
   title: string;
   description?: string;
-  confirmLabel?: string;
+  confirmLabel: string;
   cancelLabel?: string;
   tone?: "danger" | "primary";
   pending?: boolean;
@@ -23,7 +23,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = "Confirmar",
+  confirmLabel,
   cancelLabel = "Cancelar",
   tone = "primary",
   pending = false,
@@ -35,14 +35,19 @@ export function ConfirmDialog({
       open={open}
       title={title}
       {...(description !== undefined && { description })}
-      onClose={onCancel}
+      onClose={() => {
+        // While the action runs, closing would claim an exit that may not
+        // have happened; Esc/backdrop/cancel wait for it to settle.
+        if (!pending) onCancel();
+      }}
       className="max-w-md"
     >
       <div className="flex flex-wrap justify-end gap-2 px-5 py-4" aria-busy={pending}>
         <Button
           type="button"
           variant="secondary"
-          data-dialog-initial-focus={tone === "danger" ? "" : undefined}
+          data-dialog-initial-focus=""
+          disabled={pending}
           onClick={onCancel}
         >
           {cancelLabel}
@@ -50,11 +55,11 @@ export function ConfirmDialog({
         <Button
           type="button"
           variant={tone}
-          data-dialog-initial-focus={tone === "primary" ? "" : undefined}
           disabled={pending}
+          aria-busy={pending}
           onClick={onConfirm}
         >
-          {confirmLabel}
+          {pending ? "Aguarde…" : confirmLabel}
         </Button>
       </div>
     </Dialog>

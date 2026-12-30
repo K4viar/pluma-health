@@ -31,7 +31,6 @@ import type { Context as EffectContext } from "effect";
 import { readExternalPrescriptionProvidersConfig } from "@pluma/server-runtime/external-prescription-http";
 import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
 import type { GoogleCalendarOptions } from "@pluma/server-runtime/google-calendar";
-import type { ExternalPrescriptionTrustResolver } from "./native-external-rx-routes";
 import type { GoogleLoginConfig, GoogleLoginDependencies } from "./native-google-auth";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
@@ -39,6 +38,7 @@ import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-con
 import { ManagedResources } from "@pluma/server-runtime/local-resources";
 import { createNativeApp } from "./native-app";
 import { cleanupAbandonedA1Imports } from "./native-local-certificate";
+import { cleanupOrphanedTempDirs } from "@pluma/server-runtime/temp-cleanup";
 import { startBunListener } from "./bun-listener";
 import { registerStaticSite } from "./static-site";
 import { resolveTailscaleServeOrigin, TailscaleServeError } from "./tailscale-serve";
@@ -70,7 +70,6 @@ export interface NativeServerOptions {
   externalPrescriptionProviders?: readonly EffectContext.Service.Shape<
     typeof ExternalPrescriptionProviderPort
   >[];
-  externalPrescriptionTrust?: ExternalPrescriptionTrustResolver;
 }
 
 async function createManagedResources(
@@ -162,6 +161,7 @@ function serverModelOptions() {
 }
 export async function startNativeApplication(options: NativeServerOptions) {
   cleanupAbandonedA1Imports();
+  cleanupOrphanedTempDirs();
   const deploymentMode = options.deploymentMode ?? (options.publicUrl ? "self-hosted" : "local");
   if (deploymentMode === "hosted-staging" && options.desktopShell)
     throw new Error("O ambiente hospedado não pode iniciar como servidor desktop.");
@@ -414,9 +414,6 @@ export async function startNativeApplication(options: NativeServerOptions) {
       ...(options.desktopShell ? { desktopShell: true } : {}),
       ...(managedResources && { managedResources }),
       ...(options.googleLogin ? { googleLogin: options.googleLogin } : {}),
-      ...(options.externalPrescriptionTrust
-        ? { externalPrescriptionTrust: options.externalPrescriptionTrust }
-        : {}),
     });
     await registerStaticSite(app, [baseUrl, ...extraOrigins]);
     readyApp.value = app;

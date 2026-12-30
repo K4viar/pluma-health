@@ -43,26 +43,21 @@ describe("GitHub Actions workflow hardening", () => {
       const writeLines = [...content.matchAll(/^\s+([\w-]+:\s*write)\b/gmu)].map(
         (match) => match[1],
       );
-      if (file === "android-release.yml") {
-        expect(writeLines).toEqual(["contents: write"]);
-      } else {
-        expect(writeLines).toEqual([]);
-      }
+      expect(writeLines).toEqual([]);
     });
 
     if (file === "android-release.yml") {
-      test(`${file} isolates contents: write inside the secret-free publish job`, () => {
-        const publishStart = content.search(/^ {2}publish:\r?$/mu);
-        expect(publishStart).toBeGreaterThan(-1);
-        const beforePublish = content.slice(0, publishStart);
-        const publishJob = content.slice(publishStart);
-        expect(beforePublish).not.toMatch(/^\s+[\w-]+:\s*write\b/mu);
-        expect(publishJob).toMatch(/^ {4}needs:\s*\[build,\s*sign\]\r?$/mu);
-        expect(publishJob).toMatch(/^ {4}permissions:\r?\n {6}contents: write\r?$/mu);
-        expect(publishJob).not.toMatch(/^\s+environment:/mu);
-        expect(publishJob).not.toContain("secrets.");
-        expect(publishJob).not.toContain("actions/checkout@");
-        expect(publishJob).toContain("sha256sum -c");
+      test(`${file} verifies the signed candidate without release writes or signing secrets`, () => {
+        const verifyStart = content.search(/^ {2}verify-publication:\r?$/mu);
+        expect(verifyStart).toBeGreaterThan(-1);
+        const verifyJob = content.slice(verifyStart);
+        expect(content).not.toMatch(/^ {2}publish:\r?$/mu);
+        expect(content).not.toMatch(/gh release (?:upload|create|edit|delete)\b/u);
+        expect(verifyJob).toMatch(/^ {4}needs:\s*\[build,\s*sign\]\r?$/mu);
+        expect(verifyJob).not.toMatch(/^\s+environment:/mu);
+        expect(verifyJob).not.toContain("secrets.");
+        expect(verifyJob).toContain("sha256sum -c");
+        expect(verifyJob).toContain("tooling/release_candidate.py check-android");
       });
     }
 

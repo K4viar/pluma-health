@@ -122,7 +122,7 @@ export function CalculatorDateTimeInput({
           type="button"
           aria-label="Abrir seletor de data e hora"
           onClick={() => openCalendarPicker(hiddenDateInputRef.current, inputRef.current)}
-          className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-sage-700 text-clinical-muted transition-colors hover:text-clinical-text"
+          className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-clinical-primary text-clinical-muted transition-colors hover:text-clinical-text"
         >
           <Calendar className="h-4 w-4" aria-hidden="true" />
         </button>

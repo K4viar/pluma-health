@@ -1,3 +1,14 @@
+import {
+  examOrderCommandSchema,
+  examOrderEnableSchema,
+} from "@pluma/contracts/clinical/exam-order-tracking";
+import {
+  prepareDocumentReviewSchema,
+  documentReviewResultSchema,
+  confirmDocumentReviewSchema,
+  confirmDocumentReviewResultSchema,
+  prepareAiPrescriptionReviewSchema,
+} from "@pluma/contracts/clinical/document-review";
 import { UuidString } from "@pluma/contracts/schema";
 import type { Context, Hono } from "hono";
 import { getBunServer } from "@hono/bun";
@@ -10,18 +21,25 @@ import {
   ClinicianAiSettings,
   PublicClinicianAiSettings,
 } from "@pluma/contracts/ai/provider-config";
+import {
+  ScribeDecisionInput,
+  ScribeDecisionResult,
+  ScribeDecisionList,
+} from "@pluma/contracts/ai/scribe-decision";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import type { Permission } from "@pluma/contracts/permissions";
 import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
 import {
-  prescriptionOutputSchema,
   prescriptionPreviewOutputSchema,
   updatePrescriptionInputSchema,
 } from "@pluma/contracts/prescription";
 import { withPrescriptionAmendment } from "@pluma/server-runtime/prescription-amendment";
-import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
+import {
+  ClinicalRequestSession,
+  NativeClinicalService,
+} from "@pluma/server-runtime/native-clinical";
 import {
   encounterAudioReviewTelemetry,
   encounterUncertaintyWave,
@@ -31,8 +49,6 @@ import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/real
 import { YjsSnapshotCommit } from "@pluma/contracts/realtime/yjs-sync";
 import {
   ActiveEncounterState,
-  ApprovePrescriptionInput,
-  ApprovedPrescription,
   ApproveScoreInput,
   ClearActiveEncounterInput,
   RecalculateReviewedScoreInput,
@@ -78,12 +94,31 @@ export function registerNativeEncounterRoutes(
     const session = await input.session(c.req.raw.headers);
     if (!session || session.user.id !== actor.id)
       throw new AppError("Autenticação necessária.", 401);
-    return { sessionId: session.sessionId, actorId: actor.id, encounterId: id(c) };
+    const encounterId = id(c);
+    const result = await input.runtime.runPromiseExit(
+      Effect.flatMap(EncounterCollaboration, (service) =>
+        service.check(actor, encounterId, true, true),
+      ).pipe(Effect.provideService(ClinicalRequestSession, session.sessionId)),
+    );
+    if (Exit.isFailure(result)) throw Cause.squash(result.cause);
+    return {
+      sessionId: session.sessionId,
+      actorId: actor.id,
+      encounterId,
+      choiceAt: result.value.aiChoiceAt ?? null,
+    };
   };
   app.get("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     c.header("Cache-Control", "no-store");
-    return c.json(await delegation.poll(delegationId(c), await owner(c, actor), c.req.raw.signal));
+    const grant = await owner(c, actor);
+    const task = await delegation.poll(delegationId(c), grant, c.req.raw.signal);
+    if (task) {
+      const current = await owner(c, actor);
+      if (current.sessionId !== grant.sessionId || current.choiceAt !== grant.choiceAt)
+        throw new AppError("Sessão de dispositivo encerrada.", 409);
+    }
+    return c.json(task);
   });
   app.post("/api/encounters/:encounterId/device-delegation/:delegationId", async (c) => {
     const actor = await input.actor(c, "clinical:write");
@@ -104,6 +139,8 @@ export function registerNativeEncounterRoutes(
     | NativeClinicalService
   >;
   const execute = async <A, E>(c: Context, work: EncounterWork<A, E>) => {
+    const session = await input.session(c.req.raw.headers);
+    if (!session) throw new AppError("Autenticação necessária.", 401);
     const requested = c.req.query("deviceRequest");
     const isProposal =
       c.req.method === "POST" &&
@@ -119,7 +156,11 @@ export function registerNativeEncounterRoutes(
     if (job) c.header("X-Pluma-Device-Delegation", "attached");
     try {
       const result = await input.runtime.runPromiseExit(
-        job ? Effect.provideService(work, DeviceModelOverrides, job.overrides) : work,
+        Effect.provideService(
+          job ? Effect.provideService(work, DeviceModelOverrides, job.overrides) : work,
+          ClinicalRequestSession,
+          session.sessionId,
+        ),
         { signal: c.req.raw.signal },
       );
       if (Exit.isFailure(result)) throw Cause.squash(result.cause);
@@ -139,6 +180,7 @@ export function registerNativeEncounterRoutes(
       status,
       headers: {
         "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
         ...(c.req.query("deviceRequest") &&
           /^\/api\/encounters\/[^/]+\/(?:scores|rx)\/propose$/u.test(c.req.path) && {
             "X-Pluma-Device-Delegation": "attached",
@@ -163,7 +205,6 @@ export function registerNativeEncounterRoutes(
   });
   app.get("/api/settings/ai/calculator-discovery", async (c) => {
     const actor = await input.actor(c, "clinical:write");
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       CalculatorDiscoveryPreferences,
@@ -183,7 +224,6 @@ export function registerNativeEncounterRoutes(
   });
   app.get("/api/settings/ai/setup", async (c) => {
     await input.actor(c, "clinical:write");
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       AiSetupStatus,
@@ -192,7 +232,6 @@ export function registerNativeEncounterRoutes(
   });
   app.get("/api/settings/ai/services-status", async (c) => {
     const actor = await input.actor(c, "clinical:write");
-    c.header("Cache-Control", "no-store");
     return run(
       c,
       AiServicesStatus,
@@ -298,6 +337,23 @@ export function registerNativeEncounterRoutes(
       ),
     );
   });
+  app.post("/api/encounters/:encounterId/scribe/decisions", async (c) => {
+    const actor = await input.actor(c, "clinical:write"),
+      command = await body(c, ScribeDecisionInput);
+    return run(
+      c,
+      ScribeDecisionResult,
+      Effect.flatMap(EncounterAiService, (s) => s.decideScribe(actor, id(c), command)),
+    );
+  });
+  app.get("/api/encounters/:encounterId/scribe/decisions", async (c) => {
+    const actor = await input.actor(c, "records:read");
+    return run(
+      c,
+      ScribeDecisionList,
+      Effect.flatMap(EncounterAiService, (s) => s.scribeReceipts(actor, id(c))),
+    );
+  });
   app.post("/api/encounters/:encounterId/scores/propose", async (c) => {
     const { actor, encounterId, options } = await proposalInput(c, ScoreProposalInput);
     return run(
@@ -339,48 +395,107 @@ export function registerNativeEncounterRoutes(
       Effect.flatMap(EncounterAiService, (service) => service.proposeRx(actor, encounterId)),
     );
   });
+  app.post("/api/patients/:patientId/exam-tracking/orders/:orderId", async (c) => {
+    const actor = await input.actor(c, "clinical:write"),
+      command = await body(c, examOrderEnableSchema);
+    return c.json(
+      await execute(
+        c,
+        Effect.flatMap(NativeClinicalService, (service) =>
+          service.perform(actor, (r) =>
+            r.examTracking.enable(id(c, "patientId"), id(c, "orderId"), command),
+          ),
+        ),
+      ),
+    );
+  });
+  app.post("/api/patients/:patientId/exam-tracking/items/:itemId", async (c) => {
+    const actor = await input.actor(c, "clinical:write"),
+      command = await body(c, examOrderCommandSchema);
+    return c.json(
+      await execute(
+        c,
+        Effect.flatMap(NativeClinicalService, (service) =>
+          service.perform(actor, (r) =>
+            r.examTracking.command(id(c, "patientId"), id(c, "itemId"), command),
+          ),
+        ),
+      ),
+    );
+  });
+  app.post("/api/document-reviews/prepare", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const command = await body(c, prepareDocumentReviewSchema);
+    const target = command.target,
+      content = command.content;
+    const work =
+      content.kind === "prescription" && target.operation === "amend"
+        ? withPrescriptionAmendment(
+            actor,
+            target.id,
+            {
+              expectedUpdatedAt: target.expectedUpdatedAt,
+              medications: content.medications,
+              notes: content.notes,
+            },
+            (_documents, _current, source, repo) =>
+              repo.documentReviews.prepare(command, source ?? {}),
+          )
+        : Effect.flatMap(NativeClinicalService, (service) =>
+            service.perform(actor, (repo) => repo.documentReviews.prepare(command)),
+          );
+    return run(c, documentReviewResultSchema, work);
+  });
+  app.post("/api/document-reviews/confirm", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const command = await body(c, confirmDocumentReviewSchema);
+    return run(
+      c,
+      confirmDocumentReviewResultSchema,
+      Effect.flatMap(NativeClinicalService, (service) =>
+        service.perform(actor, (repo) => repo.documentReviews.confirm(command)),
+      ),
+      201,
+    );
+  });
+  app.post("/api/encounters/:encounterId/rx/preview", async (c) => {
+    const actor = await input.actor(c, "clinical:write");
+    const command = await body(c, prepareAiPrescriptionReviewSchema);
+    return run(
+      c,
+      documentReviewResultSchema,
+      Effect.flatMap(EncounterAiService, (service) =>
+        service.preparePrescriptionProposal(actor, id(c), command),
+      ),
+    );
+  });
   app.post("/api/prescriptions/:id/preview", async (c) => {
     const actor = await input.actor(c, "clinical:write");
     const command = await body(c, updatePrescriptionInputSchema);
     return run(
       c,
       prescriptionPreviewOutputSchema,
-      withPrescriptionAmendment(actor, id(c, "id"), command, (documents, current, protocol) =>
-        documents.amendmentReview(current, command, protocol?.alerts ?? []),
+      withPrescriptionAmendment(actor, id(c, "id"), command, (documents, current, source) =>
+        documents.amendmentReview(current, command, source?.protocol.alerts ?? []),
       ),
     );
   });
   app.patch("/api/prescriptions/:id", async (c) => {
-    const actor = await input.actor(c, "clinical:write");
-    const command = await body(c, updatePrescriptionInputSchema);
-    return run(
-      c,
-      prescriptionOutputSchema,
-      withPrescriptionAmendment(actor, id(c, "id"), command, (documents, current, protocol) => ({
-        prescription: documents.updatePrescription(current, command, protocol),
-      })),
-    );
+    await input.actor(c, "clinical:write");
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   });
   app.post("/api/encounters/:encounterId/rx/approve", async (c) => {
-    const actor = await input.actor(c, "clinical:write");
-    const command = await body(c, ApprovePrescriptionInput);
-    return run(
-      c,
-      ApprovedPrescription,
-      Effect.flatMap(EncounterAiService, (service) =>
-        service.approvePrescriptionProposal(actor, id(c), command),
-      ),
-      201,
-    );
+    await input.actor(c, "clinical:write");
+    throw new AppError("Revise e confirme o documento antes de registrar.", 409);
   });
   app.post("/api/encounters/:encounterId/yjs/snapshot", async (c) => {
     const actor = await input.actor(c, "clinical:write");
-    const { expectedUpdatedAt } = await body(c, CommitYjsInput);
+    const { expectedUpdatedAt, scribeReceiptIds } = await body(c, CommitYjsInput);
     return run(
       c,
       YjsSnapshotCommit,
       Effect.flatMap(EncounterCollaboration, (service) =>
-        service.commitYjsSnapshot(actor, id(c), expectedUpdatedAt),
+        service.commitYjsSnapshot(actor, id(c), expectedUpdatedAt, scribeReceiptIds),
       ),
       201,
     );

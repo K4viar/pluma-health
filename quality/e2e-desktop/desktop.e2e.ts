@@ -21,8 +21,9 @@ import {
   openMainNavigation,
   setupFirstAdmin,
   signInAsAdmin,
-  vaultRecoveryPassphrase,
+  vaultMasterPassphrase,
 } from "../e2e/helpers";
+import { configureSyntheticProfessional } from "../fixtures/document-review";
 
 const root = resolve(import.meta.dir, "../..");
 const desktop = join(root, "apps/desktop");
@@ -233,6 +234,14 @@ async function openEncounterAndPrint(
   file: string,
 ) {
   await page.goto(origin);
+  await configureSyntheticProfessional(async (path, method, body) => {
+    const response = await page.request.fetch(origin + path, {
+      method,
+      headers: { Origin: origin },
+      ...(body !== undefined && { data: body }),
+    });
+    return new Response(await response.text(), { status: response.status() });
+  });
   await createPatientAndOpen(page, { name: patientName, cpf: "529.982.247-25", sex: "male" });
   await page.getByRole("tab", { name: "Consulta", exact: true }).click();
   const [started] = await Promise.all([
@@ -249,14 +258,35 @@ async function openEncounterAndPrint(
   await page.getByLabel("Indicação clínica").fill("Solicitação sintética para teste.");
   const outsideReason = page.getByLabel("Motivo da emissão fora de atendimento");
   if (await outsideReason.isVisible()) await outsideReason.fill("Emissão sintética para teste.");
+  await page
+    .getByRole("combobox", { name: "Destino do documento", exact: true })
+    .selectOption("paper");
+  await page
+    .getByRole("checkbox", { name: /Conferi o documento oficial com foto e o CPF deste paciente/u })
+    .check();
+  await page
+    .getByRole("checkbox", { name: /Revisei o texto e incluí apenas os dados necessários/u })
+    .check();
   await page.getByRole("button", { name: "Revisar solicitação" }).click();
-  await page.getByRole("button", { name: "Confirmar emissão", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Revisar e emitir solicitação" });
+  await review.getByRole("button", { name: "Confirmar emissão", exact: true }).click();
+  await expect(review).toBeHidden();
   const [print] = await Promise.all([
     app.waitForEvent("window"),
     page.getByRole("link", { name: "Abrir documento e opções de entrega" }).first().click(),
   ]);
   await print.waitForURL("**/print/exam-requests/*");
-  await expect(print.getByText(patientName, { exact: true })).toBeVisible();
+  await expect(
+    print.getByRole("heading", { name: "Solicitação de exames", exact: true }),
+  ).toBeVisible();
+  const document = print.getByText("Paciente: " + patientName, { exact: false });
+  await expect(document).toBeVisible();
+  await expect(document).toContainText("CPF: 52998224725");
+  await expect(document).toContainText("Solicitação sintética para teste.");
+  await expect(print.getByText(/Documento em papel sem assinatura digital/u)).toBeVisible();
+  await expect(
+    print.getByRole("button", { name: "Imprimir cópia em papel (sem validade digital)" }),
+  ).toBeEnabled();
   await expectIsolatedWindow(app, print, origin);
   await checkNavigation(app, print, origin, file);
   await print.close();
@@ -317,6 +347,18 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     );
     await expect(page).toHaveTitle("Pluma Health");
     expect(await app.evaluate(({ Menu }) => Menu.getApplicationMenu() === null)).toBe(true);
+    // DESK-13 baseline: per-process RSS snapshot in the test log. No budget
+    // is asserted until a measured baseline exists on the Windows runner.
+    const appMetrics = await app.evaluate(({ app: host }) =>
+      host.getAppMetrics().map((metric) => ({
+        type: metric.type,
+        pid: metric.pid,
+        workingSetSizeKB: metric.memory.workingSetSize,
+        privateBytesKB: metric.memory.privateBytes ?? null,
+      })),
+    );
+    expect(appMetrics.length).toBeGreaterThan(0);
+    console.log(`pluma-app-metrics ${JSON.stringify(appMetrics)}`);
     await expect(page.getByRole("heading", { name: "Configurar cofre local" })).toBeVisible();
     expect(
       await page.evaluate(async () => {
@@ -361,6 +403,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     );
 
     await page.goto(origin + "/settings?section=telemetry");
+    await page.getByText("Detalhes técnicos desta sessão", { exact: true }).click();
     await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();
     const usage = page.getByRole("checkbox", { name: /Estatísticas de utilização/ });
     await expect(usage).not.toBeChecked();
@@ -374,7 +417,7 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       const list = page.getByRole("navigation", { name: "Funções clínicas locais" });
       await expect(list.getByRole("button")).toHaveCount(5);
       const detail = page.getByRole("region", { name: "Leitura de laudos" });
-      await expect(detail.getByText("Não instalado", { exact: true })).toBeVisible();
+      await expect(detail.getByText("Disponível para instalar", { exact: true })).toBeVisible();
       await expect(detail.getByRole("button", { name: /Instalar/u })).toBeEnabled();
       await page.getByText("Local de instalação", { exact: true }).click();
       await page.getByLabel("Pasta dos recursos").fill(join(directory, "OneDrive", "Pluma Health"));
@@ -406,6 +449,77 @@ test("Electron serves its clinical workspace and stops its whole host when the m
     await events.connected;
     await checkNavigation(app, page, origin, localFile);
     expect(app.windows()).toHaveLength(1);
+    await app.evaluate(({ dialog }) => {
+      type RecordedPrompt = {
+        title?: string;
+        message?: string;
+        detail?: string;
+        buttons?: string[];
+      };
+      const prompts: RecordedPrompt[] = [];
+      let nextResponse = 0;
+      Reflect.set(globalThis, "plumaClosePromptState", {
+        prompts,
+        setNextResponse: (value: number) => {
+          nextResponse = value;
+        },
+      });
+      dialog.showMessageBox = (arg0: unknown, arg1?: unknown) => {
+        const value = arg1 ?? arg0;
+        if (typeof value === "object" && value !== null) {
+          const title: unknown = Reflect.get(value, "title");
+          const message: unknown = Reflect.get(value, "message");
+          const detail: unknown = Reflect.get(value, "detail");
+          const buttons: unknown = Reflect.get(value, "buttons");
+          prompts.push({
+            ...(typeof title === "string" ? { title } : {}),
+            ...(typeof message === "string" ? { message } : {}),
+            ...(typeof detail === "string" ? { detail } : {}),
+            ...(Array.isArray(buttons) && buttons.every((item) => typeof item === "string")
+              ? { buttons: [...buttons] }
+              : {}),
+          });
+        } else {
+          prompts.push({});
+        }
+        return Promise.resolve({ response: nextResponse, checkboxChecked: false });
+      };
+    });
+
+    // First close attempt with an active second session must warn and stay open on Cancel.
+    await (
+      await app.browserWindow(page)
+    ).evaluate((window) => {
+      window.close();
+    });
+    const readPrompts = () =>
+      app.evaluate(() => {
+        const state: unknown = Reflect.get(globalThis, "plumaClosePromptState");
+        if (typeof state !== "object" || state === null) return [];
+        const prompts: unknown = Reflect.get(state, "prompts");
+        return Array.isArray(prompts) ? prompts : [];
+      });
+    await expect.poll(async () => (await readPrompts()).length).toBe(1);
+    const [recordedPrompt]: unknown[] = await readPrompts();
+    expect(recordedPrompt).toMatchObject({
+      title: "Encerrar servidor local?",
+      buttons: ["Cancelar", "Encerrar servidor e desconectar"],
+    });
+    const detail: unknown =
+      typeof recordedPrompt === "object" && recordedPrompt !== null
+        ? Reflect.get(recordedPrompt, "detail")
+        : "";
+    expect(typeof detail === "string" ? detail : "").toContain("2 sessões ativas");
+    expect(app.windows()).toHaveLength(1);
+    expect((await page.request.get(origin + "/healthz")).ok()).toBe(true);
+
+    // Confirming shutdown closes the host and disconnects active WebSocket clients cleanly.
+    await app.evaluate(() => {
+      const state: unknown = Reflect.get(globalThis, "plumaClosePromptState");
+      if (typeof state !== "object" || state === null) return;
+      const setNext: unknown = Reflect.get(state, "setNextResponse");
+      if (typeof setNext === "function") setNext(1);
+    });
     const [closed] = await Promise.all([
       events.closed,
       app.waitForEvent("close"),
@@ -442,10 +556,10 @@ test("Electron serves its clinical workspace and stops its whole host when the m
       const reopenedOrigin = new URL(reopenedPage.url()).origin;
       await reopenedPage
         .getByLabel("Senha mestra do cofre", { exact: true })
-        .fill(vaultRecoveryPassphrase);
+        .fill(vaultMasterPassphrase);
       const [unlocked] = await Promise.all([
         reopenedPage.waitForResponse(reopenedOrigin + "/api/vault/unlock"),
-        reopenedPage.getByRole("button", { name: "Abrir cofre", exact: true }).click(),
+        reopenedPage.getByRole("button", { name: "Destrancar cofre", exact: true }).click(),
       ]);
       expect(unlocked.ok()).toBe(true);
       await signInAsAdmin(reopenedPage, reopenedOrigin);

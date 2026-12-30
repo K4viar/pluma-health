@@ -17,6 +17,8 @@ dependencies and the following bundled materials retain their respective terms.
   Canvas port (`OxynActivityView.kt`) are adapted from
   [oxyn](https://oxyn.space) (`lokidotdev/oxyn-frontend`) under the
   [MIT License](licenses/Oxyn-MIT.txt).
+- The desktop main-process bundle inlines [Effect](https://effect.website) under the
+  [MIT License](licenses/Effect-MIT.txt); the npm distribution itself is not shipped.
 
 - Windows x64 packages include Microsoft Visual C++ Redistributable app-local DLLs from a
   licensed Visual Studio build toolchain, subject to Microsoft's redistribution terms.

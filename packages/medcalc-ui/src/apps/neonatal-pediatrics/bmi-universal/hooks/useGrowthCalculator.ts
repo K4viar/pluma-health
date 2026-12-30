@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { parsePositiveNumber } from "@pluma/medcalc-core/shared/lib/numbers";
 import type {
   Sex,
   Population,
@@ -10,10 +9,12 @@ import {
   evaluateBmiUniversal,
 } from "@pluma/medcalc-core/apps/neonatal-pediatrics/bmi-universal/calculate";
 import { useAsyncClinicalEvaluation } from "../../../../shared/components/calculator/index";
-import { buildBmiEvaluationInput } from "../form";
-import { fromIsoDate } from "@pluma/medcalc-core/shared/lib/civilDate";
+import { buildBmiEvaluationInput, validateBmiDates, validateBmiMeasurementNumber } from "../form";
 
 export function useGrowthCalculator(options?: { today?: Date }) {
+  const todayDate = useMemo(() => options?.today ?? new Date(), [options?.today]);
+  const today = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, "0")}-${String(todayDate.getDate()).padStart(2, "0")}`;
+
   const [weight, setWeight] = useState("");
   const [height, setHeight] = useState("");
   const [headCirc, setHeadCirc] = useState("");
@@ -22,21 +23,20 @@ export function useGrowthCalculator(options?: { today?: Date }) {
     "adult" | "pediatric" | "olderAdult" | "prepregnancy" | ""
   >("");
   const [birthDate, setBirthDate] = useState("");
+  const [measurementDate, setMeasurementDate] = useState(today);
   const [population, setPopulation] = useState<Population>("standard");
   const [chartType, setChartType] = useState<MeasurementType>("bmi");
   const [displayMode, setDisplayMode] = useState<"percentile" | "zscore">("percentile");
   const [shouldShowHelp, setShowHelp] = useState(false);
 
-  const todayDate = useMemo(() => options?.today ?? new Date(), [options?.today]);
-
-  const today = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, "0")}-${String(todayDate.getDate()).padStart(2, "0")}`;
-  const ageError =
-    birthDate && (!fromIsoDate(birthDate) || birthDate > today)
-      ? "Informe uma data de nascimento válida, até a data de hoje."
-      : null;
+  const { ageError, measurementDateError } = validateBmiDates(birthDate, measurementDate, today);
+  const effectiveMeasurementDateError = patientMode === "pediatric" ? measurementDateError : null;
   const applicabilityInput = useMemo(
-    () => (!birthDate || ageError ? null : { birthDate, referenceDate: today, population }),
-    [birthDate, ageError, today, population],
+    () =>
+      !birthDate || ageError || effectiveMeasurementDateError
+        ? null
+        : { birthDate, referenceDate: measurementDate, population },
+    [birthDate, ageError, effectiveMeasurementDateError, measurementDate, population],
   );
   const { evaluation: applicabilityEvaluation, isLoading: isCheckingApplicability } =
     useAsyncClinicalEvaluation(evaluateBmiApplicability, applicabilityInput);
@@ -47,11 +47,17 @@ export function useGrowthCalculator(options?: { today?: Date }) {
   const effectiveChartType = chartType === "headCircumference" && isPcDisabled ? "bmi" : chartType;
 
   const input = useMemo(() => {
-    if (!patientMode || !sex || (patientMode === "pediatric" && !birthDate)) return null;
+    if (
+      !patientMode ||
+      !sex ||
+      (patientMode === "pediatric" && (!birthDate || effectiveMeasurementDateError))
+    )
+      return null;
     return buildBmiEvaluationInput({
       adultReference: patientMode === "pediatric" ? "adult" : patientMode,
       applicability,
       birthDate,
+      ...(patientMode === "pediatric" ? { measurementDate } : {}),
       chartType: effectiveChartType,
       headCirc,
       height,
@@ -62,6 +68,8 @@ export function useGrowthCalculator(options?: { today?: Date }) {
   }, [
     applicability,
     birthDate,
+    measurementDate,
+    effectiveMeasurementDateError,
     effectiveChartType,
     headCirc,
     height,
@@ -76,10 +84,14 @@ export function useGrowthCalculator(options?: { today?: Date }) {
   );
   const result = evaluation?.ok ? evaluation.value : null;
 
-  const isInvalidWeight = weight.trim() !== "" && parsePositiveNumber(weight) === null;
-  const isInvalidHeight = height.trim() !== "" && parsePositiveNumber(height) === null;
-  const isInvalidHeadCirc =
-    !isPcDisabled && headCirc.trim() !== "" && parsePositiveNumber(headCirc) === null;
+  const weightError = validateBmiMeasurementNumber(weight, "Peso");
+  const heightError = validateBmiMeasurementNumber(height, "Altura/Comprimento");
+  const headCircError = isPcDisabled
+    ? undefined
+    : validateBmiMeasurementNumber(headCirc, "Perímetro Cefálico");
+  const isInvalidWeight = weightError !== undefined;
+  const isInvalidHeight = heightError !== undefined;
+  const isInvalidHeadCirc = headCircError !== undefined;
   const evaluationReason =
     evaluation && !evaluation.ok
       ? evaluation.reason
@@ -94,6 +106,7 @@ export function useGrowthCalculator(options?: { today?: Date }) {
     setSex("");
     setPatientMode("");
     setBirthDate("");
+    setMeasurementDate(today);
     setPopulation("standard");
     setChartType("bmi");
   };
@@ -106,22 +119,29 @@ export function useGrowthCalculator(options?: { today?: Date }) {
       if (mode !== "pediatric") setPopulation("standard");
       setPatientMode(mode);
       setBirthDate("");
+      setMeasurementDate(today);
       setHeadCirc("");
       setSex("");
     },
     weight,
+    weightError,
     isInvalidWeight,
     setWeight,
     height,
+    heightError,
     isInvalidHeight,
     setHeight,
     headCirc,
+    headCircError,
     isInvalidHeadCirc,
     setHeadCirc,
     sex,
     setSex,
     birthDate,
     setBirthDate,
+    measurementDate,
+    setMeasurementDate,
+    measurementDateError: effectiveMeasurementDateError,
     population,
     setPopulation,
     chartType: effectiveChartType,

@@ -1,8 +1,21 @@
+import { currentLabTimeline, labReceipt } from "./lab-readers";
+import {
+  labAvailableAt,
+  latestLabsByAnalyte,
+  listPatientLabTimeline,
+} from "@pluma/projections/longitudinal";
+import { labUnitCompatible } from "@pluma/contracts/clinical/lab-measurement";
+import type { CarePlanCommand } from "@pluma/contracts/clinical/care-plan";
+import { carePlanView, updateCarePlan, requireUnconflicted } from "./care-plan";
+import { buildReturnReview } from "./return-review";
+import { examTrackingPending } from "./exam-order-tracking";
 import { createHash, randomBytes } from "node:crypto";
 import { Record as EffectRecord, Schema } from "effect";
 import type { ClinicalRecord, ClinicalEntity } from "@pluma/clinical-facts/record";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import { NativePatientSchema } from "@pluma/contracts/native-patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { foldPtBr } from "@pluma/shared/text";
 import type {
   ApiKeyRecord,
   CreateApiKeyInput,
@@ -19,7 +32,10 @@ import type {
   UpsertPatientExtendedProfileInput,
 } from "@pluma/contracts/clinical/workspace-ops";
 import { readNativePatient, projectionKindNamespace } from "@pluma/projections/patient";
-import { listClinicalRecords } from "@pluma/projections/record";
+import {
+  listClinicalRecords,
+  listClinicalRecordsIncludingDeleted,
+} from "@pluma/projections/record";
 import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
@@ -42,15 +58,66 @@ const restoreEvents = {
 type TombstoneKind = keyof typeof restoreEvents;
 type MissingField = "birth" | "address" | "phone" | "email";
 
-function searchable(text: string) {
-  return text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("pt-BR");
+function addMissingFields(
+  totals: Record<MissingField, number>,
+  missing: Record<MissingField, boolean>,
+) {
+  if (missing.birth) totals.birth++;
+  if (missing.address) totals.address++;
+  if (missing.phone) totals.phone++;
+  if (missing.email) totals.email++;
 }
+
+const searchable = foldPtBr;
 
 function timeOrder(a: { createdAt: string }, b: { createdAt: string }) {
   return b.createdAt.localeCompare(a.createdAt);
+}
+
+const overdueEncounterCutoff = () => Date.now() - 24 * 60 * 60 * 1000;
+
+function overdueEncounterItem(
+  entity: ClinicalEntity<"consultation">,
+  since: number,
+): PendingItem | null {
+  if (entity.status !== "in_progress" || !(Date.parse(entity.startedAt) < since)) return null;
+  return {
+    id: entity.id,
+    title: "Atendimento em aberto há mais de 24 horas",
+    description: "",
+    area: "clinical",
+    status: "open",
+    priority: "high",
+    assigneeUserId: entity.createdByUserId,
+    patientId: entity.patientId,
+    consultationId: entity.id,
+    dueAt: null,
+    createdByUserId: entity.createdByUserId,
+    createdAt: entity.createdAt,
+    updatedAt: entity.updatedAt,
+  };
+}
+
+function unlinkedAppointmentItem({
+  entity,
+  actor,
+}: ClinicalRecord<"appointment">): PendingItem | null {
+  if (entity.status !== "scheduled" || entity.patientId) return null;
+  return {
+    id: entity.id,
+    title: "Agendamento sem paciente vinculado",
+    description: entity.patientName,
+    area: "schedule",
+    status: "open",
+    priority: "medium",
+    assigneeUserId: entity.clinicianUserId ?? null,
+    patientId: null,
+    consultationId: null,
+    dueAt: entity.startsAt,
+    createdByUserId: actor.id,
+    createdAt: entity.createdAt,
+    updatedAt: entity.updatedAt,
+  };
 }
 
 function publicKey({ tokenHash: _, ...key }: ApiKeyRecord) {
@@ -96,11 +163,14 @@ export function verifyApiKey(vault: Vault, bearerToken: string) {
 }
 
 const rule = () => ({ onReceive: true, open15m: false, open1h: false });
+const decodePatient = Schema.decodeUnknownSync(NativePatientSchema);
 
 export class NativeWorkspaceOps {
   constructor(readonly context: ClinicalContext) {}
 
   listGroups() {
+    if (!roleHasPermission(this.context.actor.role, "records:read"))
+      throw new AppError("Permissão insuficiente.", 403);
     return this.context
       .list("patientGroup")
       .map(({ entity }) => entity)
@@ -202,9 +272,41 @@ export class NativeWorkspaceOps {
     );
   }
 
+  carePlan(patientId: string) {
+    const record = this.context.find("patientExtended", patientId);
+    return carePlanView(
+      this.getExtendedProfile(patientId),
+      record?.revision.head ?? null,
+      Boolean(record && this.context.vault.readStreamConflict(record.streamId)),
+    );
+  }
+  confirmCarePlan(patientId: string, command: CarePlanCommand) {
+    return updateCarePlan(this.context, this.getExtendedProfile(patientId), command);
+  }
+  returnReview(patientId: string, consultationId: string) {
+    return buildReturnReview(
+      this.context,
+      patientId,
+      consultationId,
+      this.carePlan(patientId),
+      this.listPendingItems({ patientId, status: "open" }),
+    );
+  }
+  reviewedExtendedProfile(patientId: string) {
+    const record = this.context.find("patientExtended", patientId);
+    if (record) requireUnconflicted(this.context, record.streamId);
+    return this.getExtendedProfile(patientId);
+  }
   upsertExtendedProfile(patientId: string, input: UpsertPatientExtendedProfileInput) {
     const previous = this.getExtendedProfile(patientId);
     this.context.expected(previous.updatedAt, input.expectedUpdatedAt);
+    const record = this.context.find("patientExtended", patientId);
+    if (record) requireUnconflicted(this.context, record.streamId);
+    if (
+      input.careGoals &&
+      this.context.intent(input.careGoals) !== this.context.intent(previous.careGoals)
+    )
+      throw new AppError("Confirme a alteração de metas no plano longitudinal.", 409);
     const fields = {
       cns: input.cns ?? previous.cns,
       maritalStatus: input.maritalStatus ?? previous.maritalStatus,
@@ -272,33 +374,35 @@ export class NativeWorkspaceOps {
       .flatMap(({ entity }) => (entity.archivedAt ? [entity.patientId] : []));
   }
 
-  private activePatients() {
+  private visitActivePatients(
+    visit: (
+      patient: typeof NativePatientSchema.Type,
+      missing: Record<MissingField, boolean>,
+    ) => void,
+  ) {
     const profiles = new Map(
       this.context.list("patientExtended").map(({ entity }) => [entity.patientId, entity]),
     );
-    return this.context.vault
-      .readProjections(projectionKindNamespace, "patient")
-      .flatMap(({ projection }) => {
-        const patient = Schema.decodeUnknownSync(NativePatientSchema)(projection.value);
-        const profile = profiles.get(patient.id);
-        if (profile?.archivedAt) return [];
-        const missing: Record<MissingField, boolean> = {
+    for (const { projection } of this.context.vault.readProjections(
+      projectionKindNamespace,
+      "patient",
+    )) {
+      const patient = decodePatient(projection.value);
+      const profile = profiles.get(patient.id);
+      if (!profile?.archivedAt) {
+        visit(patient, {
           birth: !patient.dateOfBirth,
           address: !patient.address.trim(),
           phone: !patient.phone.trim() && !profile?.additionalPhones.length,
           email: !patient.email.trim(),
-        };
-        return [{ patient, missing }];
-      });
+        });
+      }
+    }
   }
 
   completenessSummary() {
     const totals = { birth: 0, address: 0, phone: 0, email: 0 };
-    for (const { missing } of this.activePatients()) {
-      for (const field of ["birth", "address", "phone", "email"] as const) {
-        if (missing[field]) totals[field]++;
-      }
-    }
+    this.visitActivePatients((_, missing) => addMissingFields(totals, missing));
     return totals;
   }
 
@@ -307,12 +411,18 @@ export class NativeWorkspaceOps {
     order: "recent" | "name";
     groupId?: string;
     missing?: MissingField;
+    includeCompleteness?: boolean;
     offset: number;
     limit: number;
   }) {
-    const groups = this.listGroups();
-    const group = groups.find((groupLocal) => groupLocal.id === input.groupId);
+    const canReadClinical = roleHasPermission(this.context.actor.role, "records:read");
+    if (input.groupId && !canReadClinical) throw new AppError("Permissão insuficiente.", 403);
     const term = searchable(input.search.trim());
+    // Group records are only needed to resolve a group filter or a
+    // group-name search match; the plain directory page skips decrypting
+    // them. Clinical groups stay hidden from roles without clinical read access.
+    const groups = canReadClinical && (input.groupId || term) ? this.listGroups() : [];
+    const group = groups.find((groupLocal) => groupLocal.id === input.groupId);
     const groupMatches = new Set(
       groups
         .filter(({ name }) => searchable(name).includes(term))
@@ -320,19 +430,24 @@ export class NativeWorkspaceOps {
     );
     const selected = new Set(group?.patientIds);
     const digits = /^[\d\s()+.-]+$/u.test(term) ? term.replace(/\D/gu, "") : "";
-    const patients = this.activePatients()
-      .filter(
-        ({ patient, missing }) =>
-          (!input.groupId || selected.has(patient.id)) &&
-          (!input.missing || missing[input.missing]) &&
-          (!term ||
-            groupMatches.has(patient.id) ||
-            searchable(patient.fullName).includes(term) ||
-            (digits &&
-              (patient.documentId.includes(digits) ||
-                patient.phone.replace(/\D/gu, "").includes(digits)))),
+    const totals = input.includeCompleteness
+      ? { birth: 0, address: 0, phone: 0, email: 0 }
+      : undefined;
+    const patients: (typeof NativePatientSchema.Type)[] = [];
+    this.visitActivePatients((patient, missing) => {
+      if (totals) addMissingFields(totals, missing);
+      if (
+        (!input.groupId || selected.has(patient.id)) &&
+        (!input.missing || missing[input.missing]) &&
+        (!term ||
+          groupMatches.has(patient.id) ||
+          searchable(patient.fullName).includes(term) ||
+          (digits &&
+            (patient.documentId.includes(digits) ||
+              patient.phone.replace(/\D/gu, "").includes(digits))))
       )
-      .map(({ patient }) => patient);
+        patients.push(patient);
+    });
     patients.sort(
       (a, b) =>
         (input.order === "name"
@@ -342,57 +457,35 @@ export class NativeWorkspaceOps {
     return {
       patients: patients.slice(input.offset, input.offset + input.limit),
       total: patients.length,
+      ...(totals ? { completeness: totals } : {}),
     };
   }
 
-  private automaticPendingItems(): PendingItem[] {
-    const archived = new Set(this.listArchivedPatientIds());
-    const since = Date.now() - 24 * 60 * 60 * 1000;
-    const consultations = this.context.list("consultation").flatMap(({ entity }) =>
-      entity.status === "in_progress" &&
-      Date.parse(entity.startedAt) < since &&
-      !archived.has(entity.patientId)
-        ? [
-            {
-              id: entity.id,
-              title: "Atendimento em aberto há mais de 24 horas",
-              description: "",
-              area: "clinical" as const,
-              status: "open" as const,
-              priority: "high" as const,
-              assigneeUserId: entity.createdByUserId,
-              patientId: entity.patientId,
-              consultationId: entity.id,
-              dueAt: null,
-              createdByUserId: entity.createdByUserId,
-              createdAt: entity.createdAt,
-              updatedAt: entity.updatedAt,
-            },
-          ]
-        : [],
+  private patientIsArchived(patientId: string) {
+    return listClinicalRecords(this.context.vault, "patientExtended", patientId).some(
+      ({ entity }) => entity.archivedAt,
     );
-    const appointments = this.context.list("appointment").flatMap(({ entity, actor }) =>
-      entity.status === "scheduled" && !entity.patientId
-        ? [
-            {
-              id: entity.id,
-              title: "Agendamento sem paciente vinculado",
-              description: entity.patientName,
-              area: "schedule" as const,
-              status: "open" as const,
-              priority: "medium" as const,
-              assigneeUserId: entity.clinicianUserId ?? null,
-              patientId: null,
-              consultationId: null,
-              dueAt: entity.startsAt,
-              createdByUserId: actor.id,
-              createdAt: entity.createdAt,
-              updatedAt: entity.updatedAt,
-            },
-          ]
-        : [],
-    );
-    return [...consultations, ...appointments];
+  }
+
+  private automaticPendingItems(patientId?: string): PendingItem[] {
+    // Archived patients can still have explicit pending items, but never
+    // inferred ones. A patient filter cannot match an unlinked appointment.
+    if (patientId && this.patientIsArchived(patientId)) return [];
+    const archived = patientId ? null : new Set(this.listArchivedPatientIds());
+    const since = overdueEncounterCutoff();
+    const items: PendingItem[] = [];
+    for (const { entity } of listClinicalRecords(this.context.vault, "consultation", patientId)) {
+      if (archived?.has(entity.patientId)) continue;
+      const item = overdueEncounterItem(entity, since);
+      if (item) items.push(item);
+    }
+    if (!patientId) {
+      for (const record of this.context.list("appointment")) {
+        const item = unlinkedAppointmentItem(record);
+        if (item) items.push(item);
+      }
+    }
+    return items;
   }
 
   listPendingItems(
@@ -403,11 +496,27 @@ export class NativeWorkspaceOps {
       patientId?: string;
     } = {},
   ) {
-    const records = this.context.listIncludingDeleted("pendingItem");
+    const records = listClinicalRecordsIncludingDeleted(
+      this.context.vault,
+      "pendingItem",
+      filter.patientId,
+    );
     const existing = new Set(records.map(({ entityId }) => entityId));
+    const tracked = examTrackingPending(this.context, filter.patientId);
+    const ids = new Set(tracked.map((item) => item.id));
     const rows = [
-      ...records.filter(({ deleted }) => !deleted).map(({ entity }) => entity),
-      ...this.automaticPendingItems().filter(({ id }) => !existing.has(id)),
+      ...tracked,
+      ...records
+        .filter(({ deleted, entityId }) => !deleted && !ids.has(entityId))
+        .map(({ entity }) => entity),
+      // A materialized override (even a tombstone) takes precedence by ID
+      // globally, including when an operator moved it to a different patient.
+      ...this.automaticPendingItems(filter.patientId).filter(
+        ({ id }) =>
+          !ids.has(id) &&
+          !existing.has(id) &&
+          (!filter.patientId || !this.context.find("pendingItem", id)),
+      ),
     ];
 
     const term = searchable(filter.search?.trim() ?? "");
@@ -418,6 +527,15 @@ export class NativeWorkspaceOps {
       this.context.actor.role === "admin"
         ? ["schedule", "administrative"]
         : ["clinical", "documentation"];
+    const patientNameCache = new Map<string, string>();
+    const patientName = (patientId: string | null) => {
+      if (!patientId) return "";
+      const cached = patientNameCache.get(patientId);
+      if (cached !== undefined) return cached;
+      const name = readNativePatient(this.context.vault, patientId)?.fullName ?? "";
+      patientNameCache.set(patientId, name);
+      return name;
+    };
     return rows
       .filter(
         (item) =>
@@ -427,14 +545,7 @@ export class NativeWorkspaceOps {
           (filter.scope !== "area" || areas.includes(item.area)) &&
           (!term ||
             searchable(
-              [
-                item.title,
-                item.description,
-                item.area,
-                item.patientId
-                  ? readNativePatient(this.context.vault, item.patientId)?.fullName
-                  : "",
-              ].join(" "),
+              [item.title, item.description, item.area, patientName(item.patientId)].join(" "),
             ).includes(term)),
       )
       .toSorted(timeOrder);
@@ -466,11 +577,23 @@ export class NativeWorkspaceOps {
   }
 
   private pendingItem(id: string) {
+    if (this.context.find("examOrderItem", id))
+      throw new AppError("Use o acompanhamento do exame para alterar esta pendência.", 409);
     const record = this.context.find("pendingItem", id);
     if (record && !record.deleted) return record.entity;
-    const detected = !record && this.automaticPendingItems().find((item) => item.id === id);
-    if (!detected) throw new AppError("Pendência não encontrada.", 404);
-    return detected;
+    if (!record) {
+      const consultation = this.context.find("consultation", id);
+      if (consultation && !consultation.deleted) {
+        const item = overdueEncounterItem(consultation.entity, overdueEncounterCutoff());
+        if (item && !this.patientIsArchived(consultation.entity.patientId)) return item;
+      }
+      const appointment = this.context.find("appointment", id);
+      if (appointment && !appointment.deleted) {
+        const item = unlinkedAppointmentItem(appointment);
+        if (item) return item;
+      }
+    }
+    throw new AppError("Pendência não encontrada.", 404);
   }
 
   updatePendingItem(
@@ -514,6 +637,17 @@ export class NativeWorkspaceOps {
     if (record.deleted) return;
     if (record.entity.status === "in_progress")
       throw new AppError("Conclua o atendimento antes de enviar o agendamento à lixeira.", 409);
+    if (record.entity.status === "completed")
+      throw new AppError("Não é possível enviar à lixeira um agendamento já concluído.", 409);
+    if (
+      listClinicalRecordsIncludingDeleted(this.context.vault, "consultation").some(
+        ({ entity }) => entity.appointmentId === id,
+      )
+    )
+      throw new AppError(
+        "Não é possível enviar à lixeira um agendamento vinculado a um atendimento.",
+        409,
+      );
     this.context.save(
       "appointment",
       id,
@@ -637,7 +771,11 @@ export class NativeWorkspaceOps {
   }
 
   listTrash(filter: { entityType?: TrashEntityType; search?: string } = {}): TrashItemSummary[] {
-    this.context.writePermission();
+    const canWriteClinical = roleHasPermission(this.context.actor.role, "clinical:write");
+    if (!canWriteClinical) {
+      if (filter.entityType !== "appointment") throw new AppError("Permissão insuficiente.", 403);
+      this.context.writePermission("appointment");
+    }
     const kinds = EffectRecord.keys(restoreEvents);
     const summarize = (record: ClinicalRecord<TombstoneKind>): TrashItemSummary => {
       const { entity } = record;
@@ -716,6 +854,8 @@ export class NativeWorkspaceOps {
   }
 
   restoreFromTrash(entityType: TrashEntityType, entityId: string) {
+    if (entityType === "pendingItem" && this.context.find("examOrderItem", entityId))
+      throw new AppError("Este item pertence ao acompanhamento de exames.", 409);
     if (entityType === "patient") {
       this.restoreArchivedPatient(entityId);
       return;
@@ -941,6 +1081,9 @@ export class NativeWorkspaceOps {
   }
 
   caseSummary(patientId: string) {
+    return this.prepareCaseSummary(patientId).summary;
+  }
+  prepareCaseSummary(patientId: string) {
     this.context.writePermission();
     const patient = this.context.patient(patientId);
     const summary = this.context.find("clinicalSummary", patientId)?.entity;
@@ -984,51 +1127,51 @@ export class NativeWorkspaceOps {
       .map(({ entity }) => entity)
       .filter(({ takenAt }) => Date.parse(takenAt) <= Date.now())
       .toSorted((a, b) => Date.parse(b.takenAt) - Date.parse(a.takenAt))[0];
-    const labs = this.context
-      .list("labResult", patientId)
-      .map(({ entity }) => entity)
-      .filter(({ measuredAt }) => Date.parse(measuredAt) <= Date.now())
-      .toSorted((a, b) => Date.parse(b.measuredAt) - Date.parse(a.measuredAt));
-    const analytes = new Set<string>();
-    const latestLabs = labs.filter(({ analyte }) => {
-      const key = searchable(analyte);
-      if (analytes.has(key)) return false;
-      analytes.add(key);
-      return true;
-    });
+    const now = Date.now();
+    const timeline = currentLabTimeline(listPatientLabTimeline(this.context.vault, patientId));
+    const labs = timeline
+      .filter((entry) => labAvailableAt(entry, now))
+      .map(({ lab, latest }) => ({ ...lab, latest }));
+    const latestLabs = [...latestLabsByAnalyte(labs, (lab) => lab.latest).values()];
     const encounters = this.context
       .list("consultation", patientId)
       .map(({ entity }) => entity)
       .toSorted(timeOrder);
     return {
-      ageYears,
-      sex: patient.sexGender,
-      activeProblems: scrub(summary?.activeProblems ?? ""),
-      allergies: scrub(summary?.allergies ?? ""),
-      medications: scrub(summary?.currentMedications ?? ""),
-      latestVitals: vital
-        ? {
-            bloodPressure: /^\s*\d{1,3}\s*\/\s*\d{1,3}\s*$/u.test(vital.bloodPressure)
-              ? vital.bloodPressure
-              : "",
-            heartRateBpm: vital.heartRateBpm,
-            respiratoryRateBpm: vital.respiratoryRateBpm ?? null,
-            weightKg: vital.weightKg,
-            heightCm: vital.heightCm,
-            bmi: vital.bmi,
-            temperatureC: vital.temperatureC,
-            oxygenSaturationPercent: vital.oxygenSaturationPercent,
-          }
-        : null,
-      latestLabs: latestLabs.flatMap((lab) =>
-        typeof lab.value === "number" && lab.unit
-          ? [{ analyte: scrub(lab.analyte), value: lab.value, unit: scrub(lab.unit) }]
-          : [],
-      ),
-      encounters: encounters.map(({ status, modality }) => ({
-        status,
-        modality: modality ?? null,
-      })),
+      labSource: labReceipt(this.context, patientId, timeline),
+      summary: {
+        ageYears,
+        sex: patient.sexGender,
+        activeProblems: scrub(summary?.activeProblems ?? ""),
+        allergies: scrub(summary?.allergies ?? ""),
+        medications: scrub(summary?.currentMedications ?? ""),
+        latestVitals: vital
+          ? {
+              bloodPressure: /^\s*\d{1,3}\s*\/\s*\d{1,3}\s*$/u.test(vital.bloodPressure)
+                ? vital.bloodPressure
+                : "",
+              heartRateBpm: vital.heartRateBpm,
+              respiratoryRateBpm: vital.respiratoryRateBpm ?? null,
+              weightKg: vital.weightKg,
+              heightCm: vital.heightCm,
+              bmi: vital.bmi,
+              temperatureC: vital.temperatureC,
+              oxygenSaturationPercent: vital.oxygenSaturationPercent,
+            }
+          : null,
+        latestLabs: latestLabs.flatMap((lab) =>
+          lab &&
+          typeof lab.value === "number" &&
+          lab.unit &&
+          labUnitCompatible(lab.analyte, lab.value, lab.unit)
+            ? [{ analyte: scrub(lab.analyte), value: lab.value, unit: scrub(lab.unit) }]
+            : [],
+        ),
+        encounters: encounters.map(({ status, modality }) => ({
+          status,
+          modality: modality ?? null,
+        })),
+      },
     };
   }
   recordCaseExport(patientId: string) {

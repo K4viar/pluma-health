@@ -7,6 +7,7 @@ import {
   SimpleCalculatorApp,
   leanFormLoader,
   useLeanDescriptor,
+  CalculatorLoadingInline,
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluateOpioidConversion } from "@pluma/medcalc-core/apps/pharmacology-dosing-conversions/drug-conversions/modes/conversao-de-opioides/calculate";
@@ -43,7 +44,7 @@ export default function App({ meta }: CalculatorAppProps) {
         </CalculatorNote>
       ) : (
         <CalculatorNote tone="neutral">
-          <output>Carregando tabela de opioides…</output>
+          <CalculatorLoadingInline>Carregando tabela de opioides…</CalculatorLoadingInline>
         </CalculatorNote>
       )}
     </CalculatorCanvas>

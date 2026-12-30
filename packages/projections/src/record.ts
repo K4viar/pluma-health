@@ -23,9 +23,11 @@ const RecordSchema = Schema.Struct({
   deleted: Schema.Boolean,
   lastType: Schema.String,
 });
+const decodeRecord = Schema.decodeUnknownSync(RecordSchema, { onExcessProperty: "error" });
+
 export function decodeClinicalRecord(value: unknown): ClinicalRecord {
   try {
-    const record = Schema.decodeUnknownSync(RecordSchema, { onExcessProperty: "error" })(value);
+    const record = decodeRecord(value);
     return { ...record, entity: parseClinicalEntity(record.kind, record.entity) };
   } catch {
     throw new ClinicalFactError("invalid-fact");

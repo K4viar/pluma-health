@@ -632,3 +632,17 @@ test("JSON Schema exports object inputs and Standard Schema enforces the origina
     issues: [{ message: "Alertas bloqueantes exigem uma proposta bloqueada." }],
   });
 });
+
+test("toJsonSchema caches by identity without sharing mutable documents", () => {
+  const schema = Schema.Struct({ nome: Schema.String });
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Narrowing the generated document for mutation checks.
+  const first = toJsonSchema(schema) as unknown as { properties: Record<string, unknown> };
+  first.properties.injected = { type: "string" };
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Narrowing the generated document for mutation checks.
+  const second = toJsonSchema(schema) as unknown as { properties: Record<string, unknown> };
+  expect(second.properties).not.toHaveProperty("injected");
+  expect(second).toEqual(
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Comparing generated documents structurally.
+    toJsonSchema(schema) as unknown as typeof second,
+  );
+});

@@ -14,6 +14,7 @@ import {
   CalculatorChartPanel,
   CalculatorNote,
   useAsyncClinicalEvaluation,
+  CalculatorChartSkeleton,
 } from "../../../../shared/components/calculator/index";
 import type {
   Sex,
@@ -128,7 +129,7 @@ const GrowthChart: React.FC<GrowthChartProps> = ({
             {evaluation.reason}
           </CalculatorNote>
         ) : (
-          <p aria-live="polite">Carregando curva...</p>
+          <CalculatorChartSkeleton label="Carregando curva de crescimento" />
         )}
       </CalculatorChartPanel>
     );

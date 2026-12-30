@@ -60,7 +60,11 @@ export function summarizeEncounterPeers(peers: readonly Presence[], clientId: nu
   };
 }
 
-interface EncounterState extends TranscriptFeed {
+// Interim transcript tokens update several times per second while recording.
+// They live in their own atom so subscribers of the encounter workspace
+// (connection, peers, finals, proposals) do not re-render per interim token;
+// only the transcript feed subscribes to interims.
+interface EncounterState extends Omit<TranscriptFeed, "interims"> {
   readonly client: EncounterRealtimeClient | undefined;
   readonly connection: EncounterConnectionState;
   readonly hasSynced: boolean;
@@ -69,15 +73,20 @@ interface EncounterState extends TranscriptFeed {
   readonly proposalGeneration: EncounterProposalGeneration["status"] | undefined;
 }
 
+const initialFeed = {
+  lastFinalSequence: initialTranscriptFeed.lastFinalSequence,
+  finals: initialTranscriptFeed.finals,
+};
 const initial: EncounterState = {
   client: undefined,
   connection: "idle",
   hasSynced: false,
   peers: {},
-  ...initialTranscriptFeed,
+  ...initialFeed,
   proposals: {},
   proposalGeneration: undefined,
 };
+const initialInterims: TranscriptFeed["interims"] = {};
 
 export function makeEncounterState({
   registry,
@@ -89,6 +98,7 @@ export function makeEncounterState({
   patientId: string;
 }) {
   const state = Atom.make(initial);
+  const interims = Atom.make(initialInterims);
   const live = Atom.make((get) => {
     const { peers, ...snapshot } = get(state);
     return {
@@ -97,7 +107,24 @@ export function makeEncounterState({
     };
   });
 
-  function receiveProposal(event: EncounterProposalEvent) {
+  let choiceAt: string | null | undefined;
+  function resetAiChoice(next: string | null) {
+    if (choiceAt === next) return;
+    choiceAt = next;
+    registry.set(interims, initialInterims);
+    registry.update(state, (current) => ({
+      ...current,
+      proposals: {},
+      proposalGeneration: undefined,
+    }));
+  }
+
+  function receiveProposal(event: EncounterProposalEvent, expectedChoiceAt = choiceAt) {
+    if (
+      expectedChoiceAt !== choiceAt ||
+      (choiceAt !== undefined && event.kind === "scribe" && event.proposal.aiChoiceAt !== choiceAt)
+    )
+      return;
     const { proposal } = event;
     if (proposal.encounterId !== encounterId || proposal.patientId !== patientId) return;
     registry.update(state, (current) =>
@@ -116,20 +143,24 @@ export function makeEncounterState({
   ) {
     const room = createEncounterRealtimeClient({ ...options, encounterId });
     const unmount = registry.mount(state);
+    const unmountInterims = registry.mount(interims);
     const epoch = registry.get(accessScopeAtom).epoch;
     registry.set(state, { ...initial, client: room });
+    registry.set(interims, initialInterims);
     const subscriptions = [
       room.onConnectionStateChange((connection) => {
         if (connection === "disposed") return;
         if (connection === "auth-error") {
           dispose();
           registry.set(state, { ...initial, connection });
+          registry.set(interims, initialInterims);
           return;
         }
+        if (connection !== "connected") registry.set(interims, initialInterims);
         registry.update(state, (current) =>
           connection === "connected"
             ? { ...current, connection, hasSynced: true }
-            : { ...current, connection, peers: {}, interims: {} },
+            : { ...current, connection, peers: {} },
         );
       }),
       room.onPresence((peer) => {
@@ -142,7 +173,16 @@ export function makeEncounterState({
       }),
       room.onTranscript((event) => {
         if (event.encounterId !== encounterId || event.patientId !== patientId) return;
-        registry.update(state, (current) => updateTranscriptFeed(current, event));
+        const current = registry.get(state);
+        const currentInterims = registry.get(interims);
+        const feed = updateTranscriptFeed({ ...current, interims: currentInterims }, event);
+        if (feed.interims !== currentInterims) registry.set(interims, feed.interims);
+        if (feed.finals !== current.finals || feed.lastFinalSequence !== current.lastFinalSequence)
+          registry.update(state, (latest) => ({
+            ...latest,
+            finals: feed.finals,
+            lastFinalSequence: feed.lastFinalSequence,
+          }));
       }),
       room.onProposal(receiveProposal),
       room.onProposalGeneration((event) => {
@@ -164,6 +204,8 @@ export function makeEncounterState({
       for (const unsubscribe of subscriptions) unsubscribe();
       room.dispose();
       registry.set(state, initial);
+      registry.set(interims, initialInterims);
+      unmountInterims();
       unmount();
     }
     publishPresence();
@@ -171,5 +213,5 @@ export function makeEncounterState({
     return dispose;
   }
 
-  return { live, attach, receiveProposal };
+  return { live, interims, attach, resetAiChoice, receiveProposal };
 }

@@ -1,3 +1,4 @@
+import { vaultAccessId } from "../src/services/encounter-identity";
 import { expect, setSystemTime, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -104,6 +105,10 @@ test("deactivating managed OpenMed preserves local decisions and blocks cloud ge
             async () => {},
           ),
         );
+        const authority = {
+          actor,
+          vaultId: yield* vault.withVault((v) => Effect.succeed(vaultAccessId(v))),
+        };
         const saveError = yield* Effect.flip(settings.put(actor, config));
         expect(saveError).toBeInstanceOf(ZdrPolicyViolationError);
         for (const role of ["score_router", "rx_selector"] as const) {
@@ -115,10 +120,17 @@ test("deactivating managed OpenMed preserves local decisions and blocks cloud ge
                 protocol: { type: "noul", instructions: "O protocolo se aplica?" },
               });
             }),
+            undefined,
+            authority,
           );
           expect(result).toEqual(answer);
         }
-        const scribe = yield* settings.withSettings(config, registry.get("scribe"));
+        const scribe = yield* settings.withSettings(
+          config,
+          registry.get("scribe"),
+          undefined,
+          authority,
+        );
         yield* Effect.promise(async () => {
           await expect(
             Promise.resolve(
@@ -329,7 +341,7 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
         });
         registeredPatientId = patient.id;
         const encounter = yield* clinical.perform(actor, (repo) => {
-          const opened = repo.encounters.start({ patientId: patient.id });
+          const opened = repo.encounters.start({ patientId: patient.id, aiPreference: "informed" });
           return repo.encounters.update(opened.id, {
             expectedUpdatedAt: opened.updatedAt,
             clinicalReview: {

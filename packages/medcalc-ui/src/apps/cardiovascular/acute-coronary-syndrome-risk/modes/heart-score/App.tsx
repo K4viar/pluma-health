@@ -21,6 +21,7 @@ import {
   useAsyncClinicalEvaluation,
   useCalculatorCaseState,
   useLeanDescriptor,
+  CalculatorLoadingInline,
 } from "../../../../../shared/components/calculator/index";
 
 import { CURRENT_GUIDELINE_NOTE, getHeartPresentation, LIMITATIONS, SCORE_GROUPS } from "./content";
@@ -183,7 +184,7 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
               </CalculatorNote>
             ) : (
               <CalculatorNote tone="neutral">
-                <output>Carregando opções…</output>
+                <CalculatorLoadingInline>Carregando opções…</CalculatorLoadingInline>
               </CalculatorNote>
             )}
           </CalculatorStack>
@@ -288,11 +289,16 @@ const App: React.FC<CalculatorAppProps> = ({ meta }) => {
             ) : null}
 
             <CalculatorNote title="Limitações" tone="danger">
-              <ul className="list-inside list-disc space-y-1">
-                {LIMITATIONS.map((limitation) => (
-                  <li key={limitation}>{limitation}</li>
-                ))}
-              </ul>
+              <details>
+                <summary className="min-h-10 cursor-pointer py-1 font-medium">
+                  Ver limitações ({LIMITATIONS.length})
+                </summary>
+                <ul className="list-inside list-disc space-y-1">
+                  {LIMITATIONS.map((limitation) => (
+                    <li key={limitation}>{limitation}</li>
+                  ))}
+                </ul>
+              </details>
             </CalculatorNote>
 
             <CalculatorNote title="SBC 2025: aplicação do escore" tone="info">

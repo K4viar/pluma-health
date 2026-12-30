@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 
-export const clinicTimeZone = "America/Sao_Paulo";
+import { clinicTimeZone } from "@pluma/shared/agenda-calendar";
+export { clinicTimeZone };
 
 export function clinicDate(instant: string) {
   return DateTime.formatIsoDate(DateTime.makeZonedUnsafe(instant, { timeZone: clinicTimeZone }));

@@ -1,22 +1,16 @@
-import {
-  CalculatorDateInput,
-  CalculatorDateTimeInput,
-} from "@pluma/medcalc-ui/components/calculator";
+import { CalculatorDateInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateInput.tsx";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus } from "lucide-react";
-import { useState } from "react";
-import {
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Select,
-  Textarea,
-} from "../../components/ui/primitives";
+import { useRef, useState } from "react";
+import { Skeleton, useToast } from "@pluma/ui";
+import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { createAppointment, queryKeys } from "../../lib/api";
+import { RegistrationForm } from "../patients/registration-drawer";
 import * as schedule from "../../lib/api/schedule";
-import { useDebouncedValue } from "../../lib/use-debounced-value";
+import { ScheduleReviewField, useScheduleReview } from "./schedule-review";
 import {
+  formatAppointmentDate,
   formatAppointmentTime,
   localDateTimeInput,
   parseAppointmentStart,
@@ -49,6 +43,7 @@ export function NewAppointment({
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  const { toast } = useToast();
   const config = useScheduleCatalog();
   const initialService = config.services.data?.find(
     ({ id, active }) => id === seed.serviceId && active,
@@ -73,6 +68,10 @@ export function NewAppointment({
     { kind: "manual" } | { kind: "suggestions" } | { kind: "slot"; startsAt: string }
   >({ kind: "manual" });
   const [slotDate, setSlotDate] = useState(seed.startsAt.slice(0, 10));
+  // Registration is a step of this same drawer, never a second drawer.
+  const [registering, setRegistering] = useState<string | null>(null);
+  const [patientFocusTrigger, setPatientFocusTrigger] = useState(0);
+  const registrationClose = useRef<() => void>(() => undefined);
   const services = (config.services.data ?? []).filter(
     (item) =>
       item.active &&
@@ -104,17 +103,10 @@ export function NewAppointment({
     ...selection,
     startsAt: startsAt ?? "",
   };
-  const debounceKey = JSON.stringify(conflictInput);
-  const debouncedConflict = useDebouncedValue(debounceKey, 250);
-  const conflicts = useQuery({
-    queryKey: [...queryKeys.appointmentsRoot, "schedule-conflicts", debounceKey],
-    queryFn: () => schedule.checkScheduleConflicts(conflictInput),
-    enabled:
-      Boolean(startsAt) &&
-      validDuration &&
-      Boolean(form.clinicianUserId) &&
-      debounceKey === debouncedConflict,
-  });
+  const review = useScheduleReview(
+    conflictInput,
+    Boolean(patient && startsAt && validDuration && form.clinicianUserId),
+  );
   const slotQuery = { ...selection, fromDate: slotDate, toDate: slotDate };
   const slots = useQuery({
     queryKey: [...queryKeys.appointmentsRoot, "schedule-slots", slotQuery, form.modality],
@@ -125,7 +117,9 @@ export function NewAppointment({
   const visibleSlots = slots.data?.filter(
     ({ locationId }) => !locationId || locations.some(({ id }) => id === locationId),
   );
-  const canBook = Boolean(patient && form.clinicianUserId && startsAt && validDuration);
+  const canBook = Boolean(
+    patient && form.clinicianUserId && startsAt && validDuration && review.ready,
+  );
   const markBooked = useMutation({
     mutationFn: (id: string) => schedule.updateWaitlistEntry(id, { status: "booked" }),
     onSettled: () =>
@@ -136,6 +130,7 @@ export function NewAppointment({
     mutationFn: (chosen: PatientChoice) =>
       createAppointment({
         ...form,
+        ...(review.conflictReview && { conflictReview: review.conflictReview }),
         startsAt: conflictInput.startsAt,
         patientId: chosen.id,
         patientName: chosen.fullName,
@@ -143,7 +138,14 @@ export function NewAppointment({
         serviceId: form.serviceId || null,
         locationId: form.locationId || null,
       }),
-    onSuccess: async () => {
+    onError: () => {
+      void review.refresh();
+    },
+    onSuccess: async ({ appointment }, chosen) => {
+      toast({
+        title: `Agendamento salvo para ${chosen.fullName}, ${formatAppointmentDate(appointment.startsAt)} ${formatAppointmentTime(appointment.startsAt)}`,
+        tone: "success",
+      });
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.dashboard }),
         client.invalidateQueries({ queryKey: queryKeys.appointmentsRoot }),
@@ -187,16 +189,46 @@ export function NewAppointment({
       </ScheduleDialog>
     );
   }
+  const exitRegistration = () => {
+    setRegistering(null);
+    setPatientFocusTrigger((count) => count + 1);
+  };
   return (
-    <ScheduleDialog title="Novo agendamento" onClose={onClose} drawer>
+    <ScheduleDialog
+      title={registering !== null ? "Novo paciente" : "Novo agendamento"}
+      onClose={registering !== null ? () => registrationClose.current() : onClose}
+      drawer
+    >
+      {registering !== null ? (
+        <RegistrationForm
+          embedded
+          appointmentPatientName={registering}
+          onRegistered={() => void client.invalidateQueries({ queryKey: queryKeys.patientsRoot })}
+          onCreated={(created) => {
+            setPatient(created);
+            exitRegistration();
+          }}
+          onBack={exitRegistration}
+          backLabel="Voltar ao agendamento"
+          onCloseRequestReady={(request) => {
+            registrationClose.current = request;
+          }}
+        />
+      ) : null}
       <form
-        className="grid gap-3"
+        className={registering !== null ? "hidden" : "grid gap-3"}
         onSubmit={(event) => {
           event.preventDefault();
           if (patient && canBook && !create.isPending) create.mutate(patient);
         }}
       >
-        <PatientPicker selected={patient} onSelect={setPatient} canRegister={canRegisterPatient} />
+        <PatientPicker
+          selected={patient}
+          onSelect={setPatient}
+          canRegister={canRegisterPatient}
+          onRegisterRequest={setRegistering}
+          focusTrigger={patientFocusTrigger}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Profissional">
             <Select
@@ -214,50 +246,60 @@ export function NewAppointment({
               ))}
             </Select>
           </Field>
-          <Field label="Serviço">
-            <Select value={form.serviceId} onChange={(event) => updateService(event.target.value)}>
-              <option value="">Sem serviço definido</option>
-              {services.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Modalidade">
-            <Select
-              disabled={service?.modality === "in_person" || service?.modality === "telemedicine"}
-              value={form.modality}
-              onChange={(event) =>
-                updateSchedule({
-                  modality: event.target.value === "telemedicine" ? "telemedicine" : "in_person",
-                  locationId: "",
-                })
-              }
-            >
-              <option value="in_person">Presencial</option>
-              <option value="telemedicine">Telemedicina</option>
-            </Select>
-          </Field>
-          <Field label="Local">
-            <Select
-              value={form.locationId}
-              onChange={(event) => updateSchedule({ locationId: event.target.value })}
-            >
-              <option value="">Sem local definido</option>
-              {locations.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </Field>
         </div>
-        {config.locations.isError || config.services.isError ? (
-          <p role="alert" className="text-sm text-clinical-danger">
-            Não foi possível carregar serviços ou locais.
-          </p>
-        ) : null}
+        <details className="grid gap-3">
+          <summary className="cursor-pointer text-sm font-medium text-clinical-muted">
+            Mais opções (serviço, modalidade e local)
+          </summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Serviço">
+              <Select
+                value={form.serviceId}
+                onChange={(event) => updateService(event.target.value)}
+              >
+                <option value="">Sem serviço definido</option>
+                {services.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Modalidade">
+              <Select
+                disabled={service?.modality === "in_person" || service?.modality === "telemedicine"}
+                value={form.modality}
+                onChange={(event) =>
+                  updateSchedule({
+                    modality: event.target.value === "telemedicine" ? "telemedicine" : "in_person",
+                    locationId: "",
+                  })
+                }
+              >
+                <option value="in_person">Presencial</option>
+                <option value="telemedicine">Telemedicina</option>
+              </Select>
+            </Field>
+            <Field label="Local">
+              <Select
+                value={form.locationId}
+                onChange={(event) => updateSchedule({ locationId: event.target.value })}
+              >
+                <option value="">Sem local definido</option>
+                {locations.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          {config.locations.isError || config.services.isError ? (
+            <p role="alert" className="text-sm text-clinical-danger">
+              Não foi possível carregar serviços ou locais.
+            </p>
+          ) : null}
+        </details>
         <DurationStepper
           value={form.durationMinutes}
           onChange={(durationMinutes) => updateSchedule({ durationMinutes })}
@@ -317,8 +359,13 @@ export function NewAppointment({
             }}
           />
         )}
-        {time.kind !== "manual" && slots.isFetching ? (
-          <LoadingNotice kind="search">Buscando horários...</LoadingNotice>
+        {time.kind !== "manual" && slots.isFetching && !visibleSlots ? (
+          <output aria-label="Buscando horários" className="flex flex-wrap gap-2">
+            <span className="sr-only">Buscando horários...</span>
+            {Array.from({ length: 6 }, (_, index) => (
+              <Skeleton key={index} className="h-9 w-20" />
+            ))}
+          </output>
         ) : null}
         {time.kind !== "manual" && slots.isError ? (
           <p role="alert" className="text-sm text-clinical-danger">
@@ -363,23 +410,7 @@ export function NewAppointment({
             Horário selecionado: {formatAppointmentTime(time.startsAt)}
           </output>
         ) : null}
-        {conflicts.data?.length && debounceKey === debouncedConflict ? (
-          <output className="block rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface p-3 text-sm text-clinical-warning">
-            <strong className="block">Conflito de agenda</strong>
-            <span className="mt-1 block space-y-1">
-              {conflicts.data.map(({ kind, conflictingId, message }) => (
-                <span className="block" key={kind + (conflictingId ?? message)}>
-                  {message}
-                </span>
-              ))}
-            </span>
-          </output>
-        ) : null}
-        {conflicts.isError ? (
-          <p role="alert" className="text-sm text-clinical-danger">
-            Não foi possível verificar conflitos.
-          </p>
-        ) : null}
+        <ScheduleReviewField review={review} />
         <Field label="Motivo">
           <Input
             maxLength={300}
@@ -387,20 +418,27 @@ export function NewAppointment({
             onChange={(event) => setForm({ ...form, reason: event.target.value })}
           />
         </Field>
-        <Field label="Contexto do agendamento para a equipe">
-          <Textarea
-            maxLength={2000}
-            value={form.teamContext}
-            onChange={(event) => setForm({ ...form, teamContext: event.target.value })}
-          />
-        </Field>
-        <Field label="Notas">
-          <Textarea
-            maxLength={2000}
-            value={form.notes}
-            onChange={(event) => setForm({ ...form, notes: event.target.value })}
-          />
-        </Field>
+        <details className="grid gap-3">
+          <summary className="cursor-pointer text-sm font-medium text-clinical-muted">
+            Contexto para a equipe e notas (opcional)
+          </summary>
+          <div className="mt-3 grid gap-3">
+            <Field label="Contexto do agendamento para a equipe (opcional)">
+              <Textarea
+                maxLength={2000}
+                value={form.teamContext}
+                onChange={(event) => setForm({ ...form, teamContext: event.target.value })}
+              />
+            </Field>
+            <Field label="Notas (opcional)">
+              <Textarea
+                maxLength={2000}
+                value={form.notes}
+                onChange={(event) => setForm({ ...form, notes: event.target.value })}
+              />
+            </Field>
+          </div>
+        </details>
         <div className="sticky bottom-0 z-10 grid gap-2 border-t border-clinical-border bg-clinical-surface py-3">
           {create.error ? (
             <p role="alert" className="text-sm text-clinical-danger">

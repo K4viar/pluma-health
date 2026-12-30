@@ -1,3 +1,12 @@
+"""Legacy/manual development installer for d1-2B, OpenMed PII and OCR.
+
+Production installs go through the managed local-resources catalog
+(packages/server-runtime/src/services/local-resources), which downloads,
+verifies and tests each resource. This script is not shipped in the
+installer and its pinned versions may diverge from the portable project;
+keep it only for manual development setups.
+"""
+
 import argparse
 from hashlib import file_digest
 from concurrent.futures import ThreadPoolExecutor

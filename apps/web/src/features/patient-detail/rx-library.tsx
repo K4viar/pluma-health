@@ -20,7 +20,8 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FilePlus2, Sparkles, Star } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Field, Input, LoadingNotice, Select } from "../../components/ui/primitives";
+import { CardSkeleton } from "../../components/page-skeleton";
+import { Button, Field, Input, Select } from "../../components/ui/primitives";
 import { checkPediatric, getPediatricWeight, listRxCatalog, queryKeys } from "../../lib/api";
 import { useFavoriteRxProtocols } from "../../lib/rx-preferences";
 
@@ -112,43 +113,48 @@ function Catalog({
 
   return (
     <div className="grid min-w-0 gap-3">
-      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-        <Field label="Buscar protocolo">
-          <Input value={query} onChange={(event) => setQuery(event.target.value)} />
-        </Field>
-        <Field label="Buscar fármaco">
-          <Input value={drug} onChange={(event) => setDrug(event.target.value)} />
-        </Field>
-        <Field label="Cenário">
-          <Select
-            aria-label="Cenário"
-            value={setting}
-            onChange={(event) => {
-              const value = event.target.value;
-              setSetting(rxSettings.find(([id]) => id === value)?.[0] ?? "");
-            }}
-          >
-            {rxSettings.map(([id, title]) => (
-              <option key={id} value={id}>
-                {title}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Especialidade">
-          <Select
-            className="min-w-0"
-            aria-label="Especialidade"
-            value={specialty}
-            onChange={(event) => setSpecialty(event.target.value)}
-          >
-            <option value="">Todas as especialidades</option>
-            {rxSpecialties(all).map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </Select>
-        </Field>
-      </div>
+      <Field label="Buscar protocolo">
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} />
+      </Field>
+      <details className="min-w-0">
+        <summary className="min-h-9 cursor-pointer rounded-sm py-1 text-sm font-medium text-clinical-primary focus-visible:outline-2 focus-visible:outline-clinical-primary">
+          Filtrar
+        </summary>
+        <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
+          <Field label="Buscar fármaco">
+            <Input value={drug} onChange={(event) => setDrug(event.target.value)} />
+          </Field>
+          <Field label="Cenário">
+            <Select
+              aria-label="Cenário"
+              value={setting}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSetting(rxSettings.find(([id]) => id === value)?.[0] ?? "");
+              }}
+            >
+              {rxSettings.map(([id, title]) => (
+                <option key={id} value={id}>
+                  {title}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Especialidade">
+            <Select
+              className="min-w-0"
+              aria-label="Especialidade"
+              value={specialty}
+              onChange={(event) => setSpecialty(event.target.value)}
+            >
+              <option value="">Todas as especialidades</option>
+              {rxSpecialties(all).map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </details>
       {suggestions.length > 0 && !query && !drug && !setting && !specialty ? (
         <div className="grid gap-1.5 rounded-md border border-clinical-border bg-clinical-surface-subtle p-2.5">
           <div className="flex items-center gap-1.5 text-xs font-medium text-clinical-muted">
@@ -187,7 +193,7 @@ function Catalog({
           ))}
         </div>
       ) : null}
-      {catalog.isPending && <LoadingNotice kind="load">Carregando acervo…</LoadingNotice>}
+      {catalog.isPending && <CardSkeleton cards={2} />}
       {catalog.error && <p role="alert">{catalog.error.message}</p>}
       {catalog.isSuccess ? (
         <Field label="Protocolo">
@@ -309,12 +315,11 @@ function CatalogDetails({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-medium text-clinical-text">{option.medicationName}</div>
-                  <div className="flex flex-wrap gap-1 pt-0.5 text-xs">
-                    {option.dosage ? <Badge tone="green">{option.dosage}</Badge> : null}
-                    {option.route ? <Badge tone="blue">{option.route}</Badge> : null}
-                    {option.frequency ? <Badge tone="slate">{option.frequency}</Badge> : null}
-                    {option.duration ? <Badge tone="slate">{option.duration}</Badge> : null}
-                  </div>
+                  <p className="pt-0.5 text-xs text-clinical-muted">
+                    {[option.dosage, option.route, option.frequency, option.duration]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
                 </div>
                 <Button
                   type="button"

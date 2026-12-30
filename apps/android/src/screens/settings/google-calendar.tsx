@@ -16,10 +16,10 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 import { newId } from "@pluma/shared/ids";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { AppState, Linking } from "react-native";
+import { AppState, Linking, View } from "react-native";
 import type { Hub } from "../../hub";
 import type { ScreenProps } from "../../navigation";
-import { Action, ActionRow, Message, Section, SelectField } from "../../ui";
+import { Action, ActionRow, EmptyState, Message, Section, SelectField } from "../../ui";
 import { Load, Save } from "../controls";
 
 const path = "/api/integrations/google-calendar";
@@ -57,23 +57,25 @@ export function GoogleCalendar({ hub, user }: Pick<ScreenProps, "hub" | "user">)
   return (
     <Section title="Google Agenda">
       <Message>{googleCalendarPrivacy}</Message>
-      <Load query={query}>
+      <Load query={query} skeleton="detail">
         {(data) => {
           const linked = !!data.binding && ["connected", "error"].includes(data.binding.status);
           return (
             <>
-              <Message>{googleCalendarStatusLabels[data.status]}</Message>
-              {data.authorizing && (
-                <Message activity="await">Aguardando autorização no navegador…</Message>
-              )}
-              {data.syncing && <Message activity="sync">Sincronizando…</Message>}
-              {data.lastError && <Message error>{data.lastError}</Message>}
-              {data.binding?.lastSyncedAt && (
-                <Message>
-                  Última sincronização em{" "}
-                  {new Date(data.binding.lastSyncedAt).toLocaleString("pt-BR")}
-                </Message>
-              )}
+              <View style={{ minHeight: 68, gap: 6 }}>
+                <Message>{googleCalendarStatusLabels[data.status]}</Message>
+                {data.authorizing && (
+                  <Message activity="await">Aguardando autorização no navegador…</Message>
+                )}
+                {data.syncing && <Message activity="sync">Sincronizando…</Message>}
+                {data.lastError && <Message error>{data.lastError}</Message>}
+                {data.binding?.lastSyncedAt && (
+                  <Message>
+                    Última sincronização em{" "}
+                    {new Date(data.binding.lastSyncedAt).toLocaleString("pt-BR")}
+                  </Message>
+                )}
+              </View>
               {data.configured && canWrite && linked && (
                 <CalendarSettings
                   key={data.binding?.calendarId + "/" + data.binding?.direction}
@@ -86,10 +88,13 @@ export function GoogleCalendar({ hub, user }: Pick<ScreenProps, "hub" | "user">)
                   {data.configured && !linked && (
                     <Action
                       label={
-                        data.status === "token_expired"
-                          ? "Reconectar Google Agenda"
-                          : "Conectar Google Agenda"
+                        connect.isPending
+                          ? "Abrindo autorização…"
+                          : data.status === "token_expired"
+                            ? "Reconectar Google Agenda"
+                            : "Conectar Google Agenda"
                       }
+                      loading={connect.isPending}
                       onPress={() => connect.mutate()}
                       disabled={connect.isPending}
                     />
@@ -97,6 +102,7 @@ export function GoogleCalendar({ hub, user }: Pick<ScreenProps, "hub" | "user">)
                   {data.configured && linked && data.binding?.calendarId && (
                     <Save
                       label="Sincronizar agora"
+                      successLabel="Sincronização solicitada"
                       disabled={data.syncing}
                       run={() =>
                         hub.request(path + "/sync", googleCalendarJobSchema, {
@@ -159,17 +165,24 @@ function CalendarSettings({ hub, data }: { hub: Hub; data: GoogleCalendarIntegra
                 googleCalendarDirectionLabels[value],
               ])}
             />
-            <SelectField
-              label="Calendário"
-              value={selected?.id ?? ""}
-              onChange={setCalendarId}
-              options={choices.map(({ id, label, primary }) => [
-                id,
-                label + (primary ? " (principal)" : ""),
-              ])}
-            />
+            {choices.length === 0 ? (
+              <EmptyState title="Nenhum calendário disponível">
+                Nenhum calendário utilizável foi encontrado nesta conta do Google.
+              </EmptyState>
+            ) : (
+              <SelectField
+                label="Calendário"
+                value={selected?.id ?? ""}
+                onChange={setCalendarId}
+                options={choices.map(({ id, label, primary }) => [
+                  id,
+                  label + (primary ? " (principal)" : ""),
+                ])}
+              />
+            )}
             <Save
               label="Salvar calendário"
+              successLabel="Calendário salvo"
               disabled={
                 !selected ||
                 (calendarId === data.binding?.calendarId && direction === data.binding.direction)

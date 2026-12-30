@@ -180,7 +180,7 @@ test("remote Electron completes Google OIDC system-browser handoff and Google Ca
 
     await page.goto(`${fixture.origin}/settings`);
     await page.getByRole("button", { name: "Desconectar Google Agenda", exact: true }).click();
-    await expect(page.getByText("Desconectado", { exact: true })).toBeVisible();
+    await expect(page.getByText("Não conectado", { exact: true })).toBeVisible();
   } finally {
     await electronApp.close().catch(() => undefined);
     await fixture.close();

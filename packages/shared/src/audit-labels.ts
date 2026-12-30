@@ -19,6 +19,7 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "appointment.started": "Atendimento do agendamento iniciado",
   "appointment.updated": "Agendamento atualizado",
   "clinicalSummary.updated": "Resumo clínico atualizado",
+  "vitalSigns.corrected": "Sinais vitais retificados",
   "vitalSigns.created": "Sinais vitais registrados",
   "prescription.created": "Receita emitida",
   "prescription.warningAcknowledged": "Alerta de receita confirmado",
@@ -45,7 +46,13 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "pairingToken.expired": "Token de pareamento expirado",
   "session.revoked": "Sessão revogada",
   "MaintenanceAdministratorRecovered.v1": "Conta administrativa recuperada",
+  "OverviewSourcesSelected.v1": "Síntese longitudinal selecionada para conferência",
   "PatientChartExported.v1": "Prontuário exportado",
+  "PatientImportApplied.v1": "Importação de pacientes aplicada",
+  "PrescriptionDeliveryUpdated.v1": "Entrega de receita atualizada",
+  "ExamRequestDeliveryUpdated.v1": "Entrega de solicitação de exames atualizada",
+  "MedicalCertificateDeliveryUpdated.v1": "Entrega de atestado atualizada",
+  "EncounterDocumentDeliveryUpdated.v1": "Entrega de documento do atendimento atualizada",
   "SnapshotImportPrepared.v1": "Importação da cópia do cofre preparada",
   "ArchiveTimestampVerified.v1": "Carimbo de tempo verificado",
   "NativeArtifactPublished.v1": "Arquivo do cofre publicado",
@@ -116,10 +123,14 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "ClinicalFormDraftSaved.v1": "Rascunho do formulário clínico salvo",
   "ClinicalFormDraftDiscarded.v1": "Rascunho do formulário clínico descartado",
   "ClinicalSummaryUpdated.v1": "Resumo clínico atualizado",
+  "VitalSignsCorrected.v1": "Sinais vitais retificados",
   "VitalSignsRecorded.v1": "Sinais vitais registrados",
   "LabResultRecorded.v1": "Resultado laboratorial registrado",
   "LabResultCorrected.v1": "Resultado laboratorial corrigido",
   "AcceptedScoreFact.v1": "Escore clínico aceito",
+  "ScribeGenerated.v1": "Proposta do Scribe gerada",
+  "ScribeDecisionReviewed.v1": "Revisão do Scribe confirmada no rascunho",
+  "ScribeDecisionRecorded.v1": "Conteúdo revisado do Scribe gravado no prontuário",
   "TranscriptFinal.v1": "Trecho final da transcrição salvo",
   "TranscriptRefined.v1": "Transcrição refinada",
   "TranscriptReviewed.v1": "Transcrição revisada",
@@ -183,6 +194,8 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "LetterheadCreated.v1": "Papel timbrado criado",
   "LetterheadUpdated.v1": "Papel timbrado atualizado",
   "LetterheadDeleted.v1": "Papel timbrado removido",
+  "ClinicalLibraryReviewRecorded.v1": "Revisão da biblioteca clínica registrada",
+  "ClinicalLibraryReviewUpdated.v1": "Revisão da biblioteca clínica atualizada",
   "ClinicServiceCreated.v1": "Serviço da clínica criado",
   "ClinicServiceUpdated.v1": "Serviço da clínica atualizado",
   "ClinicServiceDeleted.v1": "Serviço da clínica removido",
@@ -206,8 +219,33 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "GoogleCalendarBindingDeleted.v1": "Vínculo do Google Agenda removido",
   "RecordAccessed.v1": "Registro consultado",
   "RecordChanged.v1": "Registro alterado",
+  "ExamOrderItemStarted.v1": "Acompanhamento de exame iniciado",
+  "ExamOrderItemUpdated.v1": "Acompanhamento de exame atualizado",
+  "AssistantThreadTurnAppended.v1": "Mensagem adicionada à conversa do assistente",
+  "VaultUnlocked.v2": "Cofre desbloqueado",
+  "Restored.v1": "Registro restaurado da lixeira",
+  "Trashed.v1": "Registro enviado para a lixeira",
+  "StreamResolved.v1": "Conflito de sincronização resolvido",
+  "UnknownEvent.v1": "Evento desconhecido",
+  "UnsupportedFact.v1": "Registro não suportado nesta versão",
 };
 
+/**
+ * Human-readable pt-BR label for an audit event type. Known types use the
+ * curated map above; unknown types (e.g. from a newer vault version) fall
+ * back to spaced words without the version suffix, never the raw internal
+ * name like `ExamOrderItemStarted.v1`.
+ */
 export function auditTypeLabel(value: string): string {
-  return auditTypeLabels[value] ?? value;
+  const known = auditTypeLabels[value];
+  if (known) return known;
+  const words = value
+    .replace(/\.v\d+$/u, "")
+    .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")
+    .replace(/[._-]+/gu, " ")
+    .trim()
+    .toLocaleLowerCase("pt-BR");
+  if (!words) return "Evento registrado";
+  return words.charAt(0).toLocaleUpperCase("pt-BR") + words.slice(1);
 }

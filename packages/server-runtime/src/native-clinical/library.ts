@@ -6,22 +6,36 @@ import {
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import {
+  clinicalLibraryReviewSchema,
   createAssistantMemoryInputSchema,
   createDocumentTemplateInputSchema,
   createKnowledgeDocumentInputSchema,
   createSavedPromptInputSchema,
+  recordClinicalLibraryReviewInputSchema,
   updateAssistantMemoryInputSchema,
   updateDocumentTemplateInputSchema,
   updateSavedPromptInputSchema,
+  type ClinicalLibraryItemKind,
+  type ClinicalLibraryReview,
   type DocumentTemplate,
   type KnowledgeDocument,
   type KnowledgeSearchHit,
   type LibraryScope,
 } from "@pluma/contracts/clinical/library";
+import { getCalculator } from "@pluma/medcalc-core";
+import { getProtocol } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
+import { foldPtBr } from "@pluma/shared/text";
 import type { ClinicalContext } from "./context";
 import { builtinDocumentTemplates } from "./template-catalog";
+
+export function templateOverrideId(actorId: string, id: string): string {
+  const hex = createHash("sha256")
+    .update(JSON.stringify(["library-template", actorId, id]))
+    .digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 type TemplateFilters = {
   search?: string | undefined;
@@ -36,8 +50,7 @@ type PromptFilters = Pick<TemplateFilters, "search" | "sort" | "trashed"> & {
 };
 type Owned = { scope: LibraryScope; ownerUserId: string | null };
 
-const fold = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const fold = foldPtBr;
 
 function ordered<T extends { updatedAt: string; usageCount: number; id: string }>(
   rows: T[],
@@ -86,19 +99,23 @@ export class NativeLibrary {
   }
 
   private templateOverrideId(id: string): string {
-    const hex = createHash("sha256")
-      .update(JSON.stringify(["library-template", this.context.actor.id, id]))
-      .digest("hex");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    return templateOverrideId(this.context.actor.id, id);
   }
 
-  private resolveTemplate(base: DocumentTemplate, deleted: boolean) {
+  private resolveTemplate(
+    base: DocumentTemplate,
+    deleted: boolean,
+    overridesById?: ReadonlyMap<string, { entity: DocumentTemplate; deleted: boolean }>,
+  ) {
     if (!base.isBuiltin && !this.visible(base)) return { item: base, deleted };
     if (base.scope === "personal") return { item: base, deleted };
-    const override = this.context.find("documentTemplate", this.templateOverrideId(base.id));
+    const overrideId = this.templateOverrideId(base.id);
+    const override = overridesById
+      ? overridesById.get(overrideId)
+      : this.context.find("documentTemplate", overrideId);
     if (!override) return { item: base, deleted };
     const { isFavorite, isDefault, usageCount, updatedAt } = override.entity;
-    const content = base.isBuiltin ? override.entity : base;
+    const content = base.isBuiltin && !base.purposeTemplate ? override.entity : base;
     return {
       item: {
         ...content,
@@ -106,7 +123,7 @@ export class NativeLibrary {
         ownerUserId: base.ownerUserId,
         scope: base.scope,
         isFavorite,
-        isDefault,
+        isDefault: base.purposeTemplate ? false : isDefault,
         usageCount,
         updatedAt: updatedAt > base.updatedAt ? updatedAt : base.updatedAt,
       },
@@ -115,13 +132,32 @@ export class NativeLibrary {
   }
 
   private templateRows() {
+    const stored = this.context.listIncludingDeleted("documentTemplate");
+    const overridesById = new Map<string, { entity: DocumentTemplate; deleted: boolean }>();
+    for (const record of stored) {
+      if (record.entity.isBuiltin && record.entity.scope === "personal")
+        overridesById.set(record.entityId, { entity: record.entity, deleted: record.deleted });
+    }
+    const conflicts = new Set(
+      stored
+        .filter(
+          (r) =>
+            (r.entity.scope === "organization" || r.entity.ownerUserId === this.context.actor.id) &&
+            this.context.vault.readStreamConflict(r.streamId),
+        )
+        .map((r) => r.entityId),
+    );
     return [
-      ...builtins.map((item) => this.resolveTemplate(item, false)),
-      ...this.context
-        .listIncludingDeleted("documentTemplate")
+      ...builtins.map((item) => this.resolveTemplate(item, false, overridesById)),
+      ...stored
         .filter(({ entity }) => !entity.isBuiltin && this.visible(entity))
-        .map(({ entity, deleted }) => this.resolveTemplate(entity, deleted)),
-    ];
+        .map(({ entity, deleted }) => this.resolveTemplate(entity, deleted, overridesById)),
+    ].map((row) => ({
+      ...row,
+      conflicted:
+        conflicts.has(row.item.id) ||
+        (row.item.scope === "organization" && conflicts.has(this.templateOverrideId(row.item.id))),
+    }));
   }
 
   private template(id: string, deleted = false): DocumentTemplate {
@@ -131,6 +167,37 @@ export class NativeLibrary {
     const row = this.resolveTemplate(this.requireVisible(base), record?.deleted ?? false);
     if (row.deleted !== deleted) throw new AppError("Modelo não encontrado.", 404);
     return row.item;
+  }
+
+  private assertTemplateResolved(item: DocumentTemplate) {
+    const origins = [
+      !item.isBuiltin && this.context.find("documentTemplate", item.id),
+      item.scope === "organization" &&
+        this.context.find("documentTemplate", this.templateOverrideId(item.id)),
+    ];
+    if (origins.some((r) => r && this.context.vault.readStreamConflict(r.streamId)))
+      throw new AppError("Modelo em conflito. Revise as versões antes de aplicar.", 409);
+  }
+
+  private viewTemplate(item: DocumentTemplate, conflicted = false): DocumentTemplate {
+    if (conflicted) {
+      const { contentRevision: _, ...unreviewed } = item;
+      return unreviewed;
+    }
+    const { id, title, specialty, category, contentJson, workflow, purposeTemplate, scope } = item;
+    return {
+      ...item,
+      contentRevision: this.context.intent([
+        id,
+        title,
+        specialty,
+        category,
+        contentJson,
+        workflow ?? null,
+        purposeTemplate ?? null,
+        scope,
+      ]),
+    };
   }
 
   listTemplates(filters: TemplateFilters = {}): DocumentTemplate[] {
@@ -147,13 +214,15 @@ export class NativeLibrary {
               term,
             ),
         )
-        .map(({ item }) => item),
+        .map(({ item, conflicted }) => this.viewTemplate(item, conflicted)),
       filters.sort,
     );
   }
 
   getTemplate(id: string): DocumentTemplate {
-    return this.template(id);
+    const item = this.template(id);
+    this.assertTemplateResolved(item);
+    return this.viewTemplate(item);
   }
 
   private saveTemplateOverride(
@@ -190,11 +259,33 @@ export class NativeLibrary {
     }
   }
 
+  private assertShortcutAvailable(workflow: DocumentTemplate["workflow"], except?: string) {
+    if (!workflow || !("shortcut" in workflow) || !workflow.shortcut) return;
+    const shortcut = workflow.shortcut;
+    if (
+      [";id", ";motivo", ";ef", ";conduta"].includes(shortcut) ||
+      this.templateRows().some(
+        ({ item, deleted }) =>
+          !deleted &&
+          item.id !== except &&
+          item.workflow &&
+          "shortcut" in item.workflow &&
+          item.workflow.shortcut === shortcut,
+      )
+    )
+      throw new AppError("Este atalho já está em uso.", 409);
+  }
+
   createTemplate(input: unknown): DocumentTemplate {
-    const data = Schema.decodeUnknownSync(createDocumentTemplateInputSchema)(input);
+    const data = Schema.decodeUnknownSync(createDocumentTemplateInputSchema, {
+      onExcessProperty: "error",
+    })(input);
     const contentJson = this.normalizeTemplateContent(data.contentJson);
+    if (data.isDefault && data.workflow && data.workflow.kind !== "evolution")
+      throw new AppError("Somente modelos de evolução podem ser padrão.", 400);
     const item = { ...data, contentJson, ...this.identity(), isBuiltin: false, usageCount: 0 };
     return this.context.vault.transaction(() => {
+      this.assertShortcutAvailable(item.workflow);
       if (item.isDefault) this.clearDefault(item.id);
       this.context.save(
         "documentTemplate",
@@ -207,19 +298,31 @@ export class NativeLibrary {
       );
       if (item.scope === "organization" && (item.isDefault || item.isFavorite))
         this.saveTemplateOverride(item, { reason: "Preferências do modelo" });
-      return item;
+      return this.viewTemplate(item);
     });
   }
 
   updateTemplate(id: string, input: unknown): DocumentTemplate {
-    const { isDefault, isFavorite, usageCount, ...content } = Schema.decodeUnknownSync(
-      updateDocumentTemplateInputSchema,
-    )(input);
+    const { isDefault, isFavorite, usageCount, expectedContentRevision, ...content } =
+      Schema.decodeUnknownSync(updateDocumentTemplateInputSchema, { onExcessProperty: "error" })(
+        input,
+      );
     const item = this.template(id);
+    this.assertTemplateResolved(item);
+    if (
+      expectedContentRevision &&
+      this.viewTemplate(item).contentRevision !== expectedContentRevision
+    )
+      throw new AppError("O modelo mudou. Confira antes de editar.", 409);
     const contentJson = content.contentJson
       ? this.normalizeTemplateContent(content.contentJson)
       : undefined;
     const editsContent = Object.values(content).some((value) => value !== undefined);
+    if (item.purposeTemplate && (isDefault || editsContent))
+      throw new AppError(
+        "Modelo de finalidade estruturada é fixo e não pode ser usado como evolução padrão.",
+        400,
+      );
     if (item.isBuiltin && content.scope !== undefined && content.scope !== item.scope)
       throw new AppError("Crie um modelo personalizado para alterar o compartilhamento.", 400);
     if (!item.isBuiltin && editsContent) this.requireOwner(item);
@@ -227,6 +330,7 @@ export class NativeLibrary {
       throw new AppError("Modelos da clínica não podem voltar ao escopo pessoal.", 409);
     const next = {
       ...item,
+      ...(content.workflow && { workflow: content.workflow }),
       title: content.title ?? item.title,
       category: content.category ?? item.category,
       specialty: content.specialty ?? item.specialty,
@@ -239,6 +343,9 @@ export class NativeLibrary {
       updatedAt: this.context.now(item.updatedAt),
     };
     return this.context.vault.transaction(() => {
+      if (content.workflow) this.assertShortcutAvailable(next.workflow, id);
+      if (next.isDefault && next.workflow && next.workflow.kind !== "evolution")
+        throw new AppError("Somente modelos de evolução podem ser padrão.", 400);
       if (isDefault) this.clearDefault(id);
       if (next.scope === "personal" || (!item.isBuiltin && editsContent))
         this.context.save("documentTemplate", id, sharedCatalogEntry(next), input, {
@@ -253,7 +360,7 @@ export class NativeLibrary {
           usageCount !== undefined)
       )
         this.saveTemplateOverride(next, { reason: "Preferências do modelo" });
-      return next;
+      return this.viewTemplate(next);
     });
   }
 
@@ -353,10 +460,6 @@ export class NativeLibrary {
       data,
       { reason: "Prompt atualizado" },
     );
-  }
-
-  promotePromptToOrg(id: string) {
-    return this.updatePrompt(id, { scope: "organization" });
   }
 
   trashPrompt(id: string, reason = "Prompt enviado para a lixeira"): void {
@@ -477,6 +580,123 @@ export class NativeLibrary {
 
   searchKnowledge(query: string, limit = 5): KnowledgeSearchHit[] {
     return rankKnowledge(this.listKnowledge(), query, limit);
+  }
+
+  private clinicalReviewId(
+    itemKind: ClinicalLibraryItemKind,
+    itemId: string,
+    itemVersion: string,
+    variantId?: string,
+  ): string {
+    const hex = createHash("sha256")
+      .update(
+        JSON.stringify(["clinical-library-review", itemKind, itemId, itemVersion, variantId ?? ""]),
+      )
+      .digest("hex");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  }
+
+  listClinicalLibraryReviews(
+    filters: {
+      readonly itemKind?: ClinicalLibraryItemKind | undefined;
+      readonly itemId?: string | undefined;
+      readonly itemVersion?: string | undefined;
+    } = {},
+  ): ClinicalLibraryReview[] {
+    return this.context
+      .list("clinicalLibraryReview")
+      .map(({ entity }) => entity)
+      .filter(
+        (item) =>
+          (!filters.itemKind || item.itemKind === filters.itemKind) &&
+          (!filters.itemId || item.itemId === filters.itemId) &&
+          (!filters.itemVersion || item.itemVersion === filters.itemVersion),
+      )
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+  }
+
+  recordClinicalLibraryReview(input: unknown): ClinicalLibraryReview {
+    this.context.writePermission();
+    const data = Schema.decodeUnknownSync(recordClinicalLibraryReviewInputSchema)(input);
+    const itemId = data.itemId.trim();
+    const itemVersion = data.itemVersion.trim();
+    const variantId = data.variantId?.trim() || undefined;
+    if (data.itemKind === "medcalc") {
+      if (!getCalculator(itemId)) {
+        throw new AppError("Instrumento clínico não encontrado no catálogo MedCalc.", 404);
+      }
+    } else {
+      const protocol = getProtocol(itemId);
+      if (!protocol) {
+        throw new AppError("Protocolo clínico não encontrado no catálogo Rx.", 404);
+      }
+    }
+    if (data.associatedCalculation) {
+      const associated = getCalculator(data.associatedCalculation.calculatorId);
+      if (!associated) {
+        throw new AppError("Calculadora associada não encontrada no catálogo MedCalc.", 400);
+      }
+      if (data.associatedCalculation.calculatorVersion !== associated.version) {
+        throw new AppError(
+          "A versão da calculadora associada não corresponde ao catálogo ativo.",
+          400,
+        );
+      }
+    }
+    const id = this.clinicalReviewId(data.itemKind, itemId, itemVersion, variantId);
+    const existing = this.context.find("clinicalLibraryReview", id)?.entity;
+    const now = this.context.now(existing?.updatedAt);
+    const divergenceReason = data.divergenceReason?.trim() || undefined;
+    const notes = data.notes?.trim() || undefined;
+    const sourceCheckedAt = data.sourceCheckedAt?.trim() || undefined;
+    const sourceReference = data.sourceReference?.trim() || undefined;
+    if (sourceCheckedAt && data.validUntil && data.validUntil < sourceCheckedAt) {
+      throw new AppError(
+        "A data de reavaliação deve ser igual ou posterior à conferência da fonte.",
+        400,
+      );
+    }
+    const review = Schema.decodeUnknownSync(clinicalLibraryReviewSchema)({
+      id,
+      itemKind: data.itemKind,
+      itemId,
+      itemVersion,
+      ...(variantId !== undefined && { variantId }),
+      status: data.status,
+      humanReviewConfirmed: data.status === "pending" ? false : data.humanReviewConfirmed,
+      ...(divergenceReason !== undefined && { divergenceReason }),
+      ...(data.associatedCalculation !== undefined && {
+        associatedCalculation: data.associatedCalculation,
+      }),
+      temporalProvenance: {
+        reviewedAt: now,
+        ...(sourceCheckedAt !== undefined && { sourceCheckedAt }),
+        ...(sourceReference !== undefined && { sourceReference }),
+        ...(data.validUntil !== undefined && { validUntil: data.validUntil }),
+      },
+      reviewedByUserId: this.context.actor.id,
+      reviewedByName: this.context.actor.name,
+      reviewedByRole: this.context.actor.role,
+      ...(notes !== undefined && { notes }),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    });
+    return this.context.save(
+      "clinicalLibraryReview",
+      id,
+      review,
+      {
+        itemKind: review.itemKind,
+        itemId: review.itemId,
+        itemVersion: review.itemVersion,
+        status: review.status,
+        humanReviewConfirmed: review.humanReviewConfirmed,
+      },
+      {
+        type: existing ? "ClinicalLibraryReviewUpdated.v1" : "ClinicalLibraryReviewRecorded.v1",
+        reason: `Revisão clínica da biblioteca (${review.itemKind}:${review.itemId}@${review.itemVersion} → ${review.status})`,
+      },
+    );
   }
 }
 

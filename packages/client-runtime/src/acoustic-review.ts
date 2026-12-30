@@ -16,6 +16,19 @@ const paragraphs = (text: string) =>
     .map((line) => line.trim())
     .filter(Boolean);
 const paragraphKey = (line: string) => line.normalize("NFC").replace(/\s+/gu, " ");
+function normalizeContainmentText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+export function containsNormalizedText(haystack: string, needle: string) {
+  const target = normalizeContainmentText(needle);
+  if (!target) return false;
+  return ` ${normalizeContainmentText(haystack)} `.includes(` ${target} `);
+}
 
 export function scribeSectionBlocks(
   proposal: Pick<ScribeDraftProposal, "sections" | "conflicts">,
@@ -27,13 +40,15 @@ export function scribeSectionBlocks(
       text.trim() ? [fieldKey(field)] : [],
     ),
   ]);
-  const seen = new Set(Object.values(manualSections).flatMap(paragraphs).map(paragraphKey));
+  const existingTexts = Object.values(manualSections).filter((text) => text.trim());
+  const seen = new Set(existingTexts.flatMap(paragraphs).map(paragraphKey));
   const blocks = [];
   for (const [field, text] of Object.entries(proposal.sections)) {
     if (occupied.has(fieldKey(field))) continue;
     const additions = paragraphs(text).filter((line) => {
       const key = paragraphKey(line);
-      if (seen.has(key)) return false;
+      if (seen.has(key) || existingTexts.some((existing) => containsNormalizedText(existing, line)))
+        return false;
       seen.add(key);
       return true;
     });
@@ -93,7 +108,8 @@ export function amendScribeReview(
     (item) => item.uncertaintyId === point.id && item.targetDomain === "anamnesis",
   );
   if (!items?.length) return draft;
-  if (draft.fieldReviews || point.status === "resolved_by_note") return undefined;
+  if (draft.grounding || draft.fieldReviews || point.status === "resolved_by_note")
+    return undefined;
   const sections = { ...draft.sections };
   for (const section of new Set(items.map((item) => item.targetPath))) {
     const text = sections[section];

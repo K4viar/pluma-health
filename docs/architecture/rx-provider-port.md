@@ -13,23 +13,9 @@ authenticated routes (`GET /api/prescriptions/external-providers` and
 `POST /api/prescriptions/:id/external/:providerId/{draft,status,fetch-signed}`), and
 matching opt-in Web/Desktop and Android controls that stay hidden when no provider is
 configured. A registered provider exposes its identifier, display name, cloud transmission
-requirement and digital signature support. Its operations create a draft, look up status
-and retrieve a signed artifact (HTTPS only, `redirect: "error"`, `Idempotency-Key`, and a
-streamed 12 MiB ceiling). On `fetch-signed`, the server independently verifies the returned
-PAdES AD-RB signature, trust chain, CRLs, CRM/CPF binding, and current patient/revision
-before archiving the PDF and evidence in the vault under `provider: "externalProvider"`,
-reusing the existing post-signing delivery actions. The application still ships with zero
-bundled external providers or credentials; production use requires operator commissioning
-and independent validation with a real ICP-Brasil certificate.
+requirement and digital signature support. Its operations create a draft and look up status (HTTPS only, `redirect: "error"`, bounded responses). The generic `fetch-signed` API is deliberately refused before adapter calls: a valid signature does not establish equivalence with the canonical approved Pluma document. Sign the reviewed original using a supported verified path instead. No bundled external providers or credentials are shipped.
 
-The registry checks explicit consent for each operation, the current clinician role, the
-patient and the exact saved prescription revision. It commits a signed
-`ExternalPrescriptionTransmissionAuthorized.v1` event before calling the adapter.
-The event records the actor, provider, patient, prescription, revision and operation.
-If consent, authorization, linkage or the audit commit fails, adapter execution never starts.
-A provider can use the prescription ID and revision as stable references for its own
-idempotency. An authorization event records the decision to transmit. Provider status and
-artifact retrieval report their own outcomes.
+The registry requires explicit consent bound to the exact patient, source head and updatedAt, active authenticated session, current author/profile and current evidence/regime before any transfer. It commits a signed `ExternalPrescriptionTransmissionAuthorized.v1` event with actor, session ID (not a token), provider, patient, prescription, source head, revision and operation. Historical audit facts without source head/session remain readable, not authorizations for new transfers. Provider request idempotency is keyed by prescription ID and source head; status lookup includes both revision and source head. Unresolved or regulated prescriptions remain internal. Provider responses are not Pluma issuance or verified signed artifacts. No external provider or official SNCR integration is activated by the local policy.
 
 Catalog governance is independent of providers. Curated reference protocols preserve the
 document and page citations and link item-level audit findings. Material whose source

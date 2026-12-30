@@ -5,7 +5,12 @@ import type {
   PatientDocument,
   CreatePatientDocumentInput,
 } from "@pluma/contracts/patient-document";
-import { choosePatientFile, savePatientFile, type SelectedPatientFile } from "../../patient-files";
+import {
+  choosePatientFile,
+  documentExportProblem,
+  saveSelectedPatientDocument,
+  type SelectedPatientFile,
+} from "../../patient-files";
 import {
   Action,
   Banner,
@@ -18,6 +23,7 @@ import {
   SwitchRow,
 } from "../../ui";
 import type { PatientPanelProps } from "./types";
+import { Skeleton } from "../../skeleton";
 
 const documentTypes: ReadonlyArray<readonly [CreatePatientDocumentInput["documentType"], string]> =
   [
@@ -38,6 +44,7 @@ function DocumentUpload({
   hub,
   patient,
   encounter,
+  assertEncounterCurrent,
   close,
 }: PatientPanelProps & { close: () => void }) {
   const queries = useQueryClient();
@@ -48,8 +55,17 @@ function DocumentUpload({
     useState<CreatePatientDocumentInput["documentType"]>("exam_result");
   const [resultText, setResultText] = useState("");
   const [notes, setNotes] = useState("");
+  const checkContext = () => {
+    if (!assertEncounterCurrent) throw new Error("O contexto do atendimento não está disponível.");
+    assertEncounterCurrent();
+  };
   const choose = useMutation({
-    mutationFn: () => choosePatientFile(hub),
+    mutationFn: async () => {
+      checkContext();
+      const selected = await choosePatientFile(hub);
+      checkContext();
+      return selected;
+    },
     onSuccess: (selected) => {
       if (!selected) return;
       setFile(selected);
@@ -58,11 +74,12 @@ function DocumentUpload({
   });
   const upload = useMutation({
     mutationFn: async () => {
+      checkContext();
       if (!file) throw new Error("Selecione o arquivo que será anexado.");
       const { accessEpoch, ...content } = file;
       if (accessEpoch !== hub.http.accessEpoch())
         throw new Error("O contexto de acesso mudou. Selecione o arquivo novamente.");
-      return hub.documents.createPatientDocument({
+      return hub.documents.uploadPatientDocument({
         requestId,
         patientId: patient.id,
         consultationId: encounter?.id ?? null,
@@ -159,27 +176,11 @@ function DocumentDownload({
   const [acknowledged, setAcknowledged] = useState(false);
   const [openWhenSaved, setOpenWhenSaved] = useState(false);
   const download = useMutation({
-    mutationFn: async () => {
-      const epoch = hub.http.accessEpoch();
-      const { patientDocument: current } = await hub.documents.getPatientDocument(document.id);
-      if (current.id !== document.id || current.patientId !== patient.id)
-        throw new Error("Este documento não está disponível neste prontuário.");
-      if (document.signedPdf && current.signedPdf?.sha256 !== document.signedPdf.sha256)
-        throw new Error("O PDF assinado não corresponde ao arquivo selecionado.");
-      return savePatientFile(
-        hub,
-        {
-          fileName: current.fileName,
-          mimeType: current.mimeType,
-          content: current.contentBase64,
-          base64: true,
-          openWhenSaved,
-        },
-        epoch,
-      );
-    },
+    mutationFn: (
+      resume: Extract<import("../../patient-files").OriginalExportResult, object> | undefined,
+    ) => saveSelectedPatientDocument(hub, patient.id, document, openWhenSaved, resume),
     onSuccess: (saved) => {
-      if (saved) setAcknowledged(false);
+      if (saved === true) setAcknowledged(false);
     },
   });
   return (
@@ -191,10 +192,18 @@ function DocumentDownload({
       }}
     >
       <Message>{`${document.title}\n${document.fileName} · ${fileSize(document.sizeBytes)}`}</Message>
+      {document.signedPdf &&
+        (document.signedPdf.sourceOrigin === "external_reviewed" ||
+          (document.signedPdf.sourceKind !== "consultation" &&
+            !document.signedPdf.issueReviewDigest)) && (
+          <Message muted>Arquivo histórico. Não utilize como nova emissão revisada.</Message>
+        )}
       {document.signedPdf && (
         <Message>
           {document.signedPdf.detachedSignatureDocumentId
-            ? "Assinatura destacada: entregue também o arquivo P7S em Documentos."
+            ? document.signedPdf.detachedSignature
+              ? "Assinatura destacada: salve os dois arquivos originais PDF e P7S juntos."
+              : "Par histórico sem vínculo criptográfico confirmado. Consulte os arquivos no navegador."
             : "Envie o PDF original para preservar a assinatura digital. Imprimir gera uma cópia em papel sem validade digital."}
         </Message>
       )}
@@ -209,27 +218,41 @@ function DocumentDownload({
         disabled={download.isPending}
         onValueChange={setAcknowledged}
       />
-      <SwitchRow
-        label="Abrir depois de salvar"
-        description="O Android perguntará qual aplicativo usar."
-        value={openWhenSaved}
-        disabled={download.isPending}
-        onValueChange={setOpenWhenSaved}
-      />
+      {!document.signedPdf?.detachedSignatureDocumentId && (
+        <SwitchRow
+          label="Abrir depois de salvar"
+          description="O Android perguntará qual aplicativo usar."
+          value={openWhenSaved}
+          disabled={download.isPending}
+          onValueChange={setOpenWhenSaved}
+        />
+      )}
       {download.error && <Message error>{download.error.message}</Message>}
       {download.isSuccess && (
         <Message>
-          {download.data
+          {download.data === true
             ? "Cópia salva no destino escolhido."
-            : "Seleção cancelada. Nenhuma cópia foi salva."}
+            : typeof download.data === "object"
+              ? "PDF salvo, P7S não salvo. O par está incompleto; não o entregue como documento assinado."
+              : "Seleção cancelada. Nenhuma cópia foi salva."}
         </Message>
       )}
       <Action
-        label={document.signedPdf ? "Salvar PDF original" : "Escolher destino e salvar cópia"}
+        label={
+          typeof download.data === "object"
+            ? "Salvar P7S faltante"
+            : document.signedPdf?.detachedSignature
+              ? "Salvar PDF e P7S"
+              : document.signedPdf
+                ? "Salvar PDF original"
+                : "Escolher destino e salvar cópia"
+        }
         loading={download.isPending}
         activity="download"
         disabled={!acknowledged || download.isPending}
-        onPress={() => download.mutate()}
+        onPress={() =>
+          download.mutate(typeof download.data === "object" ? download.data : undefined)
+        }
       />
       <Action secondary label="Fechar" disabled={download.isPending} onPress={close} />
     </Dialog>
@@ -246,10 +269,10 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
   });
   return (
     <Section title="Documentos do paciente">
-      {canWrite && (
+      {canWrite && documents.data && documents.data.patientDocuments.length > 0 && (
         <Action icon="file-text" label="Anexar documento" onPress={() => setAdding(true)} />
       )}
-      {documents.isPending && <Message activity="load">Carregando documentos…</Message>}
+      {documents.isPending && <Skeleton format="list" rows={2} />}
       {documents.error && (
         <>
           <Message error>{documents.error.message}</Message>
@@ -263,14 +286,31 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
         </>
       )}
       {documents.data?.patientDocuments.length === 0 && (
-        <EmptyState icon="file-text" title="Nenhum documento arquivado">
+        <EmptyState
+          title="Nenhum documento arquivado"
+          action={
+            canWrite ? (
+              <Action
+                size="sm"
+                icon="file-text"
+                label="Anexar documento"
+                onPress={() => setAdding(true)}
+              />
+            ) : undefined
+          }
+        >
           Laudos, resultados e outros anexos ficarão disponíveis aqui.
         </EmptyState>
       )}
       {documents.data?.patientDocuments
         .filter((item) => item.patientId === patient.id)
         .map((item) => (
-          <Section key={item.id} title={item.title}>
+          <Section
+            key={item.id}
+            title={item.title}
+            accessibilityLabel={"Salvar ou abrir uma cópia de " + item.title}
+            onPress={documentExportProblem(item.sizeBytes) ? undefined : () => setSelected(item)}
+          >
             <Message
               muted
             >{`${documentTypes.find(([value]) => value === item.documentType)?.[1] ?? "Documento"} · ${fileSize(item.sizeBytes)} · ${new Date(item.createdAt).toLocaleDateString("pt-BR")}`}</Message>
@@ -284,7 +324,9 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
             <Message>{item.fileName}</Message>
             {item.resultText && <Message>{item.resultText}</Message>}
             {item.notes && <Message muted>{item.notes}</Message>}
-            <Action secondary label="Salvar ou abrir uma cópia" onPress={() => setSelected(item)} />
+            {documentExportProblem(item.sizeBytes) ? (
+              <Message>{documentExportProblem(item.sizeBytes)}</Message>
+            ) : null}
           </Section>
         ))}
       {adding && canWrite && <DocumentUpload {...props} close={() => setAdding(false)} />}

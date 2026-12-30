@@ -1,48 +1,26 @@
-import { Link } from "@tanstack/react-router";
-import { SignedPdfActions } from "../signed-pdf-actions";
-import { VidaasSigningPanel } from "../vidaas-signing-panel";
-import type { RxSuggestionContext } from "@pluma/client-runtime/rx-library";
+import { useId, useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { CheckCircle2, MessageSquare, Plus, Printer } from "lucide-react";
 import { encounterProposalGenerationLabel } from "@pluma/client-runtime";
+import type { HandoverState } from "@pluma/client-runtime/document-handover";
+import type { RxSuggestionContext } from "@pluma/client-runtime/rx-library";
 import {
-  clinicalTemplateFields,
-  countClinicalTemplateFields,
-  hasClinicalTemplatePolicy,
-  richTextToPlainText,
-} from "@pluma/shared/rich-text";
-import { fillClinicalTemplateField } from "@pluma/client-runtime/template-sections";
-import { listLibraryTemplates } from "../../lib/api/library";
+  buildClinicalVariableMap,
+  resolveTemplateVariables,
+} from "@pluma/client-runtime/template-sections";
+import { emptyRichDocumentPurpose } from "@pluma/contracts/clinical/document-purpose";
 import {
   consultationAiPreferenceOptions,
   consultationAllowsAi,
   type Consultation,
   type ConsultationAiPreference,
 } from "@pluma/contracts/consultation";
-import type { EncounterDocument } from "@pluma/contracts/clinical/encounter-documents";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
-import { DropdownMenu, DropdownMenuItem, useToast } from "@pluma/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Editor } from "@tiptap/react";
+import { richTextToPlainText } from "@pluma/shared/rich-text";
+import { DropdownMenu, DropdownMenuItem, SlidingIndicator, useToast } from "@pluma/ui";
+import { useConfirmDialog } from "../../components/confirm-dialog";
 import {
-  CheckCircle2,
-  MessageSquare,
-  Play,
-  Plus,
-  Printer,
-  RotateCcw,
-  Sparkles,
-} from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useImperativeHandle,
-  type Ref,
-  type ComponentProps,
-} from "react";
-import {
-  ActivityIcon,
-  Badge,
   Button,
   Field,
   Input,
@@ -52,64 +30,47 @@ import {
   Select,
   Textarea,
 } from "../../components/ui/primitives";
-import { improveDocumentWithAssistant } from "../../lib/api/assistant";
-import type {
-  listCertificates,
-  listConsultations,
-  listExamRequests,
-  listPatientDocuments,
-  listPrescriptions,
-  listVitalSigns,
-} from "../../lib/api";
+import { useAccessScope } from "../../lib/access-scope";
+import { useReportActiveEncounter } from "../../lib/active-encounter-sync";
 import {
   clinicalApi,
   getEncounterDraft,
   getSession,
   queryKeys,
-  reopenConsultation,
   updateConsultation,
+  type listCertificates,
+  type listConsultations,
+  type listExamRequests,
+  type listPatientDocuments,
+  type listPrescriptions,
+  type listVitalSigns,
 } from "../../lib/api";
-import { useBlocker, useNavigate } from "@tanstack/react-router";
-import { ClinicalEditor } from "../../components/clinical-editor";
-import { ConfirmDialog, useConfirmDialog } from "../../components/confirm-dialog";
 import {
   createEncounterDocument,
   deleteEncounterDocument,
   listEncounterDocuments,
   restoreEncounterDocument,
-  updateEncounterDocument,
 } from "../../lib/api/encounter-documents";
+import { listLibraryTemplates } from "../../lib/api/library";
 import { DesktopAudioBar } from "../encounters/desktop-audio-bar";
-import { useReportActiveEncounter } from "../../lib/active-encounter-sync";
-import {
-  buildSignedEncounterDocuments,
-  SignedDocumentsHandoverBar,
-} from "../encounters/patient-document-share";
+import { buildSignedEncounterDocuments } from "../encounters/patient-document-share";
 import { PrintPreviewModal } from "../encounters/print-preview-modal";
-import { CertificatePrint, ExamRequestPrint, PrescriptionPrint } from "../print-page";
-import { useAccessScope } from "../../lib/access-scope";
-import {
-  buildClinicalEditorVariables,
-  buildClinicalVariableMap,
-  resolveTemplateVariables,
-} from "../../lib/template-variables";
+import { ReturnReviewPanel } from "./care-plan-panel";
 import { CertificatePanel } from "./certificate-panel";
-import {
-  ClinicalTemplatePicker,
-  ConsultationPanel,
-  type EncounterNoteActions,
-} from "./consultation-panel";
-import { EncounterAudioReviewControl, useEncounterAudioReview } from "./encounter-audio-review";
+import { useChartCommitGuard } from "./chart-commit-guard";
+import { ConsultationPanel, type EncounterNoteActions } from "./consultation-panel";
+import { AdditionalDocument } from "./encounter-additional-document";
 import { EncounterAiSidebar } from "./encounter-ai-sidebar";
+import { EncounterAudioReviewControl, useEncounterAudioReview } from "./encounter-audio-review";
+import { ClosedEncounterWorkspace, CompletedEncounterPreview } from "./encounter-closed-workspace";
 import { EncounterTranscripts, useEncounterLive } from "./encounter-live";
 import { ExamRequestPanel } from "./exam-request-panel";
-import { formatDate, formatDateTime } from "./helpers";
+import { formatDateTime } from "./helpers";
 import { LabsPanel } from "./labs-panel";
-import { PrescriptionPanel, type IncomingRxDraft } from "./prescription-panel";
-import type { RxDraftApplication } from "./rx-library";
-import { RecordList } from "./record-list";
-import { VitalsPanel } from "./vitals-panel";
+import { PrescriptionPanel } from "./prescription-panel";
 import type { Patient } from "./types";
+import { isTypedRichDocument, TypedAdditionalDocument } from "./typed-additional-document";
+import { VitalsPanel } from "./vitals-panel";
 
 type Consultations = Awaited<ReturnType<typeof listConsultations>>["consultations"];
 interface EncounterRefreshers {
@@ -146,6 +107,7 @@ export function EncounterWorkspace({
   safetyState,
   onRetrySafety,
   recordsState,
+  handoverState,
   onRetryRecords,
   startPending,
   startError,
@@ -169,6 +131,7 @@ export function EncounterWorkspace({
   safetyState: "loading" | "error" | "ready";
   onRetrySafety: () => void;
   recordsState: "loading" | "error" | "ready";
+  handoverState: HandoverState;
   onRetryRecords: () => void;
   startPending: boolean;
   startError: Error | null;
@@ -196,6 +159,8 @@ export function EncounterWorkspace({
           examRequests={examRequests}
           certificates={certificates}
           recordsState={recordsState}
+          handoverState={handoverState}
+          onRetryRecords={onRetryRecords}
           patientDocuments={patientDocuments}
           canWrite={canWrite}
           onReopened={refreshers.consultations}
@@ -214,6 +179,8 @@ export function EncounterWorkspace({
         canWrite={canWrite}
         patient={patient}
         completed={completed}
+        handoverState={handoverState}
+        onRetryRecords={onRetryRecords}
         prescriptions={prescriptions}
         examRequests={examRequests}
         certificates={certificates}
@@ -267,6 +234,23 @@ function reveal(section: HTMLElement | null) {
   section.scrollIntoView({ block: "start" });
 }
 
+const counted = (count: number, singular: string, plural: string) =>
+  `${count} ${count === 1 ? singular : plural}`;
+
+function formatLinkedRecordSummary(counts: {
+  vitals: number;
+  prescriptions: number;
+  examRequests: number;
+  certificates: number;
+}): string {
+  const parts: string[] = [];
+  if (counts.vitals > 0) parts.push(counted(counts.vitals, "sinal vital", "sinais vitais"));
+  if (counts.prescriptions > 0) parts.push(counted(counts.prescriptions, "receita", "receitas"));
+  if (counts.examRequests > 0) parts.push(counted(counts.examRequests, "exame", "exames"));
+  if (counts.certificates > 0) parts.push(counted(counts.certificates, "atestado", "atestados"));
+  return parts.length > 0 ? parts.join(" · ") : "Nenhum registro vinculado";
+}
+
 function ActiveEncounterWorkspace({
   canWrite,
   patient,
@@ -306,7 +290,7 @@ function ActiveEncounterWorkspace({
   | "onRetryRecords"
   | "refreshers"
 > & { active: Consultation }) {
-  const live = useEncounterLive(active.id, patient.id);
+  const live = useEncounterLive(active.id, patient.id, active.aiPreferenceRecordedAt ?? null);
   const [desktopRecording, setDesktopRecording] = useState(false);
   const recording = desktopRecording || live.recording;
   useReportActiveEncounter(
@@ -370,8 +354,6 @@ function ActiveEncounterWorkspace({
     plan: active.plan ?? "",
     clinicalContext: richTextToPlainText(active.richTextContentJson),
   }));
-  const [incomingRxDraft, setIncomingRxDraft] = useState<IncomingRxDraft | null>(null);
-  const rxDraftNonce = useRef(0);
   const activeProblemsText = safetyEntries
     .filter((entry) => entry.category === "problem" && entry.status === "active")
     .map((entry) => [entry.label, entry.details].filter(Boolean).join(" "))
@@ -385,12 +367,6 @@ function ActiveEncounterWorkspace({
     clinicalContext: [liveClinicalContext.clinicalContext ?? "", transcriptText]
       .filter(Boolean)
       .join("\n"),
-  };
-  const applyReferenceRxDraft = (application: RxDraftApplication) => {
-    rxDraftNonce.current += 1;
-    setIncomingRxDraft({ ...application, nonce: rxDraftNonce.current });
-    setDock("conduct");
-    setConduct("Receitas");
   };
   const [confirmingCompletion, setConfirmingCompletion] = useState(reviewOnOpen);
   const [printing, setPrinting] = useState(false);
@@ -426,16 +402,39 @@ function ActiveEncounterWorkspace({
   });
   const refreshDocuments = () =>
     client.invalidateQueries({ queryKey: queryKeys.encounterDocuments(active.id) });
+  const assertDocumentContext = useChartCommitGuard();
   const documentAction = useMutation({
     mutationFn: async (action: { kind: "create" } | { kind: "trash" | "restore"; id: string }) => {
+      assertDocumentContext({ patientId: patient.id, consultationId: active.id });
       if (action.kind === "restore") return restoreEncounterDocument(active.id, action.id);
       if (action.kind === "trash") return deleteEncounterDocument(active.id, action.id);
       const template = templates.data?.find(({ id }) => id === templateId);
       if (adding === "template" && !template) throw new Error("Selecione um modelo.");
+      const purpose = template?.purposeTemplate?.kind;
+      if (purpose) {
+        if (
+          purpose !== "referral" &&
+          purpose !== "circumstantial_report" &&
+          purpose !== "specialized_report" &&
+          purpose !== "guidance"
+        )
+          throw new Error("Use os formulários de atestados e exames nas Condutas.");
+        const kind =
+          purpose === "referral" ? "referral" : purpose === "guidance" ? "guidance" : "report";
+        return createEncounterDocument(active.id, {
+          title: template.title,
+          requestId: requestId.current,
+          kind,
+          templateId: template.id,
+          purpose: emptyRichDocumentPurpose(purpose),
+          contentJson: { type: "doc", content: [{ type: "paragraph" }] },
+        });
+      }
       return createEncounterDocument(active.id, {
         title: title.trim(),
         requestId: requestId.current,
         kind: template ? "custom" : "blank",
+        purpose: { kind: "internal_record" },
         templateId: template?.id ?? null,
         contentJson: template
           ? resolveTemplateVariables(
@@ -521,14 +520,6 @@ function ActiveEncounterWorkspace({
     examRequests: linkedExamRequests,
     certificates: linkedCertificates,
   });
-  const printItems = encounterPrintItems(
-    patient,
-    active,
-    documents.data?.documents ?? [],
-    linkedPrescriptions,
-    linkedExamRequests,
-    linkedCertificates,
-  );
 
   if (live.connection === "auth-error") {
     return (
@@ -544,11 +535,8 @@ function ActiveEncounterWorkspace({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className="break-words text-sm font-semibold md:text-base">{active.title}</h2>
-            <Badge tone="blue">
-              {active.modality === "telemedicine" ? "Telemedicina" : "Presencial"}
-            </Badge>
             <span className="text-xs text-clinical-muted">
-              Em andamento ·{" "}
+              {active.modality === "telemedicine" ? "Telemedicina" : "Presencial"} · Em andamento ·{" "}
               <time dateTime={active.startedAt}>{formatDateTime(active.startedAt)}</time>
             </span>
           </div>
@@ -578,43 +566,38 @@ function ActiveEncounterWorkspace({
             }
             onClick={() => setPrinting(true)}
           >
-            <Printer size={14} /> Assinar e imprimir
+            <Printer size={14} /> Imprimir documentos
           </Button>
         </div>
       </header>
 
-      <nav
-        aria-label="Etapas do atendimento"
-        className="sticky top-11 z-[6] flex flex-wrap items-center gap-1 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-28"
+      {/* Idle, this bar is only its buttons: shrink it to fit instead of a
+          full-width empty strip above the consultation. It stretches again
+          when there is a recording/generation message to show. */}
+      <div
+        className={`sticky top-11 z-[6] flex flex-wrap items-center justify-end gap-2 rounded-md border border-clinical-border bg-clinical-surface p-1 lg:top-28 ${recording || generation ? "" : "ml-auto w-fit max-w-full"}`}
       >
-        {canWrite && aiAllowed && (
-          <a
-            href="#encounter-recording"
-            className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-clinical-primary focus-visible:outline-2"
+        {canWrite && aiAllowed ? (
+          <output
+            data-testid="encounter-proposal-generation"
+            aria-hidden={!recording && !generation ? true : undefined}
+            className={
+              recording || generation ? "min-h-4 flex-1 px-2 text-xs text-clinical-muted" : "hidden"
+            }
           >
-            Gravação
-          </a>
-        )}
+            {recording
+              ? "Você pode escrever a evolução durante a gravação."
+              : generation
+                ? encounterProposalGenerationLabel[generation]
+                : "\u00a0"}
+          </output>
+        ) : null}
         <Button
           size="sm"
           variant="ghost"
-          onClick={async () => {
-            if (tab.kind === "evolution" || (await selectTab({ kind: "evolution" })))
-              requestAnimationFrame(() => reveal(evolutionRef.current));
-          }}
+          className="xl:hidden"
+          onClick={() => openTools("conduct")}
         >
-          Evolução
-        </Button>
-        {canWrite && aiAllowed && (
-          <Button
-            size="sm"
-            variant={generation === "ready" || generation === "partial" ? "secondary" : "ghost"}
-            onClick={() => openTools("ai")}
-          >
-            <Sparkles size={14} /> Revisar propostas
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => openTools("conduct")}>
           Condutas
         </Button>
         {canWrite && (
@@ -626,17 +609,7 @@ function ActiveEncounterWorkspace({
             <CheckCircle2 size={14} /> Revisar e concluir
           </Button>
         )}
-        {canWrite && aiAllowed && (recording || generation) && (
-          <output
-            data-testid="encounter-proposal-generation"
-            className="px-2 text-xs text-clinical-muted"
-          >
-            {recording
-              ? "Você pode escrever a evolução durante a gravação."
-              : generation && encounterProposalGenerationLabel[generation]}
-          </output>
-        )}
-      </nav>
+      </div>
 
       {canWrite && aiAllowed && (
         <div
@@ -657,7 +630,7 @@ function ActiveEncounterWorkspace({
           />
         </div>
       )}
-      <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
+      <div className="grid min-w-0 items-stretch gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,27rem)]">
         <section
           ref={evolutionRef}
           id="encounter-evolution"
@@ -666,7 +639,7 @@ function ActiveEncounterWorkspace({
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-t-lg border border-clinical-border bg-clinical-surface p-1 sm:flex-nowrap">
             <div
-              className="flex min-w-0 basis-full flex-wrap sm:flex-1"
+              className="relative isolate flex min-w-0 basis-full flex-wrap sm:flex-1"
               role="tablist"
               tabIndex={-1}
               aria-label="Documentos do atendimento"
@@ -690,16 +663,22 @@ function ActiveEncounterWorkspace({
                 }
               }}
             >
+              <SlidingIndicator
+                activeKey={tabKey(tab)}
+                mode="underline"
+                className="bg-clinical-primary"
+              />
               {tabs.map((item) => (
                 <button
                   key={tabKey(item)}
+                  data-slide-key={tabKey(item)}
                   type="button"
                   role="tab"
                   id={`${paneId}-${tabKey(item)}`}
                   aria-controls={paneId}
                   aria-selected={tabKey(tab) === tabKey(item)}
                   tabIndex={tabKey(tab) === tabKey(item) ? 0 : -1}
-                  className={`min-h-9 max-w-52 break-words rounded-md border-b-2 px-2 py-1.5 text-left text-xs font-medium leading-tight [overflow-wrap:anywhere] transition-[color,border-color,background-color] duration-[var(--motion-duration-fast)] hover:text-clinical-text focus-visible:outline-2 md:text-[13px] ${tabKey(tab) === tabKey(item) ? "border-clinical-primary text-clinical-text" : "border-transparent text-clinical-muted"}`}
+                  className={`relative z-10 min-h-9 max-w-52 break-words rounded-md px-2 py-1.5 text-left text-xs font-medium leading-tight [overflow-wrap:anywhere] transition-colors duration-[var(--motion-duration-fast)] hover:text-clinical-text focus-visible:outline-2 md:text-[13px] ${tabKey(tab) === tabKey(item) ? "text-clinical-text" : "text-clinical-muted"}`}
                   onClick={() => {
                     if (tabKey(item) !== tabKey(tab)) void selectTab(item);
                   }}
@@ -830,6 +809,9 @@ function ActiveEncounterWorkspace({
                 </div>
               </details>
             )}
+            {active.status === "in_progress" && tab.kind === "information" && (
+              <ReturnReviewPanel patientId={patient.id} consultationId={active.id} />
+            )}
             <ConsultationPanel
               encounter={active}
               patient={patient}
@@ -865,11 +847,28 @@ function ActiveEncounterWorkspace({
                 </p>
               </Panel>
             )}
-            {document && (
+            {document && isTypedRichDocument(document) && (
+              <TypedAdditionalDocument
+                key={document.id}
+                document={document}
+                patient={patient}
+                consultationId={active.id}
+                canWrite={canWrite}
+                onDirty={setDocumentDirty}
+                onBusy={setDocumentBusy}
+                onSaved={async () => {
+                  setDocumentDirty(false);
+                  await refreshDocuments();
+                }}
+                onTrash={() => documentAction.mutate({ kind: "trash", id: document.id })}
+              />
+            )}
+            {document && !isTypedRichDocument(document) && (
               <AdditionalDocument
                 key={canWrite ? document.id : document.updatedAt}
                 consultationId={active.id}
                 aiAllowed={aiAllowed}
+                aiChoiceAt={active.aiPreferenceRecordedAt ?? null}
                 consultationDate={active.consultationDate}
                 patient={patient}
                 safetyEntries={safetyEntries}
@@ -888,8 +887,13 @@ function ActiveEncounterWorkspace({
                 onTrash={() => documentAction.mutate({ kind: "trash", id: document.id })}
               />
             )}
-            {tab.kind === "document" && !document && (
-              <output className="block">Documento indisponível.</output>
+            {tab.kind === "document" && !document && !documents.error && (
+              <div className="grid justify-items-start gap-2">
+                <output className="block">Documento indisponível.</output>
+                <Button variant="secondary" onClick={() => void documents.refetch()}>
+                  Recarregar documentos
+                </Button>
+              </div>
             )}
             {documents.error && (
               <Panel>
@@ -930,12 +934,28 @@ function ActiveEncounterWorkspace({
               </p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div aria-label="Registros vinculados" className="flex flex-wrap gap-1">
-                <Badge tone="slate">{linkedVitals.length} sinais</Badge>
-                <Badge tone="slate">{linkedPrescriptions.length} receitas</Badge>
-                <Badge tone="slate">{linkedExamRequests.length} exames</Badge>
-                <Badge tone="slate">{linkedCertificates.length} atestados</Badge>
-              </div>
+              {recordsState === "ready" ? (
+                <p aria-label="Registros vinculados" className="text-xs text-clinical-muted">
+                  {formatLinkedRecordSummary({
+                    vitals: linkedVitals.length,
+                    prescriptions: linkedPrescriptions.length,
+                    examRequests: linkedExamRequests.length,
+                    certificates: linkedCertificates.length,
+                  })}
+                </p>
+              ) : recordsState === "loading" ? (
+                <output aria-label="Registros vinculados" className="text-xs text-clinical-muted">
+                  Carregando sinais e documentos do atendimento...
+                </output>
+              ) : (
+                <p
+                  role="alert"
+                  aria-label="Registros vinculados"
+                  className="text-xs text-clinical-danger-ink"
+                >
+                  Não foi possível carregar os registros vinculados.
+                </p>
+              )}
             </div>
           </div>
         </section>
@@ -945,7 +965,7 @@ function ActiveEncounterWorkspace({
           id="encounter-tools"
           tabIndex={-1}
           aria-label="Ferramentas do atendimento"
-          className="grid min-w-0 gap-2 scroll-mt-44 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
+          className="grid min-w-0 content-start gap-2 scroll-mt-44 lg:scroll-mt-48 rounded-md focus-visible:outline-2"
         >
           <a
             href="#encounter-evolution"
@@ -953,20 +973,25 @@ function ActiveEncounterWorkspace({
           >
             Voltar ao registro do atendimento
           </a>
-          <div className="grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1">
+          <div className="grid gap-1 rounded-lg border border-clinical-border bg-clinical-surface p-1 xl:sticky xl:top-[9.625rem] xl:z-[5] xl:shadow-sm">
             <div className="flex flex-wrap gap-1">
               {(
                 [
                   { id: "transcript", label: "Transcrição" },
-                  { id: "ai", label: "Propostas IA" },
-                  { id: "conduct", label: "Condutas rápidas" },
+                  { id: "ai", label: "Revisar propostas" },
+                  { id: "conduct", label: "Condutas" },
                 ] as const
               )
                 .filter(({ id }) => aiAllowed || id === "conduct")
                 .map(({ id, label }) => (
                   <Button
                     key={id}
-                    variant={visibleDock === id ? "secondary" : "ghost"}
+                    variant={
+                      visibleDock === id ||
+                      (id === "ai" && (generation === "ready" || generation === "partial"))
+                        ? "secondary"
+                        : "ghost"
+                    }
                     aria-pressed={visibleDock === id}
                     onClick={() => openTools(id)}
                   >
@@ -1012,7 +1037,7 @@ function ActiveEncounterWorkspace({
                 remoteRecorder={live.remoteRecorder}
                 connected={connected}
                 finals={live.finals}
-                interims={live.interims}
+                interimsAtom={live.interimsAtom}
               />
             </div>
           )}
@@ -1020,6 +1045,8 @@ function ActiveEncounterWorkspace({
             <div hidden={visibleDock !== "ai"}>
               <EncounterAudioReviewControl review={audioReview} />
               <EncounterAiSidebar
+                key={active.aiPreferenceRecordedAt ?? "initial"}
+                aiChoiceAt={active.aiPreferenceRecordedAt ?? null}
                 audioReview={audioReview}
                 encounterId={active.id}
                 liveProposals={live.proposals}
@@ -1032,20 +1059,13 @@ function ActiveEncounterWorkspace({
                   if (!noteActions.current) throw new Error("Aguarde o carregamento da evolução.");
                   await noteActions.current.prepareProposals();
                 }}
-                onApplyScribe={async (proposal) => {
-                  if (!(await allowTabChange())) return null;
-                  const applied = noteActions.current?.applyScribe(proposal) ?? false;
-                  if (applied) {
-                    setDocumentDirty(false);
-                    setTab({ kind: "evolution" });
-                  }
-                  return applied;
-                }}
+                reviewingScribe={visibleDock === "ai"}
+                scribeDestination={(proposal) =>
+                  noteActions.current?.scribeDestination(proposal) ?? null
+                }
                 onInsertScore={(summary) => noteActions.current?.insertScore(summary) ?? false}
                 onScoreApproved={refreshers.longitudinal}
                 onPrescriptionApproved={refreshers.prescriptions}
-                clinicalContext={rxSuggestionContext}
-                onApplyRxDraft={applyReferenceRxDraft}
               />
             </div>
           )}
@@ -1090,7 +1110,6 @@ function ActiveEncounterWorkspace({
                     onSaved={refreshers.prescriptions}
                     showHistory={!canWrite}
                     clinicalContext={rxSuggestionContext}
-                    incomingDraft={incomingRxDraft}
                   />
                 ) : (
                   <Panel>
@@ -1192,19 +1211,40 @@ function ActiveEncounterWorkspace({
                   }}
                 >
                   <option value="">Selecione um modelo</option>
-                  {templates.data?.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
+                  {templates.data
+                    ?.filter(
+                      (item) =>
+                        !item.purposeTemplate ||
+                        [
+                          "referral",
+                          "circumstantial_report",
+                          "specialized_report",
+                          "guidance",
+                        ].includes(item.purposeTemplate.kind),
+                    )
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                        {!item.purposeTemplate && item.category === "Documento"
+                          ? " (registro interno)"
+                          : ""}
+                      </option>
+                    ))}
                 </Select>
               </Field>
+            )}
+            {adding === "template" && (
+              <p className="text-xs text-clinical-muted">
+                Para certificados e solicitações de exame, use os formulários específicos nas
+                Condutas.
+              </p>
             )}
             <Field label="Título do documento">
               <Input
                 required
                 value={title}
                 maxLength={200}
+                disabled={!!templates.data?.find((item) => item.id === templateId)?.purposeTemplate}
                 onChange={(event) => {
                   requestId.current = crypto.randomUUID();
                   setTitle(event.target.value);
@@ -1238,7 +1278,11 @@ function ActiveEncounterWorkspace({
         </dialog>
       )}
       {printing && (
-        <PrintPreviewModal patient={patient} items={printItems} close={() => setPrinting(false)} />
+        <PrintPreviewModal
+          patient={patient}
+          documents={signedDocs}
+          close={() => setPrinting(false)}
+        />
       )}
     </div>
   );
@@ -1249,886 +1293,4 @@ const workspaceDialog =
 
 function openWorkspaceDialog(dialog: HTMLDialogElement | null) {
   if (dialog && !dialog.open) dialog.showModal();
-}
-
-function docFromPlainText(text: string): EncounterDocument["contentJson"] {
-  const paragraphs = text
-    .split(/\n{2,}/u)
-    .map((block) => block.trim())
-    .filter(Boolean);
-  return {
-    type: "doc",
-    content: paragraphs.length
-      ? paragraphs.map((paragraph) => ({
-          type: "paragraph",
-          content: [{ type: "text", text: paragraph }],
-        }))
-      : [{ type: "paragraph" }],
-  };
-}
-
-function AdditionalDocument({
-  consultationId,
-  aiAllowed,
-  consultationDate,
-  patient,
-  safetyEntries,
-  clinician,
-  document,
-  canWrite,
-  onDirty,
-  onBusy,
-  prepareContext,
-  onSaved,
-  onTrash,
-}: {
-  consultationId: string;
-  aiAllowed: boolean;
-  consultationDate: string;
-  patient: Patient;
-  safetyEntries: readonly PatientSafetyEntry[];
-  clinician: Awaited<ReturnType<typeof getSession>>["user"];
-  document: EncounterDocument;
-  canWrite: boolean;
-  onDirty: (dirty: boolean) => void;
-  onBusy: (busy: boolean) => void;
-  prepareContext?: () => Promise<void>;
-  onSaved: () => Promise<void>;
-  onTrash: () => void;
-}) {
-  const [snapshot, setSnapshot] = useState(document);
-  const [approvalReason, setApprovalReason] = useState("");
-  const { confirm, dialog: confirmDialog } = useConfirmDialog();
-  const { toast } = useToast();
-  const [title, setTitle] = useState(document.title);
-  const [content, setContent] = useState(document.contentJson);
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const variableContext = { patient, safetyEntries, consultationDate, clinician };
-  const editorVariables = buildClinicalEditorVariables(variableContext);
-  const [renaming, setRenaming] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [assistOpen, setAssistOpen] = useState(false);
-  const [assistInstruction, setAssistInstruction] = useState("");
-  const allFields = clinicalTemplateFields(content);
-  const pendingFields = countClinicalTemplateFields(content);
-  const fieldsOnlyTemplate = Boolean(snapshot.templateId) || hasClinicalTemplatePolicy(content);
-  const fields = allFields.filter(
-    (field) => allFields.filter(({ id }) => id === field.id).length === 1,
-  );
-  const [fieldId, setFieldId] = useState("");
-  const selectedField = fields.find((field) => field.id === fieldId);
-  const assist = useMutation({
-    mutationFn: async ({
-      source,
-      field,
-    }: {
-      source: EncounterDocument["contentJson"];
-      field?: typeof selectedField;
-    }) => {
-      if (!aiAllowed) throw new Error("Este atendimento está no modo sem IA.");
-      await prepareContext?.();
-      return improveDocumentWithAssistant({
-        consultationId,
-        documentTitle: title.trim() || snapshot.title,
-        currentText: richTextToPlainText(source),
-        instruction: field ? field.instruction : assistInstruction.trim(),
-        ...(field && {
-          templateField: {
-            label: field.label,
-            instruction: field.instruction,
-            ...(field.kind && { kind: field.kind }),
-          },
-        }),
-        effort: "medium",
-      });
-    },
-  });
-  const proposal =
-    assist.variables?.source === content && assist.variables?.field?.id === selectedField?.id
-      ? assist.data
-      : undefined;
-  const save = useMutation({
-    mutationFn: (action?: "certify" | "amend") =>
-      updateEncounterDocument(consultationId, document.id, {
-        title: title.trim(),
-        contentJson: content,
-        expectedUpdatedAt: snapshot.updatedAt,
-        ...(action && { approval: { action, reason: approvalReason.trim() } }),
-      }),
-    onMutate: () => {
-      onBusy(true);
-    },
-    onSuccess: async ({ document: saved }) => {
-      toast({
-        title: saved.title === snapshot.title ? "Documento salvo" : "Documento renomeado",
-        tone: "success",
-      });
-      setSnapshot(saved);
-      setApprovalReason("");
-      setContent(saved.contentJson);
-      setTitle(saved.title);
-      setDirty(false);
-      setRenaming(false);
-      await onSaved();
-    },
-    onSettled: () => {
-      onBusy(false);
-    },
-  });
-  const canSave =
-    canWrite && !snapshot.certification && dirty && Boolean(title.trim()) && !save.isPending;
-  const saveDocument = save.mutate;
-  useEffect(() => {
-    const saveActiveDocument = () => {
-      if (canSave) saveDocument();
-    };
-    globalThis.document.addEventListener("pluma-save-consultation", saveActiveDocument);
-    return () =>
-      globalThis.document.removeEventListener("pluma-save-consultation", saveActiveDocument);
-  }, [canSave, saveDocument]);
-
-  const markDirty = () => {
-    setDirty(true);
-    onDirty(true);
-  };
-  const reload = () => {
-    setSnapshot(document);
-    setContent(document.contentJson);
-    setTitle(document.title);
-    setDirty(false);
-    onDirty(false);
-    save.reset();
-  };
-  const blocker = useBlocker({
-    shouldBlockFn: () => save.isPending || dirty,
-    enableBeforeUnload: dirty || save.isPending,
-    withResolver: true,
-  });
-  return (
-    <Panel className="min-w-0 text-clinical-text">
-      <SectionHeader
-        title={snapshot.title}
-        action={
-          canWrite && (
-            <DropdownMenu
-              align="end"
-              label="Ações do documento"
-              trigger="Ações do documento"
-              triggerClassName="min-h-11 px-2 text-sm hover:bg-clinical-surface-subtle"
-            >
-              <DropdownMenuItem disabled={save.isPending} onClick={() => setRenaming(true)}>
-                Renomear
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={save.isPending || Boolean(snapshot.certification)}
-                onClick={async () => {
-                  if (
-                    await confirm({
-                      title: "Enviar documento para a lixeira?",
-                      description: `Você poderá restaurar "${snapshot.title}" na lixeira de documentos.`,
-                      confirmLabel: "Enviar para lixeira",
-                      tone: "danger",
-                    })
-                  )
-                    onTrash();
-                }}
-              >
-                Enviar para lixeira
-              </DropdownMenuItem>
-            </DropdownMenu>
-          )
-        }
-      />
-
-      {confirmDialog}
-      <ConfirmDialog
-        open={blocker.status === "blocked"}
-        title="Sair sem salvar?"
-        description="As alterações deste documento ainda não foram salvas."
-        confirmLabel="Sair sem salvar"
-        tone="danger"
-        pending={save.isPending}
-        onConfirm={() => {
-          if (!save.isPending) blocker.proceed?.();
-        }}
-        onCancel={() => blocker.reset?.()}
-      />
-
-      {renaming && (
-        <Field label="Título do documento">
-          <Input
-            data-dialog-initial-focus
-            value={title}
-            maxLength={200}
-            disabled={save.isPending}
-            onChange={(event) => {
-              setTitle(event.target.value);
-              markDirty();
-            }}
-          />
-        </Field>
-      )}
-      {canWrite && (
-        <div className="mb-2">
-          <ClinicalTemplatePicker
-            editor={editor}
-            context={variableContext}
-            disabled={save.isPending}
-            label="Aplicar modelo"
-            placeholder="Aplicar modelo"
-            replacementPrompt="Substituir o conteúdo do documento por este modelo?"
-          />
-        </div>
-      )}
-      <ClinicalEditor
-        value={content}
-        editable={canWrite && !save.isPending}
-        allowDictation={aiAllowed}
-        variables={editorVariables}
-        ariaLabel={snapshot.title}
-        onReady={setEditor}
-        onChange={(value) => {
-          setContent(value);
-          markDirty();
-        }}
-      />
-
-      {save.error && (
-        <p role="alert" className="text-sm text-clinical-danger-ink">
-          {save.error.message}
-        </p>
-      )}
-      {snapshot.updatedAt !== document.updatedAt && (
-        <output className="block text-sm">
-          Disponível uma versão mais recente deste documento.
-        </output>
-      )}
-      {canWrite && (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {!snapshot.certification && (
-            <Button disabled={!canSave} onClick={() => saveDocument()}>
-              {save.isPending ? (
-                <>
-                  <ActivityIcon kind="upload" size={16} className="text-current" />
-                  <span>Salvando...</span>
-                </>
-              ) : (
-                "Salvar documento"
-              )}
-            </Button>
-          )}
-          <div className="grid w-full gap-2">
-            <p className="text-sm text-clinical-muted">
-              {snapshot.certification
-                ? `Versão aprovada ${snapshot.certification.version}. Alterações geram adendo, sem substituir a versão anterior.`
-                : "Rascunho. A aprovação registra a versão no histórico assinado do cofre; não equivale a assinatura ICP-Brasil."}
-            </p>
-            <Field
-              label={
-                snapshot.certification ? "Justificativa do adendo" : "Justificativa da aprovação"
-              }
-            >
-              <Textarea
-                value={approvalReason}
-                maxLength={500}
-                onChange={(e) => setApprovalReason(e.target.value)}
-              />
-            </Field>
-            <Button
-              disabled={
-                save.isPending ||
-                !title.trim() ||
-                !richTextToPlainText(content).trim() ||
-                pendingFields > 0 ||
-                approvalReason.trim().length < 5 ||
-                (Boolean(snapshot.certification) && !dirty)
-              }
-              onClick={() => saveDocument(snapshot.certification ? "amend" : "certify")}
-            >
-              {snapshot.certification ? "Aprovar adendo" : "Aprovar versão final"}
-            </Button>
-          </div>
-          {pendingFields > 0 && (
-            <p className="text-sm text-clinical-muted">
-              Preencha ou remova os campos IA pendentes antes de aprovar o documento.
-            </p>
-          )}
-          {aiAllowed && (fields.length > 0 || !fieldsOnlyTemplate) && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={save.isPending}
-              onClick={() => {
-                setAssistOpen(!assistOpen);
-                assist.reset();
-              }}
-            >
-              <Sparkles size={15} />{" "}
-              {assistOpen
-                ? "Fechar revisão IA"
-                : fields.length
-                  ? "Preencher campo com IA"
-                  : "Revisar redação com IA"}
-            </Button>
-          )}
-          {(dirty || snapshot.updatedAt !== document.updatedAt) && (
-            <Button variant="secondary" disabled={save.isPending} onClick={reload}>
-              Recarregar versão salva
-            </Button>
-          )}
-        </div>
-      )}
-      {canWrite &&
-        snapshot.certification &&
-        !dirty &&
-        snapshot.updatedAt === document.updatedAt && (
-          <VidaasSigningPanel
-            key={snapshot.updatedAt}
-            kind="encounterDocument"
-            sourceId={snapshot.id}
-            updatedAt={snapshot.updatedAt}
-            patientId={snapshot.patientId}
-          />
-        )}
-      {canWrite && aiAllowed && assistOpen && (fields.length > 0 || !fieldsOnlyTemplate) && (
-        <div className="mt-3 grid gap-3 rounded-lg border border-clinical-border bg-clinical-surface-subtle p-3">
-          {fields.length ? (
-            <Field label="Campo a preencher">
-              <Select
-                value={fieldId}
-                onChange={(event) => {
-                  setFieldId(event.target.value);
-                  assist.reset();
-                }}
-              >
-                <option value="">Selecione o campo</option>
-                {fields.map((field) => (
-                  <option key={field.id} value={field.id}>
-                    {field.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          ) : (
-            <Field label="Instrução de revisão (somente proposta; exige aprovação manual)">
-              <Textarea
-                value={assistInstruction}
-                maxLength={1000}
-                placeholder="Ex.: Organizar em parágrafos objetivos sem alterar fatos clínicos."
-                onChange={(event) => setAssistInstruction(event.target.value)}
-              />
-            </Field>
-          )}
-          {selectedField && (
-            <p className="text-sm text-clinical-muted">{selectedField.instruction}</p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={
-                assist.isPending ||
-                (fields.length
-                  ? !selectedField
-                  : !assistInstruction.trim() || !richTextToPlainText(content).trim())
-              }
-              onClick={() =>
-                assist.mutate({ source: content, ...(selectedField && { field: selectedField }) })
-              }
-            >
-              {assist.isPending ? (
-                <>
-                  <ActivityIcon kind="edit" size={16} />
-                  <span>Gerando proposta...</span>
-                </>
-              ) : (
-                "Gerar proposta"
-              )}
-            </Button>
-          </div>
-          {assist.error && (
-            <p role="alert" className="text-sm text-clinical-danger-ink">
-              {assist.error.message}
-            </p>
-          )}
-          {proposal && (
-            <div className="grid gap-2 rounded-lg border border-clinical-border bg-clinical-surface p-3 text-sm">
-              <p className="font-semibold">Proposta para revisão clínica</p>
-              <p className="text-clinical-muted">{proposal.summary}</p>
-              {proposal.fieldStatus && proposal.fieldStatus !== "filled" ? (
-                <p className="text-sm text-clinical-muted">
-                  Campo mantido pendente: revise a informação clínica antes de preencher.
-                </p>
-              ) : (
-                <p className="whitespace-pre-wrap">{proposal.proposedText}</p>
-              )}
-              {proposal.citations.map((citation) => (
-                <p
-                  key={citation.sourceKind + citation.sourceId + citation.excerpt}
-                  className="text-xs text-clinical-muted"
-                >
-                  {citation.title}: {citation.excerpt}
-                </p>
-              ))}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  disabled={Boolean(selectedField && proposal.fieldStatus !== "filled")}
-                  onClick={() => {
-                    if (selectedField && proposal.fieldStatus !== "filled") return;
-                    const updated = selectedField
-                      ? fillClinicalTemplateField(content, selectedField.id, proposal.proposedText)
-                      : docFromPlainText(proposal.proposedText);
-                    if (!updated) return;
-                    setContent(updated);
-                    markDirty();
-                    assist.reset();
-                    setAssistOpen(false);
-                  }}
-                >
-                  {selectedField ? "Aplicar somente neste campo" : "Aplicar no editor"}
-                </Button>
-                <Button type="button" variant="secondary" onClick={() => assist.reset()}>
-                  Descartar proposta
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-function CompletedEncounterPreview({
-  encounter,
-  patient,
-  prescriptions,
-  examRequests,
-  certificates,
-  recordsState,
-  patientDocuments,
-  canWrite,
-  onReopened,
-}: { encounter: Consultation; canWrite: boolean; onReopened: () => Promise<void> } & Pick<
-  ComponentProps<typeof EncounterWorkspace>,
-  | "patient"
-  | "prescriptions"
-  | "examRequests"
-  | "certificates"
-  | "recordsState"
-  | "patientDocuments"
->) {
-  const [printing, setPrinting] = useState(false);
-  const consultationPdfs = patientDocuments.filter(
-    (document) =>
-      document.signedPdf?.sourceKind === "consultation" &&
-      document.signedPdf.sourceId === encounter.id,
-  );
-  const currentPdf = consultationPdfs.find(
-    (document) => document.signedPdf?.sourceUpdatedAt === encounter.updatedAt,
-  );
-  const documents = useQuery({
-    queryKey: queryKeys.encounterDocuments(encounter.id),
-    queryFn: () => listEncounterDocuments(encounter.id),
-  });
-  const linkedPrescriptions = prescriptions.filter((item) => item.consultationId === encounter.id);
-  const linkedExamRequests = examRequests.filter((item) => item.consultationId === encounter.id);
-  const linkedCertificates = certificates.filter((item) => item.consultationId === encounter.id);
-  const signedDocuments = buildSignedEncounterDocuments({
-    patient,
-    prescriptions: linkedPrescriptions,
-    examRequests: linkedExamRequests,
-    certificates: linkedCertificates,
-  });
-  const items = encounterPrintItems(
-    patient,
-    encounter,
-    documents.data?.documents ?? [],
-    linkedPrescriptions,
-    linkedExamRequests,
-    linkedCertificates,
-  );
-  return (
-    <Panel>
-      <Link
-        to="/patients/$patientId"
-        params={{ patientId: patient.id }}
-        search={{ tab: "consulta" }}
-        className="mb-2 inline-flex min-h-9 items-center text-xs font-medium text-clinical-primary hover:underline focus-visible:outline-2 focus-visible:outline-clinical-primary"
-      >
-        Voltar aos atendimentos
-      </Link>
-      <SectionHeader
-        title={encounter.title}
-        description={`Atendimento concluído · ${formatDate(encounter.consultationDate)}`}
-        action={
-          <Button
-            variant="secondary"
-            disabled={!documents.isSuccess || recordsState !== "ready"}
-            onClick={() => setPrinting(true)}
-          >
-            <Printer size={16} />{" "}
-            {currentPdf ? "Imprimir cópia em papel (sem validade digital)" : "Prévia de impressão"}
-          </Button>
-        }
-      />
-
-      {consultationPdfs.map(
-        (document) =>
-          document.signedPdf && (
-            <div
-              key={document.id}
-              className="my-3 grid gap-2 rounded-lg border border-clinical-border p-3"
-            >
-              <p className="font-semibold">
-                {document.id === currentPdf?.id
-                  ? "Consulta assinada · ICP-Brasil (PAdES)"
-                  : "Versão anterior assinada · ICP-Brasil (PAdES)"}
-              </p>
-              <SignedPdfActions documentId={document.id} sha256={document.signedPdf.sha256} />
-            </div>
-          ),
-      )}
-      {canWrite && recordsState === "ready" && !currentPdf && (
-        <VidaasSigningPanel
-          key={encounter.updatedAt}
-          kind="consultation"
-          sourceId={encounter.id}
-          updatedAt={encounter.updatedAt}
-          patientId={patient.id}
-        />
-      )}
-
-      {signedDocuments.length > 0 ? (
-        <div className="mb-4">
-          <SignedDocumentsHandoverBar
-            patientName={patient.fullName}
-            documents={signedDocuments}
-            onOpenPrint={
-              documents.isSuccess && recordsState === "ready" ? () => setPrinting(true) : undefined
-            }
-          />
-        </div>
-      ) : null}
-
-      {items.map((item) => (
-        <div key={item.id} className="border-t border-clinical-border">
-          {item.body}
-        </div>
-      ))}
-      {documents.error && <p role="alert">{documents.error.message}</p>}
-      {canWrite && <ReopenEncounterControls id={encounter.id} onSaved={onReopened} />}
-      {printing && (
-        <PrintPreviewModal patient={patient} items={items} close={() => setPrinting(false)} />
-      )}
-    </Panel>
-  );
-}
-
-const richText = (html: string) => (
-  <div
-    className="clinical-content [&_a]:underline [&_ol]:list-decimal [&_ul]:list-disc [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:p-2"
-    dangerouslySetInnerHTML={{ __html: html }}
-  />
-);
-
-function encounterPrintItems(
-  patient: Patient,
-  encounter: Consultation,
-  documents: readonly EncounterDocument[],
-  prescriptions: ComponentProps<typeof EncounterWorkspace>["prescriptions"],
-  exams: ComponentProps<typeof EncounterWorkspace>["examRequests"],
-  certificates: ComponentProps<typeof EncounterWorkspace>["certificates"],
-) {
-  const shareableById = new Map(
-    buildSignedEncounterDocuments({
-      patient,
-      prescriptions,
-      examRequests: exams,
-      certificates,
-      documents,
-    }).map((item) => [item.id, item]),
-  );
-  return [
-    {
-      id: encounter.id,
-      title: "Evolução principal",
-      shareable: {
-        id: encounter.id,
-        patientId: patient.id,
-        updatedAt: encounter.updatedAt,
-        kind: "consultation" as const,
-        title: "Evolução principal",
-        signedAt: encounter.updatedAt,
-        signatureLabel: "Registro clínico",
-        plainText: "",
-      },
-      body: (
-        <section className="grid gap-2 py-4 text-sm">
-          <h2 className="text-lg font-semibold">Evolução principal</h2>
-          <p>
-            {encounter.title} · {formatDate(encounter.consultationDate)}
-          </p>
-          {[
-            ["Motivo", encounter.reasonForEncounter],
-            ["Avaliação", encounter.assessment],
-            ["Conduta", encounter.plan],
-          ].map(
-            ([label, value]) =>
-              value && (
-                <p key={label} className="whitespace-pre-wrap">
-                  <strong>{label}: </strong>
-                  {value}
-                </p>
-              ),
-          )}
-          {richText(encounter.renderedHtml)}
-        </section>
-      ),
-    },
-    ...documents.map((document) => ({
-      id: document.id,
-      title: document.title,
-      shareable: shareableById.get(document.id),
-      body: (
-        <section className="py-4">
-          <h2 className="text-lg font-semibold">{document.title}</h2>
-          {richText(document.renderedHtml)}
-        </section>
-      ),
-    })),
-    ...prescriptions.map((prescription, index) => ({
-      id: prescription.id,
-      title: `Receita ${index + 1}`,
-      shareable: shareableById.get(prescription.id),
-      body: <PrescriptionPrint prescription={prescription} />,
-    })),
-    ...exams.map((examRequest, index) => ({
-      id: examRequest.id,
-      title: `Solicitação de exames ${index + 1}`,
-      shareable: shareableById.get(examRequest.id),
-      body: <ExamRequestPrint examRequest={examRequest} />,
-    })),
-    ...certificates.map((certificate, index) => ({
-      id: certificate.id,
-      title: `Atestado ${index + 1}`,
-      shareable: shareableById.get(certificate.id),
-      body: <CertificatePrint certificate={certificate} />,
-    })),
-  ];
-}
-
-function ClosedEncounterWorkspace({
-  canWrite,
-  patient,
-  completed,
-  prescriptions,
-  examRequests,
-  certificates,
-  startPending,
-  startError,
-  onStart,
-  onSaved,
-}: {
-  canWrite: boolean;
-  patient: Patient;
-  completed: Consultation[];
-  prescriptions: ComponentProps<typeof EncounterWorkspace>["prescriptions"];
-  examRequests: ComponentProps<typeof EncounterWorkspace>["examRequests"];
-  certificates: ComponentProps<typeof EncounterWorkspace>["certificates"];
-  startPending: boolean;
-  startError: Error | null;
-  onStart: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const [printingEncounter, setPrintingEncounter] = useState<Consultation | null>(null);
-  const latestCompleted = completed[0];
-  const latestSignedDocs = latestCompleted
-    ? buildSignedEncounterDocuments({
-        patient,
-        prescriptions: prescriptions.filter((item) => item.consultationId === latestCompleted.id),
-        examRequests: examRequests.filter((item) => item.consultationId === latestCompleted.id),
-        certificates: certificates.filter((item) => item.consultationId === latestCompleted.id),
-      })
-    : [];
-  return (
-    <div className="grid gap-4">
-      {latestCompleted && latestSignedDocs.length > 0 ? (
-        <SignedDocumentsHandoverBar
-          patientName={patient.fullName}
-          documents={latestSignedDocs}
-          title={`Documentos emitidos · ${latestCompleted.title}`}
-          onOpenPrint={() => setPrintingEncounter(latestCompleted)}
-        />
-      ) : null}
-
-      <Panel>
-        <SectionHeader
-          title="Nenhum atendimento em andamento"
-          description={
-            canWrite
-              ? "Inicie para manter evolução, sinais e documentos na mesma jornada."
-              : "Modo somente leitura."
-          }
-          action={
-            canWrite ? (
-              <Button disabled={startPending} onClick={onStart}>
-                <Play size={16} />
-                {startPending ? "Iniciando..." : "Iniciar atendimento"}
-              </Button>
-            ) : null
-          }
-        />
-
-        {startError ? (
-          <p className="text-sm text-clinical-danger-ink" role="alert">
-            {startError.message}
-          </p>
-        ) : null}
-      </Panel>
-
-      <RecordList
-        title="Atendimentos concluídos"
-        empty="Nenhum atendimento concluído."
-        items={completed.map((consultation) => {
-          const encounterSignedDocs = buildSignedEncounterDocuments({
-            patient,
-            prescriptions: prescriptions.filter((item) => item.consultationId === consultation.id),
-            examRequests: examRequests.filter((item) => item.consultationId === consultation.id),
-            certificates: certificates.filter((item) => item.consultationId === consultation.id),
-          });
-          return {
-            id: consultation.id,
-            title: consultation.title,
-            subtitle: `${formatDate(consultation.consultationDate)} · concluído em ${consultation.completedAt ? formatDateTime(consultation.completedAt) : "data não registrada"}`,
-            body: (
-              <div className="grid gap-3">
-                <div className="grid gap-1 text-sm text-clinical-text">
-                  <p>
-                    <strong>Motivo:</strong> {consultation.reasonForEncounter || "não registrado"}
-                  </p>
-                  <p>
-                    <strong>Avaliação:</strong> {consultation.assessment || "não registrada"}
-                  </p>
-                  {consultation.aiPreference && (
-                    <p>
-                      <strong>Uso de IA:</strong>{" "}
-                      {
-                        consultationAiPreferenceOptions.find(
-                          ([value]) => value === consultation.aiPreference,
-                        )?.[1]
-                      }
-                    </p>
-                  )}
-                  {consultation.aiDecisionSupportNote && (
-                    <p>
-                      <strong>Apoio da IA:</strong> {consultation.aiDecisionSupportNote}
-                    </p>
-                  )}
-                  <p>
-                    <strong>Conduta:</strong> {consultation.plan || "não registrada"}
-                  </p>
-                </div>
-                {encounterSignedDocs.length > 0 && consultation.id !== latestCompleted?.id ? (
-                  <SignedDocumentsHandoverBar
-                    patientName={patient.fullName}
-                    documents={encounterSignedDocs}
-                    title="Documentos emitidos neste atendimento"
-                    onOpenPrint={() => setPrintingEncounter(consultation)}
-                  />
-                ) : null}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    to="/patients/$patientId"
-                    params={{ patientId: patient.id }}
-                    search={{ tab: "consulta", encounterId: consultation.id }}
-                    className="inline-flex min-h-9 items-center text-sm font-medium text-clinical-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-clinical-primary"
-                  >
-                    Abrir registro do atendimento
-                  </Link>
-                  {canWrite && <ReopenEncounterControls id={consultation.id} onSaved={onSaved} />}
-                </div>
-              </div>
-            ),
-          };
-        })}
-      />
-
-      {printingEncounter ? (
-        <PrintPreviewModal
-          patient={patient}
-          items={encounterPrintItems(
-            patient,
-            printingEncounter,
-            [],
-            prescriptions.filter((item) => item.consultationId === printingEncounter.id),
-            examRequests.filter((item) => item.consultationId === printingEncounter.id),
-            certificates.filter((item) => item.consultationId === printingEncounter.id),
-          )}
-          close={() => setPrintingEncounter(null)}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function ReopenEncounterControls({ id, onSaved }: { id: string; onSaved: () => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const reopen = useMutation({
-    mutationFn: () => reopenConsultation(id, { reason: reason.trim() }),
-    onSuccess: async () => {
-      setOpen(false);
-      setReason("");
-      await onSaved();
-    },
-  });
-  if (!open)
-    return (
-      <Button variant="secondary" onClick={() => setOpen(true)}>
-        <RotateCcw size={16} /> Reabrir com auditoria
-      </Button>
-    );
-
-  return (
-    <form
-      className="grid gap-2 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        reopen.mutate();
-      }}
-    >
-      <Field label="Motivo da reabertura">
-        <Input
-          minLength={3}
-          maxLength={500}
-          required
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-        />
-      </Field>
-      {reopen.error && (
-        <p className="text-sm text-clinical-danger-ink" role="alert">
-          {reopen.error.message}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={reason.trim().length < 3 || reopen.isPending}>
-          Reabrir
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={reopen.isPending}
-          onClick={() => {
-            setOpen(false);
-            reopen.reset();
-          }}
-        >
-          Cancelar
-        </Button>
-      </div>
-    </form>
-  );
 }

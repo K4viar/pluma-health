@@ -35,6 +35,7 @@ function defaultAudience(event: PlumaServerEvent): EventAudience {
     case "vault.security.changed":
       return { type: "broadcast" };
     case "record.changed":
+      if (event.draft) return { type: "user", userId: event.draft.authorUserId };
       return { type: "permission", permission: "records:read" };
     case "ai.settings.changed":
     case "encounter.focus.changed":

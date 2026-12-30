@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { BlobId, ClinicianId, EncounterId, PatientId, RevisionId } from "../primitives/ids";
-import { NonEmptyString } from "../schema";
+import { NonEmptyString, UuidString } from "../schema";
 import { isoDateTimeSchema } from "../shared";
 
 export const YjsRoomMetadata = Schema.Struct({
@@ -33,5 +33,6 @@ export const YjsSnapshotCommit = Schema.Struct({
   snapshotBlobId: BlobId,
   committedByClinicianId: ClinicianId,
   committedAt: isoDateTimeSchema,
+  recordedScribeReceiptIds: Schema.optionalKey(Schema.Array(UuidString)),
 });
 export type YjsSnapshotCommit = Schema.Schema.Type<typeof YjsSnapshotCommit>;

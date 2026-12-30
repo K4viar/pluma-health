@@ -6,9 +6,10 @@ import type {
   ScoreProposalCard,
   TriStateField,
 } from "@pluma/contracts";
-import { DotCircle, NoiseRings } from "@pluma/ui";
+import { NoiseRings } from "@pluma/ui";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { CalculatorActionButton } from "./shared/components/calculator/CalculatorActionButton";
+import { CalculatorLoadingPanel } from "./shared/components/calculator/CalculatorLoading";
 import {
   calculatorInteractiveFocusClassName,
   calculatorToneStyles,
@@ -143,6 +144,7 @@ function PartialScoreFields({
 }) {
   const metadata = useScoreFieldMetadata(card.calculatorId);
   const version = useRef(0);
+  const invalidFields = useRef(new Set<string>());
   const [status, setStatus] = useState<{ kind: "pending" } | { kind: "error"; message: string }>();
   useEffect(
     () => () => {
@@ -155,7 +157,21 @@ function PartialScoreFields({
     const request = ++version.current;
     setStatus(undefined);
     if (!metadata) return;
+    if (invalidFields.current.size > 0) {
+      setStatus({
+        kind: "error",
+        message: "Corrija os campos com formato inválido antes de calcular.",
+      });
+      return;
+    }
     const review = reviewScoreInputs(card, metadata.schema, draft);
+    if (review.conflicts.length) {
+      setStatus({
+        kind: "error",
+        message: "Informe apenas uma das medidas alternativas (ex.: FC ou RR, não ambos).",
+      });
+      return;
+    }
     if (review.missing.length) return;
     setStatus({ kind: "pending" });
 
@@ -180,6 +196,7 @@ function PartialScoreFields({
     void calculateDraft(draft);
   }
 
+  const review = metadata ? reviewScoreInputs(card, metadata.schema, values) : undefined;
   return (
     <section
       aria-label="Dados pendentes"
@@ -202,20 +219,21 @@ function PartialScoreFields({
           ))}
         </div>
       ) : null}
-      {metadata ? (
+      {metadata && review ? (
         <ScoreFieldInputs
           metadata={metadata.fields}
-          ids={reviewScoreInputs(card, metadata.schema, values).editable}
+          ids={review.editable}
           values={values}
           onChange={update}
+          onFormatError={(id, hasError) => {
+            if (hasError) invalidFields.current.add(id);
+            else invalidFields.current.delete(id);
+          }}
         />
       ) : metadata === null ? (
         <p role="alert">Os campos da calculadora estão indisponíveis.</p>
       ) : (
-        <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
-          <DotCircle animation="load" size={18} decorative className="text-clinical-primary" />
-          <span>Carregando campos…</span>
-        </output>
+        <CalculatorLoadingPanel label="Carregando campos da calculadora" />
       )}
       {status?.kind === "pending" ? (
         <output className="inline-flex items-center gap-2 text-sm text-clinical-text">
@@ -392,9 +410,4 @@ function ScoreCard({
   );
 }
 
-const suspenseFallback = (
-  <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
-    <DotCircle animation="load" size={20} decorative className="text-clinical-primary" />
-    <span>Carregando calculadora…</span>
-  </output>
-);
+const suspenseFallback = <CalculatorLoadingPanel label="Carregando calculadora" />;

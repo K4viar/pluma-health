@@ -22,14 +22,27 @@ import type { Vault } from "@pluma/vault-store";
 import { currentVaultActor } from "../services/native-authority";
 
 type Change = Extract<PlumaServerEvent, { type: "record.changed" }>;
+const deliveryEventTypes = new Set([
+  "PrescriptionDeliveryUpdated.v1",
+  "ExamRequestDeliveryUpdated.v1",
+  "MedicalCertificateDeliveryUpdated.v1",
+  "EncounterDocumentDeliveryUpdated.v1",
+]);
 export class ClinicalContext {
   readonly changes: Change[] = [];
+  // The audit view lists committed facts by factId. One notification after the
+  // transaction is enough even when completion discards several private drafts.
+  lastDraftFactId: string | undefined;
   constructor(
     readonly vault: Vault,
     readonly actor: NativeActor,
   ) {
     this.actor = currentVaultActor(vault, actor);
-    if (!roleHasPermission(actor.role, "records:read"))
+    if (
+      !roleHasPermission(this.actor.role, "records:read") &&
+      !roleHasPermission(this.actor.role, "patients:read") &&
+      !roleHasPermission(this.actor.role, "schedule:read")
+    )
       throw new AppError("Permissão insuficiente.", 403);
   }
   writePermission(kind: ClinicalRecordKind = "consultation"): void {
@@ -42,10 +55,15 @@ export class ClinicalContext {
       "apiKey",
       "mcpServer",
     ];
+    const scheduleKinds: readonly ClinicalRecordKind[] = ["appointment", "waitlistEntry"];
     if (
       !roleHasPermission(
         this.actor.role,
-        adminKinds.includes(kind) ? "settings:manage" : "clinical:write",
+        adminKinds.includes(kind)
+          ? "settings:manage"
+          : scheduleKinds.includes(kind)
+            ? "schedule:write"
+            : "clinical:write",
       )
     )
       throw new AppError("Permissão insuficiente.", 403);
@@ -60,6 +78,22 @@ export class ClinicalContext {
   }
   find<K extends ClinicalRecordKind>(kind: K, id: string): ClinicalRecord<K> | null {
     return getClinicalRecord(this.vault, kind, id);
+  }
+  clinicalSourceFact(record: ClinicalRecord): { head: string; factId: string } {
+    if (record.revision.version <= 1) {
+      return { head: record.revision.head, factId: record.revision.factId };
+    }
+    const facts = this.vault.readStream(record.streamId);
+    for (let i = facts.length - 1; i >= 0; i--) {
+      const fact = facts[i]!;
+      if (!deliveryEventTypes.has(fact.content.type)) {
+        return { head: fact.contentHash, factId: fact.header.factId };
+      }
+    }
+    return { head: record.revision.head, factId: record.revision.factId };
+  }
+  clinicalSourceHead(record: ClinicalRecord): string {
+    return this.clinicalSourceFact(record).head;
   }
   require<K extends ClinicalRecordKind>(kind: K, id: string): ClinicalRecord<K> {
     const record = this.find(kind, id);
@@ -100,7 +134,7 @@ export class ClinicalContext {
     kind: K,
     requestId: string | undefined,
     intent: unknown,
-  ): { entity: ClinicalEntity<K>; version: number } | null {
+  ): { entity: ClinicalEntity<K>; version: number; sourceHead: string } | null {
     this.writePermission(kind);
     if (!requestId) return null;
     const saved = this.vault.readRequest(requestId);
@@ -123,7 +157,14 @@ export class ClinicalContext {
     return {
       entity: parseClinicalEntity(kind, value.entity),
       version: saved.fact.header.streamSeq,
+      sourceHead: saved.fact.contentHash,
     };
+  }
+  replayLab(requestId: string | undefined, intent: unknown) {
+    const replay = this.replay("labResult", requestId, intent);
+    return replay
+      ? { ...replay.entity, revision: replay.version, sourceHead: replay.sourceHead }
+      : null;
   }
   save<K extends ClinicalRecordKind>(
     kind: K,
@@ -152,6 +193,7 @@ export class ClinicalContext {
     if (!result) throw new AppError("Não foi possível salvar o registro.", 500);
     const change = clinicalRecordChange(result);
     if (change) this.changes.push(change);
+    if (change?.draft) this.lastDraftFactId = result.revision.factId;
     return result.entity;
   }
   expected(actual: string | number | null, expected: string | number | null): void {
@@ -176,28 +218,43 @@ export function clinicalRecordChange(record: ClinicalRecord): Change | null {
     record.kind === "aiSettings" ||
     record.kind === "backupPolicy" ||
     record.kind === "transcriptFinal" ||
-    record.kind === "acceptedScore"
+    record.kind === "acceptedScore" ||
+    record.kind === "scribeDecision" ||
+    record.kind === "scribeGeneration"
   )
     return null;
-  const entityType: Change["entityType"] =
-    record.kind === "patientSafety"
-      ? "patientSafetyEntry"
-      : record.kind === "encounterDraft" || record.kind === "clinicalFormDraft"
-        ? "consultation"
-        : record.kind;
+  if (record.kind === "encounterDraft" || record.kind === "clinicalFormDraft") {
+    const { entity } = record;
+    if (!("authorUserId" in entity) || !("consultationId" in entity) || !entity.consultationId)
+      throw new Error("Rascunho sem autor ou atendimento.");
+    const identity = {
+      authorUserId: entity.authorUserId,
+      revision: record.deleted ? null : record.revision.factId,
+    };
+    const draft =
+      record.kind === "encounterDraft"
+        ? { kind: "encounterDraft" as const, ...identity }
+        : "formType" in entity
+          ? { kind: "clinicalFormDraft" as const, formType: entity.formType, ...identity }
+          : null;
+    if (!draft) throw new Error("Rascunho sem tipo de formulário.");
+    return {
+      type: "record.changed",
+      entityType: "consultation",
+      entityId: entity.consultationId,
+      patientId: entity.patientId,
+      draft,
+    };
+  }
+  const entityType = record.kind === "patientSafety" ? "patientSafetyEntry" : record.kind;
   const patientId =
     record.kind !== "assistantThread" && "patientId" in record.entity
       ? record.entity.patientId
       : null;
-  const entityId =
-    "consultationId" in record.entity &&
-    (record.kind === "encounterDraft" || record.kind === "clinicalFormDraft")
-      ? record.entity.consultationId
-      : record.entityId;
   return {
     type: "record.changed",
     entityType,
-    entityId: entityId ?? record.entityId,
+    entityId: record.entityId,
     patientId,
   };
 }

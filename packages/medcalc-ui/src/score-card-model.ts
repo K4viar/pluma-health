@@ -24,7 +24,13 @@ export async function recalculateScore(
 ): Promise<ComputableScoreCard> {
   const result = await calculate(card.calculatorId, input);
   if (result._tag === "Failure") throw new Error(result.failure.reason);
-  const { value, engineStamp } = result.success;
+  const { calculatorId, value, engineStamp } = result.success;
+  if (calculatorId !== card.calculatorId) {
+    throw new Error("A resposta do motor clínico não corresponde à calculadora selecionada.");
+  }
+  if (!engineStamp.calculatorVersion || engineStamp.calculatorVersion !== card.calculatorVersion) {
+    throw new Error("A versão da calculadora mudou. Gere uma nova proposta.");
+  }
   const output = record(value);
   const interpretation = record(output.interpretation);
   if (

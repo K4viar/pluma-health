@@ -1,6 +1,7 @@
 import type { ClinicalTrigger } from "@pluma/contracts/medcalc/catalog";
+import { registerExpectedClinicalVersionLookup } from "./lean/index";
 import { portedMetadata, publicMetadata } from "./ported-metadata";
-import { portedSchemas } from "./ported-schemas";
+import type { portedSchemas } from "./ported-schemas";
 import { calculatorCategorySchema, type CalculatorMetadata } from "./registry/contracts";
 
 export const calculatorCategories = calculatorCategorySchema.literals;
@@ -118,6 +119,30 @@ const priorityTriggers: Partial<Record<CalculatorId, PlumaClinicalTrigger>> = {
     ["frequência respiratória", "pressão arterial"],
     ["ureia"],
   ),
+  "has-bled": trigger(
+    "Avaliação de risco hemorrágico em anticoagulação",
+    ["HAS-BLED", "sangramento", "anticoagulação", "fibrilação atrial"],
+    ["pressão arterial"],
+    ["INR", "creatinina sérica", "bilirrubina"],
+  ),
+  "kdigo-ckd": trigger(
+    "Estadiamento de doença renal crônica (KDIGO)",
+    ["KDIGO DRC", "estadiamento DRC", "albuminúria", "TFGe"],
+    [],
+    ["TFGe", "relação albumina/creatinina urinária"],
+  ),
+  "kdigo-aki": trigger(
+    "Estadiamento de lesão renal aguda (KDIGO)",
+    ["KDIGO LRA", "lesão renal aguda", "IRA", "oligúria"],
+    ["diurese"],
+    ["creatinina sérica"],
+  ),
+  "meld-meld-na-cirrose": trigger(
+    "Estratificação de gravidade na cirrose hepática",
+    ["MELD", "MELD-Na", "cirrose", "insuficiência hepática"],
+    [],
+    ["bilirrubina", "INR", "creatinina sérica", "sódio"],
+  ),
 };
 
 export interface CalculatorRegistryEntry extends CalculatorMetadata {
@@ -126,8 +151,48 @@ export interface CalculatorRegistryEntry extends CalculatorMetadata {
   readonly clinicalTriggers: readonly PlumaClinicalTrigger[];
 }
 
+// Multi-mode hub containers that group individual engine calculators but are
+// not themselves Lean engine calculator IDs. Keeping this static list avoids
+// pulling all 151 Effect input schemas into catalog/workspace/Omni bundles.
+const nonEngineHubIds = new Set<string>([
+  "acute-coronary-syndrome-risk",
+  "atrial-fibrillation-risk",
+  "cardiovascular-risk-lipids",
+  "heart-failure-risk",
+  "qtc-arrhythmia-risk",
+  "sedation-delirium",
+  "acute-appendicitis-risk",
+  "diabetes-acute-metabolic",
+  "functional-performance-status",
+  "palliative-prognosis",
+  "acute-pancreatitis-risk",
+  "alcoholic-hepatitis-risk",
+  "ibd-activity",
+  "liver-cirrhosis-assessment",
+  "liver-fibrosis-risk",
+  "capurro-gestational-age",
+  "pediatric-bedside-support",
+  "coma-scales",
+  "pregnancy-dating-biometry",
+  "spine-metastasis-prognosis",
+  "perioperative-cardiac-risk",
+  "drug-conversions",
+  "infusion-conversions",
+  "acid-base-oxygenation",
+  "renal-function-and-dosing",
+  "pneumonia-severity",
+  "das28-rheumatoid-arthritis",
+  "dermatology-severity",
+  "upper-gi-bleeding-risk",
+  "vte-pe-risk",
+]);
+
+const engineCalculatorIds = new Set<string>(
+  calculatorMetadata.map(({ id }) => id).filter((id) => !nonEngineHubIds.has(id)),
+);
+
 export function isEngineCalculatorId(id: string): id is CalculatorId {
-  return Object.hasOwn(portedSchemas, id);
+  return engineCalculatorIds.has(id);
 }
 
 export const calculatorRegistry: readonly CalculatorRegistryEntry[] = calculatorMetadata.flatMap(
@@ -151,3 +216,5 @@ export function getCalculator(id: string): CalculatorRegistryEntry | undefined {
 }
 
 export const priorityCalculators = calculatorRegistry.filter((entry) => entry.priority);
+
+registerExpectedClinicalVersionLookup((id) => getCalculator(id)?.version);

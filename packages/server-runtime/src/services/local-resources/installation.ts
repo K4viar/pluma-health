@@ -1,9 +1,9 @@
 import type { ObserveLocalProcess } from "../local-ai-backends";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync, type Dirent } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, rename, rm, stat, statfs } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { LocalResourceId } from "@pluma/contracts/ai/local-resources";
-import { resourcePackages, type ResourceRelease } from "./catalog";
+import { catalog, resourcePackages, type ResourceRelease } from "./catalog";
 import {
   inOrder,
   installPackage,
@@ -174,6 +174,59 @@ async function verifyPackage(
   });
 }
 
+// The uv cache keeps downloaded wheels so repairs can run offline, but it
+// had no ceiling: stale entries from previous versions accumulated forever.
+// Above this size, ask uv itself to prune unused entries (never delete cache
+// files by hand); entries still referenced by an environment are retained.
+const uvCachePruneThresholdBytes = 6 * 1024 * 1024 * 1024;
+
+export async function pruneUvCacheIfOversized(
+  uv: string,
+  root: string,
+  signal: AbortSignal,
+  thresholdBytes = uvCachePruneThresholdBytes,
+): Promise<boolean> {
+  const cache = join(root, ".uv-cache");
+  if (!existsSync(cache)) return false;
+  let bytes = 0;
+  let entries: Dirent[];
+  try {
+    entries = await readdir(cache, { recursive: true, withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    signal.throwIfAborted();
+    if (!entry.isFile()) continue;
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Early exit once the ceiling is crossed.
+      bytes += (await stat(join(entry.parentPath, entry.name))).size;
+    } catch {
+      continue;
+    }
+    if (bytes > thresholdBytes) break;
+  }
+  if (bytes <= thresholdBytes) return false;
+  try {
+    await runProgram([uv, "cache", "prune", "--cache-dir", cache, "--no-config"], {
+      cwd: root,
+      signal,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        SYSTEMROOT: process.env.SYSTEMROOT,
+        USERPROFILE: process.env.USERPROFILE,
+        TEMP: process.env.TEMP,
+        TMP: process.env.TMP,
+      },
+    });
+    return true;
+  } catch {
+    signal.throwIfAborted();
+    return false;
+  }
+}
+
 export async function occupiedBytes(directory: string) {
   let bytes = 0;
   await inOrder(
@@ -194,6 +247,19 @@ function packagesFor(id: LocalResourceId, release: ResourceRelease, root?: strin
     { ...runtime, path: pythonResource(id) && !useLegacy ? sharedPath : oldPath },
     resourcePackages[release.model],
   ];
+}
+
+export function catalogDownloadBytes() {
+  const packages = new Set<keyof typeof resourcePackages>();
+  for (const { stable } of Object.values(catalog)) {
+    packages.add(stable.runtime);
+    packages.add(stable.model);
+  }
+  return [...packages].reduce(
+    (total, key) =>
+      total + resourcePackages[key].files.reduce((bytes, file) => bytes + file.bytes, 0),
+    0,
+  );
 }
 
 export function downloadBytes(id: LocalResourceId, release: ResourceRelease) {
@@ -414,6 +480,7 @@ export async function stageInstallation(
         await runProgram(args, options);
       }
     } else await runProgram(args, options);
+    await pruneUvCacheIfOversized(host.uv, root, signal);
   }
   await provisionNativeRuntime(host, id, files);
   return files;

@@ -5,6 +5,12 @@ import {
   richTextToPlainText,
   type ClinicalTemplateField,
 } from "@pluma/shared/rich-text";
+import {
+  type DocumentTemplate,
+  type TemplateWorkflow,
+  type ClinicalVisitType,
+  type TemplateWorkflowKind,
+} from "@pluma/contracts/clinical/library";
 import type { JsonValue } from "@pluma/contracts/shared";
 
 export { protectClinicalTemplate };
@@ -229,3 +235,129 @@ export function fillClinicalTemplateField<T extends TemplateDocument>(
   };
   return { ...source, content: source.content?.flatMap(fill) };
 }
+
+export const workflowChoices = [
+  ["evolution", "Evolução"],
+  ["phrase", "Frase rápida"],
+  ["plan", "Plano"],
+  ["exam_request", "Lista de exames"],
+  ["return_plan", "Plano de retorno"],
+] as const satisfies ReadonlyArray<readonly [TemplateWorkflowKind, string]>;
+export function workflowEditor(workflow?: TemplateWorkflow) {
+  const kind: TemplateWorkflowKind = workflow?.kind ?? "evolution";
+  const visits: readonly ClinicalVisitType[] =
+    workflow && "visitTypes" in workflow ? workflow.visitTypes : [];
+  return {
+    kind,
+    visits,
+    shortcut: workflow && "shortcut" in workflow ? (workflow.shortcut ?? "") : "",
+    exams: workflow?.kind === "exam_request" ? workflow.examNames.join("\n") : "",
+    target: workflow?.kind === "phrase" ? workflow.target : ("evolution" as const),
+  };
+}
+export function encodeWorkflow(input: ReturnType<typeof workflowEditor>): TemplateWorkflow {
+  switch (input.kind) {
+    case "evolution":
+      return { kind: input.kind, visitTypes: input.visits };
+    case "plan":
+      return {
+        kind: input.kind,
+        visitTypes: input.visits,
+        ...(input.shortcut.trim() && { shortcut: input.shortcut.trim() }),
+      };
+    case "phrase":
+      return { kind: input.kind, target: input.target, shortcut: input.shortcut.trim() };
+    case "exam_request":
+      return {
+        kind: input.kind,
+        examNames: [
+          ...new Set(
+            input.exams
+              .split(/[\n,]/u)
+              .map((s) => s.trim())
+              .filter(Boolean),
+          ),
+        ],
+      };
+    case "return_plan":
+      return { kind: input.kind };
+    default: {
+      const impossible: never = input.kind;
+      throw new Error("Uso inválido: " + impossible);
+    }
+  }
+}
+
+type ReturnPlanView = {
+  patientId: string;
+  consultationId: string;
+  consultationSourceHead: string;
+  previous: {
+    consultationId: string;
+    sourceHead: string;
+    completedAt: string;
+    plan: string;
+  } | null;
+};
+export function reviewedReturnText(
+  preview: ReturnPlanView,
+  fresh: ReturnPlanView,
+  patientId: string,
+  consultationId: string,
+) {
+  const prior = preview.previous;
+  if (
+    !prior?.plan.trim() ||
+    !fresh.previous ||
+    preview.patientId !== patientId ||
+    fresh.patientId !== patientId ||
+    preview.consultationId !== consultationId ||
+    fresh.consultationId !== consultationId ||
+    preview.consultationSourceHead !== fresh.consultationSourceHead ||
+    prior.consultationId !== fresh.previous.consultationId ||
+    prior.sourceHead !== fresh.previous.sourceHead ||
+    prior.completedAt !== fresh.previous.completedAt ||
+    prior.plan !== fresh.previous.plan
+  )
+    throw new Error("O plano anterior ou o atendimento mudou. Confira as versões atuais.");
+  return prior.plan;
+}
+
+export function clinicalDraftChoice(
+  template: DocumentTemplate,
+  visitType: ClinicalVisitType | null | undefined,
+) {
+  const workflow = template.workflow;
+  if (
+    template.purposeTemplate ||
+    !workflow ||
+    !template.contentRevision ||
+    clinicalTemplateFields(template.contentJson).length
+  )
+    return null;
+  if (
+    "visitTypes" in workflow &&
+    workflow.visitTypes.length &&
+    (!visitType || !workflow.visitTypes.includes(visitType))
+  )
+    return null;
+  const field =
+    workflow.kind === "phrase"
+      ? workflow.target
+      : workflow.kind === "plan" || workflow.kind === "return_plan"
+        ? "plan"
+        : null;
+  const text = richTextToPlainText(template.contentJson).trim();
+  return field && field !== "evolution" && text
+    ? {
+        field,
+        text,
+        id: template.id,
+        revision: template.contentRevision,
+        title: template.title,
+        shortcut: "shortcut" in workflow ? workflow.shortcut : undefined,
+      }
+    : null;
+}
+
+export * from "./clinical-template-variables";

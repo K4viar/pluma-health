@@ -59,3 +59,16 @@ geral de módulos de produção:
 `tooling/check-comments.mjs` proíbe `@ts-ignore` e `@ts-nocheck`, e exige justificativa explícita
 (`-- motivo`) em qualquer diretiva `eslint-disable`, `oxlint-disable` ou `@ts-expect-error`.
 `reportUnusedDisableDirectives = "error"` garante que diretivas sem efeito sejam removidas.
+
+
+## Como executar o gate
+
+Rode `bun run lint` na raiz. O comando verifica primeiro o contrato da ferramenta,
+mantém política de comentários e modos de arquivo, executa o linter nativo com
+`--no-script --threads=4 --max-warnings=0` e checa a compilação React.
+O contrato rejeita configurações ESLint/Oxlint externas que poderiam sobrescrever regras
+locais. Em Bun 1.5.0, usar `--no-config-lookup` sem preservar os defaults perde cobertura.
+
+Para verificar a formatação, a CI chama `bun fmt --no-script --check` diretamente.
+O alias local `bun run fmt:check` continua disponível. Ver [auditoria do toolchain](bun-toolchain-audit.md)
+para tempos, memória, extensões, paridade e exceções que continuam em Node.

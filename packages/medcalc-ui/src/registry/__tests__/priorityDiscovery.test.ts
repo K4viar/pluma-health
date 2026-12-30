@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { CATALOG, loadFuzzySearch, searchCatalog } from "../catalog";
+import {
+  CATALOG,
+  getFuzzySearchStatus,
+  loadFuzzySearch,
+  searchCatalog,
+  subscribeFuzzySearchReady,
+} from "../catalog";
 
 const search = (query: string) => searchCatalog(CATALOG, { search: query, category: null });
 
@@ -29,6 +35,25 @@ describe("priority instrument destinations", () => {
       "vte-pe-risk/wells-pe",
       "vte-pe-risk/wells-dvt",
     ]);
+  });
+
+  it("tracks fuzzy chunk load failure distinctly and recovers on retry", async () => {
+    const statuses: string[] = [];
+    const unsubscribe = subscribeFuzzySearchReady(() => {
+      statuses.push(getFuzzySearchStatus());
+    });
+    try {
+      expect(getFuzzySearchStatus()).toBe("idle");
+      await expect(
+        loadFuzzySearch(() => Promise.reject(new Error("chunk failed"))),
+      ).rejects.toThrow("chunk failed");
+      expect(getFuzzySearchStatus()).toBe("failed");
+      await loadFuzzySearch();
+      expect(getFuzzySearchStatus()).toBe("ready");
+      expect(statuses).toEqual(["loading", "failed", "loading", "ready"]);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("does not suggest a different cardiovascular equation for PREVENT", async () => {

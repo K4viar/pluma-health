@@ -70,20 +70,24 @@ export function exactObject(value: unknown, fields: readonly string[]): Record<s
   return Object.fromEntries(entries);
 }
 
+const base64UrlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
 export function decodeBytes(value: unknown, maximum: number, exact?: number): Buffer {
-  if (
-    typeof value !== "string" ||
-    value.length > Math.ceil((maximum * 4) / 3) ||
-    !/^[A-Za-z0-9_-]*$/u.test(value)
-  )
+  if (typeof value !== "string") throw new VaultCryptoError("format");
+  const len = value.length;
+  const rem = len & 3;
+  if (rem === 1 || len > Math.ceil((maximum * 4) / 3)) throw new VaultCryptoError("format");
+  const expectedLength = ((len - rem) / 4) * 3 + (rem ? rem - 1 : 0);
+  if (expectedLength > maximum || (exact !== undefined && expectedLength !== exact))
     throw new VaultCryptoError("format");
+  if (len > 0 && !/^[A-Za-z0-9_-]+$/u.test(value)) throw new VaultCryptoError("format");
+  if (rem === 2 || rem === 3) {
+    // Unused trailing bits must be zero in canonical unpadded base64url.
+    const last = base64UrlAlphabet.indexOf(value[len - 1]!);
+    if (last < 0 || (last & (rem === 2 ? 0x0f : 0x03)) !== 0) throw new VaultCryptoError("format");
+  }
   const bytes = Buffer.from(value, "base64url");
-  if (
-    bytes.length > maximum ||
-    (exact !== undefined && bytes.length !== exact) ||
-    bytes.toString("base64url") !== value
-  )
-    throw new VaultCryptoError("format");
+  if (bytes.length !== expectedLength) throw new VaultCryptoError("format");
   return bytes;
 }
 

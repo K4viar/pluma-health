@@ -16,19 +16,25 @@ export function makeTelemetryHistory(directory: string, enabled: boolean, now = 
   let days: TelemetryDay[] = [];
   let dirty = false;
   let writable = true;
-  function prune() {
-    const today = now().toISOString().slice(0, 10);
+  let prunedOn: string | undefined;
+  function prune(today = now().toISOString().slice(0, 10)) {
+    if (prunedOn === today) return;
+    prunedOn = today;
     const cutoff = new Date(Date.parse(today) - 29 * 86400000).toISOString().slice(0, 10);
-    days = days
+    const retained = days
       .filter((day) => day.day >= cutoff && day.day <= today)
       .toSorted((a, b) => a.day.localeCompare(b.day))
       .slice(-30);
+    if (retained.length !== days.length || retained.some((item, index) => item !== days[index])) {
+      days = retained;
+      dirty = true;
+    }
   }
   function flush() {
+    prune();
     if (!dirty) return;
     const temporary = path + "." + randomUUID();
     try {
-      prune();
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       writeFileSync(temporary, JSON.stringify(days), { mode: 0o600, flag: "wx" });
       renameSync(temporary, path);
@@ -69,15 +75,19 @@ export function makeTelemetryHistory(directory: string, enabled: boolean, now = 
     }
   } else clear();
   function change(update: (day: TelemetryDay) => TelemetryDay) {
-    prune();
     const day = now().toISOString().slice(0, 10);
-    const previous = days.find((item) => item.day === day) ?? {
-      day,
-      operations: [],
-      peakRssBytes: 0,
-      peakCpuPercent: 0,
-    };
-    days = [...days.filter((item) => item.day !== day), update(previous)];
+    prune(day);
+    const previous = days.find((item) => item.day === day);
+    const next = update(
+      previous ?? {
+        day,
+        operations: [],
+        peakRssBytes: 0,
+        peakCpuPercent: 0,
+      },
+    );
+    if (next === previous) return;
+    days = [...days.filter((item) => item.day !== day), next];
     dirty = true;
   }
   return {
@@ -104,11 +114,15 @@ export function makeTelemetryHistory(directory: string, enabled: boolean, now = 
       });
     },
     sample(rssBytes: number, cpuPercent: number) {
-      change((day) => ({
-        ...day,
-        peakRssBytes: Math.max(day.peakRssBytes, rssBytes),
-        peakCpuPercent: Math.max(day.peakCpuPercent, cpuPercent),
-      }));
+      change((day) =>
+        rssBytes <= day.peakRssBytes && cpuPercent <= day.peakCpuPercent
+          ? day
+          : {
+              ...day,
+              peakRssBytes: Math.max(day.peakRssBytes, rssBytes),
+              peakCpuPercent: Math.max(day.peakCpuPercent, cpuPercent),
+            },
+      );
     },
     status() {
       prune();

@@ -26,7 +26,8 @@ import {
   semanticTranscriptSource,
   type SemanticSource,
 } from "./semantic-fields";
-import { citationPassages, scribeCitation, supportedProse } from "./scribe-citations";
+import { createScribeGrounding, claimSentences, type ClaimSource } from "./scribe-grounding";
+import { citationPassages, scribeCitation, acousticPreviewProse } from "./scribe-citations";
 import { createScribeSectionMerge, normalizeSectionKey } from "./scribe-section-merge";
 import type { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 
@@ -91,6 +92,42 @@ const speakerLabels: Record<TranscriptSpeaker, string> = {
   unknown: "Falante",
 };
 
+// Keep ASR and reviewed wording as separate evidence. An inferred note resolution can
+// corroborate a claim through the note itself, never by rewriting what the patient said.
+function bindTranscriptReview(
+  source: ClaimSource,
+  turn: ScribeTranscriptTurn | undefined,
+): ClaimSource {
+  if (!turn || source.ref.sourceKind !== "audio_transcript" || source.text === turn.text)
+    return source;
+  const sourceState = JSON.stringify([turn.text, turn.uncertainties ?? []]);
+  const original: ClaimSource = {
+    text: turn.text,
+    ref: { ...source.ref, excerpt: turn.text },
+    sourceState,
+  };
+  const changes = turn.uncertainties?.filter(
+    (s) => s.chosenText !== undefined && s.chosenText !== s.surfaceText,
+  );
+  if (
+    source.text !== reviewedTurnText(turn) ||
+    !changes?.length ||
+    !changes.every((s) => s.status === "edited_manual" || s.status === "replaced_with_alternative")
+  )
+    return { ...original, uncertain: true };
+  return {
+    ...source,
+    originalTranscript: original,
+    sourceState,
+    ref: {
+      ...source.ref,
+      sourceKind: "clinician_input",
+      speaker: "clinician",
+      note: "Transcrição após revisão pelo profissional.",
+    },
+  };
+}
+
 function canonicalExcerpt(turnText: string, excerpt: string): string | undefined {
   const trimmed = excerpt.trim();
   if (!trimmed) return undefined;
@@ -100,6 +137,17 @@ function canonicalExcerpt(turnText: string, excerpt: string): string | undefined
   const index = normalizedTurn.indexOf(normalizedExcerpt);
   if (index === -1) return undefined;
   return turnText.slice(index, index + trimmed.length);
+}
+
+function conflictKey(conflict: SourceConflict) {
+  return `${conflict.field}\0${conflict.competingSource}\0${JSON.stringify(conflict.competingValue)}`;
+}
+
+function pushUniqueConflict(target: SourceConflict[], seen: Set<string>, conflict: SourceConflict) {
+  const key = conflictKey(conflict);
+  if (seen.has(key)) return;
+  seen.add(key);
+  target.push(conflict);
 }
 
 export class ScribeService extends Context.Service<
@@ -126,6 +174,86 @@ export const ScribeServiceLive = Layer.effect(
             transcriptTurns: rawTurns,
             templateSections,
           } = input;
+          const manualCorroboration = Object.values(manualSections)
+            .filter((text) => text.trim())
+            .map((text): ClaimSource => ({
+              text,
+              documentedOnly: true,
+              ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
+            }));
+          const structuredSectionEntries = Object.entries(structuredChartSections).filter(
+            ([, text]) => text.trim(),
+          );
+          const structuredSectionSources: SemanticSource[] = structuredSectionEntries.map(
+            ([title, text]): SemanticSource => ({
+              title,
+              text,
+              ref: {
+                sourceKind: "structured_chart" as const,
+                sourceId: patientId,
+                excerpt: text,
+              },
+            }),
+          );
+          const recorded: readonly SemanticSource[] = input.structuredSources
+            ? [
+                ...input.structuredSources,
+                ...structuredSectionSources.filter(
+                  (entry) =>
+                    !input.structuredSources!.some((src) => src.text.trim() === entry.text.trim()),
+                ),
+              ]
+            : structuredSectionSources;
+          const turnRecords: ClaimSource[] = rawTurns.map((turn) => {
+            const text = reviewedTurnText(turn);
+            return {
+              text,
+              ref: {
+                sourceKind: "audio_transcript" as const,
+                sourceId: turn.turnId,
+                ...(text.trim() && { excerpt: text }),
+                timestampMs: turn.startedAtMs,
+                ...(turn.speaker && { speaker: turn.speaker }),
+                ...(turn.recordedAt && { observedAt: turn.recordedAt }),
+              },
+              ...(turn.uncertainties?.some((span) => !span.status || span.status === "open") && {
+                uncertain: true,
+              }),
+            };
+          });
+          const grounding = createScribeGrounding([
+            ...manualCorroboration,
+            ...recorded,
+            ...turnRecords,
+          ]);
+          const recordManualPrecedenceConflict = (
+            target: SourceConflict[],
+            seen: Set<string>,
+            field: string,
+            claim: ReturnType<typeof grounding.add>,
+          ) => {
+            if (!claim || claim.status !== "held" || claim.reason !== "manual_precedence") return;
+            const [higher, competing] = claim.evidence;
+            if (!higher || !competing || higher.sourceKind !== "manual_note") return;
+            const competingSource =
+              competing.sourceKind === "audio_transcript"
+                ? ("audio_transcript" as const)
+                : competing.sourceKind === "structured_chart" ||
+                    competing.sourceKind === "lab_result" ||
+                    competing.sourceKind === "vital_sign"
+                  ? ("structured_chart" as const)
+                  : undefined;
+            if (!competingSource) return;
+            const { sourceSnapshot: _ignoredSnapshot, ...evidenceRef } = competing;
+            pushUniqueConflict(target, seen, {
+              field,
+              manualValue: higher.excerpt,
+              competingValue: competing.excerpt,
+              competingSource,
+              resolution: "kept_manual",
+              evidence: evidenceRef,
+            });
+          };
           if (input.templateFieldInstructions) {
             const model = yield* registry.get("scribe", input.contextPii);
             const fields = Object.entries(input.templateFieldInstructions).map(
@@ -142,12 +270,7 @@ export const ScribeServiceLive = Layer.effect(
                 text,
                 ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: text },
               })),
-              ...(input.structuredSources ??
-                Object.entries(structuredChartSections).map(([title, text]): SemanticSource => ({
-                  title,
-                  text,
-                  ref: { sourceKind: "structured_chart", sourceId: patientId, excerpt: text },
-                }))),
+              ...recorded,
               ...rawTurns.map(semanticTranscriptSource),
             ];
             const verified = yield* generateSemanticFields(model, {
@@ -156,32 +279,30 @@ export const ScribeServiceLive = Layer.effect(
               experimentalSinglePass: registry.experimentalSemanticSinglePass === true,
               experimentalDraftRetrieval: registry.experimentalDraftRetrieval === true,
             });
-            const conflicts: SourceConflict[] = verified
-              .filter((result) => result.status === "filled")
-              .flatMap((result) =>
-                result.conflicts.flatMap(({ preferred, competing }): SourceConflict[] => {
-                  if (preferred.ref.sourceKind !== "manual_note") return [];
-                  const competingSource =
-                    competing.ref.sourceKind === "audio_transcript"
-                      ? ("audio_transcript" as const)
-                      : competing.ref.sourceKind === "structured_chart" ||
-                          competing.ref.sourceKind === "lab_result" ||
-                          competing.ref.sourceKind === "vital_sign"
-                        ? ("structured_chart" as const)
-                        : undefined;
-                  if (!competingSource) return [];
-                  return [
-                    {
-                      field: result.field.key,
-                      manualValue: preferred.ref.excerpt ?? preferred.text,
-                      competingValue: competing.ref.excerpt ?? competing.text,
-                      competingSource,
-                      resolution: "kept_manual",
-                      evidence: competing.ref,
-                    },
-                  ];
-                }),
-              );
+            const conflicts: SourceConflict[] = [];
+            const seenConflicts = new Set<string>();
+            for (const result of verified.filter((item) => item.status === "filled")) {
+              for (const { preferred, competing } of result.conflicts) {
+                if (preferred.ref.sourceKind !== "manual_note") continue;
+                const competingSource =
+                  competing.ref.sourceKind === "audio_transcript"
+                    ? ("audio_transcript" as const)
+                    : competing.ref.sourceKind === "structured_chart" ||
+                        competing.ref.sourceKind === "lab_result" ||
+                        competing.ref.sourceKind === "vital_sign"
+                      ? ("structured_chart" as const)
+                      : undefined;
+                if (!competingSource) continue;
+                pushUniqueConflict(conflicts, seenConflicts, {
+                  field: result.field.key,
+                  manualValue: preferred.ref.excerpt ?? preferred.text,
+                  competingValue: competing.ref.excerpt ?? competing.text,
+                  competingSource,
+                  resolution: "kept_manual",
+                  evidence: competing.ref,
+                });
+              }
+            }
             const evidence = [
               ...new Map(
                 verified
@@ -189,20 +310,70 @@ export const ScribeServiceLive = Layer.effect(
                   .map((ref) => [JSON.stringify(ref), ref]),
               ).values(),
             ];
+            const safeFields: Record<string, string> = {};
+            const fieldReviews: NonNullable<ScribeDraftProposal["fieldReviews"]> =
+              Object.fromEntries(
+                verified.map((r) => {
+                  const fieldSources = r.sources.map((source): ClaimSource =>
+                    bindTranscriptReview(
+                      {
+                        text:
+                          source.ref.sourceKind === "audio_transcript"
+                            ? (source.ref.excerpt ?? source.text)
+                            : source.text,
+                        ...(source.ref.excerpt && { locus: source.ref.excerpt }),
+                        ref: source.ref,
+                        uncertain: Boolean(source.uncertaintyIds?.length),
+                        sourceState: JSON.stringify([
+                          source.title,
+                          source.text,
+                          source.uncertaintyIds ?? [],
+                        ]),
+                      },
+                      rawTurns.find((turn) => turn.turnId === source.ref.sourceId),
+                    ),
+                  );
+                  const typed = r.field.kind === "measurement" || r.field.kind === "result";
+                  const candidate = r.text || r.reviewText || "";
+                  const claims = (typed ? [candidate] : claimSentences(candidate)).map((text) => {
+                    const claim = grounding.add(
+                      r.field.key,
+                      text,
+                      fieldSources,
+                      r.status === "filled" ? undefined : "unverified_field",
+                      typed ? r.field.label : undefined,
+                    );
+                    recordManualPrecedenceConflict(conflicts, seenConflicts, r.field.key, claim);
+                    return claim;
+                  });
+                  const complete =
+                    r.status === "filled" &&
+                    claims.length > 0 &&
+                    claims.every((c) => c?.status === "supported");
+                  if (complete) safeFields[r.field.key] = r.text;
+                  return [
+                    r.field.key,
+                    complete || r.status !== "filled"
+                      ? {
+                          status: r.status,
+                          reason: r.reason,
+                          ...(complete && r.value && { value: r.value }),
+                        }
+                      : {
+                          status: "uncertain",
+                          reason: "A afirmação completa não pôde ser vinculada às fontes citadas.",
+                        },
+                  ];
+                }),
+              );
             return {
               proposalId: ProposalId.make(crypto.randomUUID()),
               encounterId,
               patientId,
               generation: "model" as const,
-              sections: Object.fromEntries(
-                verified.filter((r) => r.status === "filled").map((r) => [r.field.key, r.text]),
-              ),
-              fieldReviews: Object.fromEntries(
-                verified.map((r) => [
-                  r.field.key,
-                  { status: r.status, reason: r.reason, ...(r.value && { value: r.value }) },
-                ]),
-              ),
+              sections: safeFields,
+              fieldReviews,
+              grounding: grounding.snapshot(),
               pendingReview: verified.flatMap((r) =>
                 r.uncertainties.map((uncertaintyId) => ({
                   uncertaintyId,
@@ -266,6 +437,38 @@ export const ScribeServiceLive = Layer.effect(
               marked: serializeAcousticTurn(forModel),
             };
           });
+          function claimSources(refs: readonly EvidenceRef[]): ClaimSource[] {
+            return refs.flatMap((ref): ClaimSource[] => {
+              if (ref.sourceKind === "manual_note") {
+                return Object.values(manualSections)
+                  .filter((text) => ref.excerpt && text.includes(ref.excerpt))
+                  .map((text) => ({ text, ref, ...(ref.excerpt && { locus: ref.excerpt }) }));
+              }
+              const turn = transcriptTurns.find((t) => t.turnId === ref.sourceId);
+              if (!turn || ref.sourceKind !== "audio_transcript") return [];
+              const uncertain = turn.uncertainties?.some(
+                (span) =>
+                  (!span.status || span.status === "open") && !noteReview.noteEvidence[span.id],
+              );
+              return [
+                bindTranscriptReview(
+                  {
+                    text: turn.literal,
+                    sourceState: JSON.stringify([turn.raw.text, turn.raw.uncertainties ?? []]),
+                    ref: {
+                      ...ref,
+                      ...(turn.speaker && { speaker: turn.speaker }),
+                      ...(turn.recordedAt && { observedAt: turn.recordedAt }),
+                    },
+                    ...(ref.excerpt &&
+                      turn.literal.includes(ref.excerpt) && { locus: ref.excerpt }),
+                    uncertain: !!uncertain,
+                  },
+                  turn.raw,
+                ),
+              ];
+            });
+          }
           const unassigned = transcriptTurns.filter(
             ({ section, text, uncertainties }) =>
               !section && (text.trim() || uncertainties?.length),
@@ -286,6 +489,7 @@ export const ScribeServiceLive = Layer.effect(
             readonly content: string;
             readonly evidence: readonly EvidenceRef[];
             readonly pendingReview?: readonly PendingReviewItem[];
+            readonly fallback?: boolean;
           }[] = [...preassigned];
 
           if (unassigned.length) {
@@ -456,8 +660,20 @@ export const ScribeServiceLive = Layer.effect(
                   timestampMs: alternative ? alternative.startMs : turn.startedAtMs,
                 });
               }
-              if (verifiedRefs.length === 0) continue;
-              const grounded = supportedProse(content, readings);
+              if (verifiedRefs.length === 0) {
+                for (const text of claimSentences(content))
+                  grounding.add(section, text, [], "no_citation");
+                continue;
+              }
+              // Unresolved acoustic content still needs a non-insertible review preview.
+              // Lexical overlap alone never certifies a claim.
+              const grounded = hasAcousticReview
+                ? acousticPreviewProse(content, readings)
+                : content;
+              for (const text of claimSentences(content)) {
+                if (!claimSentences(grounded).includes(text))
+                  grounding.add(section, text, claimSources(verifiedRefs), "insufficient_support");
+              }
               if (!grounded) continue;
               groundedCount += 1;
               audioDrafts.push({
@@ -479,6 +695,7 @@ export const ScribeServiceLive = Layer.effect(
                 if (!turn.text.trim() && !alternatives.length) continue;
                 audioDrafts.push({
                   section: "transcricao",
+                  fallback: true,
                   content:
                     turn.text.trim() || "Possível omissão no áudio: " + alternatives.join(" / "),
                   evidence: turn.evidence,
@@ -491,12 +708,31 @@ export const ScribeServiceLive = Layer.effect(
           const { sections, conflicts, evidence } = merge;
           for (const [field, value] of Object.entries(structuredChartSections))
             merge.addStructured(field, value);
+          const seenConflicts = new Set(conflicts.map(conflictKey));
 
+          for (const [section, text] of sections) {
+            const ref: EvidenceRef = {
+              sourceKind:
+                Object.hasOwn(manualSections, section) && manualSections[section]?.trim()
+                  ? "manual_note"
+                  : "structured_chart",
+              sourceId: encounterId,
+              excerpt: text,
+            };
+            const original = (
+              ref.sourceKind === "manual_note" ? manualSections : structuredChartSections
+            )[section];
+            if (original) grounding.add(section, text, [{ text: original, ref }], "documented");
+          }
           const audioSections = new Map<string, { label: string; chunks: Set<string> }>();
           const reviewTargets = [];
           for (const item of audioDrafts) {
-            if (merge.occupied(item.section, item.content, "audio_transcript", item.evidence))
+            const sources = claimSources(item.evidence);
+            if (merge.occupied(item.section, item.content, "audio_transcript", item.evidence)) {
+              for (const text of claimSentences(item.content))
+                grounding.add(item.section, text, sources, "manual_precedence");
               continue;
+            }
             const key = normalizeSectionKey(item.section);
             const current = audioSections.get(key) ?? {
               label: item.section,
@@ -528,8 +764,43 @@ export const ScribeServiceLive = Layer.effect(
               item.evidence,
               "audio_transcript",
             );
-            if (reconciled.trim()) {
-              current.chunks.add(reconciled);
+            const sourceNotes = Array.from(protectedContent.replacements).flatMap(
+              (note): ClaimSource[] =>
+                Object.values(manualSections)
+                  .filter((text) => text.includes(note))
+                  .map((text) => ({
+                    text,
+                    ref: { sourceKind: "manual_note", sourceId: encounterId, excerpt: note },
+                    locus: note,
+                  })),
+            );
+            for (const text of claimSentences(item.content)) {
+              if (!claimSentences(reconciled).includes(text))
+                grounding.add(item.section, text, sources, "manual_precedence");
+            }
+            const accepted: string[] = [];
+            for (const text of claimSentences(reconciled)) {
+              const claim = grounding.add(
+                item.section,
+                text,
+                [...sourceNotes, ...sources, ...manualCorroboration],
+                item.fallback ? "transcript_fallback" : undefined,
+              );
+              recordManualPrecedenceConflict(conflicts, seenConflicts, item.section, claim);
+              if (
+                claim?.status === "supported" ||
+                claim?.status === "documented" ||
+                (claim?.status === "held" &&
+                  (item.fallback || claim.reason === "acoustic_uncertainty"))
+              )
+                accepted.push(text);
+            }
+            if (accepted.length) {
+              current.chunks.add(
+                accepted.length === claimSentences(reconciled).length
+                  ? reconciled
+                  : accepted.join(" "),
+              );
               audioSections.set(key, current);
             }
             reviewTargets.push({
@@ -562,6 +833,7 @@ export const ScribeServiceLive = Layer.effect(
             patientId,
             generation: unassigned.length ? "model" : "sources",
             sections: Object.fromEntries(sections),
+            grounding: grounding.snapshot(),
             conflicts,
             evidence,
             createdAt: new Date().toISOString(),

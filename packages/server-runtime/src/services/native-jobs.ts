@@ -86,6 +86,7 @@ export interface NativeJobsServiceShape {
   ) => Effect.Effect<QueuedJobSummary[], unknown>;
   readonly get: (actor: NativeActor, id: string) => Effect.Effect<QueuedJobSummary, unknown>;
   readonly await: (actor: NativeActor, id: string) => Effect.Effect<QueuedJobSummary, unknown>;
+  readonly activeCount: Effect.Effect<number>;
 }
 export class NativeJobsService extends Context.Service<NativeJobsService, NativeJobsServiceShape>()(
   "@pluma/NativeJobsService",
@@ -208,7 +209,9 @@ export const NativeJobsLive = Layer.effect(
                 completedAt: jobTime(),
                 error: cancelled
                   ? "Job cancelado no encerramento do servidor."
-                  : error instanceof OpenEncounterConflict || error instanceof ArchiveHoldConflict
+                  : error instanceof OpenEncounterConflict ||
+                      error instanceof ArchiveHoldConflict ||
+                      error instanceof AppError
                     ? error.message
                     : "Não foi possível concluir a operação.",
               });
@@ -329,6 +332,7 @@ export const NativeJobsLive = Layer.effect(
           if (!task) throw new AppError("Job indisponível.", 409);
           return yield* Deferred.await(task.completed);
         }),
+      activeCount: Effect.sync(() => active.size),
     } satisfies NativeJobsServiceShape;
   }),
 );

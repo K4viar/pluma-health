@@ -14,6 +14,16 @@ const verification = Schema.Struct({ verificationId: ActorIdString });
 
 export const NativeSystemEventSchema = Schema.Union([
   Schema.Struct({
+    type: Schema.Literal("OverviewSourcesSelected.v1"),
+    actor: NativeActorSchema,
+    data: Schema.Struct({
+      patientId: UuidString,
+      snapshot: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+      sources: Schema.Int,
+      followUps: Schema.Int,
+    }),
+  }),
+  Schema.Struct({
     type: Schema.Literal("ArchiveTimestampVerified.v1"),
     actor,
     data: Schema.Struct({
@@ -39,6 +49,9 @@ export const NativeSystemEventSchema = Schema.Union([
     actor: NativeActorSchema,
     data: Schema.Struct({
       ...ExternalPrescriptionConsent.fields,
+      // Historical V1 facts lack these fields; new registry operations always supply both.
+      expectedSourceHead: Schema.optionalKey(ExternalPrescriptionConsent.fields.expectedSourceHead),
+      actorSessionId: Schema.optionalKey(ActorIdString),
       operation: Schema.Literals(["createDraft", "getStatus", "fetchSignedArtifact"]),
     }),
   }),
@@ -57,6 +70,38 @@ export const NativeSystemEventSchema = Schema.Union([
     data: Schema.Struct({
       patientId: UuidString,
       purpose: Schema.String.check(Schema.isMinLength(5), Schema.isMaxLength(500)),
+      recipient: Schema.optionalKey(
+        Schema.Literals(["patient", "referral", "legal_archive", "internal_full"]),
+      ),
+      format: Schema.optionalKey(Schema.Literals(["json", "bundle"])),
+    }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("PatientImportApplied.v1"),
+    actor: NativeActorSchema,
+    data: Schema.Struct({
+      batchRequestId: UuidString,
+      format: Schema.Literals(["csv", "json"]),
+      sourceSha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+      mappingSha256: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))),
+      resolutionsSha256: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+      ),
+      createdCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+      replayedCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+      skippedCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+      failedCount: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+      results: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            rowIndex: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+            outcome: Schema.Literals(["created", "replayed", "skipped", "failed"]),
+            patientId: Schema.optionalKey(UuidString),
+          }),
+        )
+          .check(Schema.isMaxLength(500))
+          .pipe(Schema.mutable),
+      ),
     }),
   }),
   Schema.Struct({

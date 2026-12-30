@@ -10,6 +10,7 @@ import {
   SimpleCalculatorApp,
   leanFormLoader,
   useLeanDescriptor,
+  CalculatorLoadingInline,
 } from "../../../shared/components/calculator/index";
 
 import { evaluateMalignantHyperthermia } from "@pluma/medcalc-core/apps/perioperative-anesthesia/hipertermia-maligna/calculate";
@@ -50,7 +51,7 @@ export default function App({ meta }: CalculatorAppProps) {
           </CalculatorStack>
         </CalculatorNote>
       ) : (
-        <p aria-live="polite">Carregando os critérios de Larach…</p>
+        <CalculatorLoadingInline>Carregando os critérios de Larach…</CalculatorLoadingInline>
       )}
     </CalculatorCanvas>
   );

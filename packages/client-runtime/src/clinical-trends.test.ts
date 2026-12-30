@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { VitalSigns } from "@pluma/contracts/clinical-summary";
 import {
   buildLabChartGroups,
+  hasLabTrend,
+  hasVitalTrend,
   buildTrendSegments,
   buildTrendSlots,
   buildVitalChartGroups,
@@ -65,6 +67,36 @@ const lab = (
         },
       }
     : {}),
+});
+
+test("a closed chart offers a disclosure exactly when comparable numeric points span two dates", () => {
+  const one = lab("sample", "2025-08-04", "glucose", 90, "mg/dL");
+  const labs = [
+    one,
+    lab("same-day", "2025-08-04T10:00:00", "glucose", 91, "mg/dL"),
+    lab("other-unit", "2025-08-03", "glucose", 5, "mmol/L"),
+    { ...one, value: { kind: "qualitative" as const, text: "negativo" }, measuredAt: "2025-08-03" },
+    { ...one, value: Number.NaN, measuredAt: "2025-08-03" },
+    { ...one, measuredAt: "not-a-date" },
+    { ...one, measuredAt: "2025-08-03" },
+  ];
+  for (let n = 0; n <= labs.length; n++) {
+    const input = labs.slice(0, n);
+    expect(hasLabTrend(input)).toBe(buildLabChartGroups(input).length > 0);
+    expect(hasLabTrend(input)).toBe(n === labs.length);
+  }
+  const vitals = [
+    vital("1", "2025-08-04T10:00:00", { bloodPressure: "120/80" }),
+    vital("2", "2025-08-04T09:00:00", { bloodPressure: "128/80" }),
+    vital("3", "2025-08-03T09:00:00", { heartRateBpm: 75, bloodPressure: "ilegível" }),
+    vital("4", "not-a-date", { heartRateBpm: 75 }),
+    vital("5", "2025-08-02T09:00:00", { bloodPressure: "120 por 80" }),
+  ];
+  for (let n = 0; n <= vitals.length; n++) {
+    const input = vitals.slice(0, n);
+    expect(hasVitalTrend(input)).toBe(buildVitalChartGroups(input).length > 0);
+    expect(hasVitalTrend(input)).toBe(n === vitals.length);
+  }
 });
 
 test("parseReferenceRange parses unambiguous numeric bounds and rejects complex or inverted ranges", () => {
@@ -176,4 +208,47 @@ test("computeTrendComparison computes deltas and avoids NaN on zero baseline", (
   const comparison = computeTrendComparison(group!, slots[0], slots[1]);
   expect(comparison).toMatchObject({ daysApart: 30 });
   expect(comparison?.entries[0]).toMatchObject({ from: 0, to: 2.5, delta: 2.5, percent: null });
+});
+
+test("canonical units and unitless INR retain exact zero without turning a lab bound into a trend point", () => {
+  const a = lab("zero", "2026-12-01", "RNI", 0, "");
+  const b = { ...a, id: "value", analyte: "inr", unit: null, value: 1.5, measuredAt: "2026-12-03" };
+  const bounds = [
+    {
+      ...b,
+      id: "bounded",
+      value: { kind: "censored", operator: "≤", threshold: 5 } as const,
+      measuredAt: "2026-12-02",
+    },
+    {
+      ...b,
+      id: "qualitative",
+      value: { kind: "qualitative", text: "Não detectado" } as const,
+      measuredAt: "2026-12-02",
+    },
+  ];
+  expect(hasLabTrend([a, ...bounds])).toBe(false);
+  expect(hasLabTrend([a, ...bounds, b])).toBe(true);
+  const groups = buildLabChartGroups([b, ...bounds, a]);
+  expect(groups).toHaveLength(1);
+  expect(groups[0]?.series[0]?.unit).toBeNull();
+  expect(groups[0]?.series[0]?.points.map(({ value }) => value)).toEqual([0, 1.5]);
+  const first = lab("first", "2026-12-22", "Glicemia", 75, "mg/dl");
+  const second = {
+    ...first,
+    id: "tied",
+    analyte: "glucose",
+    unit: "mg/dL",
+    measuredAt: "2026-12-23T01:00:00Z",
+  };
+  const third = { ...second, id: "next", measuredAt: "2026-12-24" };
+  expect(hasLabTrend([first, second])).toBe(false);
+  const [group] = buildLabChartGroups([first, second, third]);
+  expect(group?.series[0]?.points.map((p) => p.day)).toEqual([
+    "2026-12-22",
+    "2026-12-22",
+    "2026-12-24",
+  ]);
+  const slots = buildTrendSlots(group!);
+  expect(computeTrendComparison(group!, slots[0], slots[1])).toBeNull();
 });

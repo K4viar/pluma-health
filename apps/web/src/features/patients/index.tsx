@@ -1,22 +1,24 @@
 import type { PatientGroup } from "@pluma/contracts/clinical/workspace-ops";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import { Dialog } from "@pluma/ui";
+import { Dialog, Skeleton } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { UserRoundPlus, UsersRound } from "lucide-react";
+import { Upload, UserRoundPlus } from "lucide-react";
 import { useState } from "react";
-import { ListSkeleton } from "../../components/page-skeleton";
+import { ListSkeleton, UpdatingNotice } from "../../components/page-skeleton";
 import { Button, Field, Textarea } from "../../components/ui/primitives";
 import { getSession, queryKeys } from "../../lib/api";
 import { workspaceApi } from "../../lib/api/workspace-ops";
 import { PatientDirectory } from "./patient-directory";
 import { PatientFilters } from "./patient-filters";
 import { GroupEditor, GroupMembershipDialog } from "./patient-groups";
+import { PatientImportDialog } from "./patient-import-dialog";
 import { RegistrationDrawer } from "./registration-drawer";
 import { usePatientDirectory } from "./use-patient-directory";
 
 export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
   const [register, setRegister] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [groupEditor, setGroupEditor] = useState<PatientGroup | "new" | null>(null);
   const [membership, setMembership] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -25,9 +27,12 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
   const [archived, setArchived] = useState<{ id: string; name: string } | null>(null);
   const navigate = useNavigate();
   const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
-  const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "patients:write");
+  const role = session.data?.user?.role ?? "viewer";
+  const canWrite = roleHasPermission(role, "patients:write");
+  const canReadClinical = roleHasPermission(role, "records:read");
+  const canWriteClinical = roleHasPermission(role, "clinical:write");
 
-  const directory = usePatientDirectory();
+  const directory = usePatientDirectory({ canReadGroups: canReadClinical });
   const { groups, refreshPatients, setGroupId, setOffset, total } = directory;
 
   const archive = useMutation({
@@ -59,27 +64,46 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
     <div className="grid w-full gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="grid size-12 place-items-center rounded-2xl bg-clinical-accent-surface text-clinical-primary">
-            <UsersRound size={21} />
-          </span>
           <div>
             <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
               Pacientes
             </h1>
-            <p className="text-sm text-clinical-muted">
-              {total} {total === 1 ? "paciente" : "pacientes"}
+            <p className="flex min-h-5 items-center gap-2 text-sm text-clinical-muted">
+              {directory.patientsQuery.isPending ? (
+                <Skeleton className="h-4 w-24" />
+              ) : directory.patientsQuery.isError && !directory.patientsQuery.data ? (
+                <span>Não foi possível carregar a lista.</span>
+              ) : (
+                <span>
+                  {total} {total === 1 ? "paciente" : "pacientes"}
+                </span>
+              )}
+              {directory.patientsQuery.isFetching && !directory.patientsQuery.isPending ? (
+                <UpdatingNotice />
+              ) : null}
             </p>
           </div>
         </div>
         {canWrite && (
-          <Button onClick={() => setRegister(true)}>
-            <UserRoundPlus size={17} />
-            Novo paciente
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={() => setImporting(true)}>
+              <Upload size={16} aria-hidden="true" />
+              Importar pacientes
+            </Button>
+            <Button onClick={() => setRegister(true)}>
+              <UserRoundPlus size={17} />
+              Novo paciente
+            </Button>
+          </div>
         )}
       </header>
 
-      <PatientFilters directory={directory} canWrite={canWrite} setGroupEditor={setGroupEditor} />
+      <PatientFilters
+        directory={directory}
+        canReadGroups={canReadClinical}
+        canWrite={canWriteClinical}
+        setGroupEditor={setGroupEditor}
+      />
       {directory.patientsQuery.isPending ? (
         <section
           aria-label="Lista de pacientes"
@@ -88,21 +112,29 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
           <ListSkeleton rows={6} />
         </section>
       ) : (
-        <PatientDirectory
-          directory={directory}
-          canWrite={canWrite}
-          selected={selected}
-          setSelected={setSelected}
-          setMembership={setMembership}
-          openPatient={openPatient}
-          openArchive={(target) => {
-            setArchiveReason("");
-            archive.reset();
-            setArchiveTarget(target);
-          }}
-        />
+        <div aria-busy={directory.patientsQuery.isFetching || undefined}>
+          <PatientDirectory
+            directory={directory}
+            canWrite={canWriteClinical}
+            selected={selected}
+            setSelected={setSelected}
+            setMembership={setMembership}
+            openPatient={openPatient}
+            openArchive={(target) => {
+              setArchiveReason("");
+              archive.reset();
+              setArchiveTarget(target);
+            }}
+          />
+        </div>
       )}
 
+      {canWrite && importing && (
+        <PatientImportDialog
+          onClose={() => setImporting(false)}
+          onImported={() => refreshPatients()}
+        />
+      )}
       {canWrite && (register || newPatient) && (
         <RegistrationDrawer
           onClose={closeRegistration}
@@ -119,9 +151,14 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
           group={groupEditor === "new" ? null : groupEditor}
           onClose={() => setGroupEditor(null)}
           onSaved={(id) => {
+            const created = groupEditor === "new";
             setGroupEditor(null);
-            setGroupId(id);
-            setOffset(0);
+            // A brand-new group is empty: filtering to it makes the list
+            // "disappear". Only follow the filter when editing a group.
+            if (!created && id) {
+              setGroupId(id);
+              setOffset(0);
+            }
           }}
         />
       )}
@@ -161,20 +198,30 @@ export function PatientsPage({ newPatient }: { newPatient?: boolean } = {}) {
               />
             </Field>
             {archive.error && <p role="alert">{archive.error.message}</p>}
-            <Button
-              variant="danger"
-              type="submit"
-              disabled={archive.isPending || archiveReason.trim().length < 3}
-            >
-              Enviar para lixeira
-            </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={archive.isPending}
+                onClick={() => setArchiveTarget(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                type="submit"
+                disabled={archive.isPending || archiveReason.trim().length < 3}
+              >
+                Enviar para lixeira
+              </Button>
+            </div>
           </form>
         </Dialog>
       )}
       {archived && (
         <div className="fixed inset-x-3 bottom-3 z-30 mx-auto max-w-lg rounded-xl border border-clinical-border bg-clinical-surface-elevated p-4 shadow-lg">
           <output className="block text-sm font-semibold">
-            {archived.name} foi enviado à lixeira.
+            Paciente enviado à lixeira: {archived.name}.
           </output>
           {restore.error && <p role="alert">{restore.error.message}</p>}
           <div className="mt-1 flex flex-wrap items-center gap-2">

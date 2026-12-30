@@ -20,6 +20,11 @@ export function IntegrationsSection() {
   }
   return (
     <div className="grid gap-4">
+      <p className="text-sm text-clinical-muted">
+        Chaves de API permitem que outro sistema autorizado leia ou altere dados do Pluma, apenas
+        com as permissões escolhidas. Servidores MCP oferecem ferramentas externas ao assistente.
+        Crie somente o necessário e revogue o que não estiver em uso.
+      </p>
       <ApiKeysPanel />
       <McpPanel />
     </div>

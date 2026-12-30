@@ -1,3 +1,7 @@
+import {
+  professionalDocumentProfileSchema,
+  type ProfessionalDocumentProfile,
+} from "@pluma/contracts/clinical/document-identity";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Schema } from "effect";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
@@ -46,6 +50,8 @@ const LocalPinRecordSchema = Schema.Struct({
 });
 
 const LocalUserRecordSchema = Schema.Struct({
+  professionalDocumentProfile: Schema.optionalKey(Schema.NullOr(professionalDocumentProfileSchema)),
+  documentProfileRevision: Schema.optionalKey(Schema.NonEmptyString),
   id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   name: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(120)),
   email: Schema.String.check(Schema.isMaxLength(254)),
@@ -173,14 +179,67 @@ function validateAuthState(state: LocalAuthState): void {
   }
 }
 
-export function readLocalAuthState(vault: Vault): { revision: number; state: LocalAuthState } {
-  const snapshot = vault.readSystemState();
-  if (isEmptyObject(snapshot.value)) {
-    return { revision: snapshot.revision, state: emptyState() };
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const entry of Object.values(value)) {
+      deepFreeze(entry);
+    }
   }
+  return value;
+}
+
+// Decoded auth state memoized per vault instance, keyed by the
+// authenticated system-state revision + snapshot id. This is not a
+// session-validity cache and has no TTL: every read still goes through
+// vault.readSystemStateIdentity() (which throws on a locked/closed vault and
+// reflects revocation writes immediately as a new revision), and the
+// expiry/revocation decision is made per request on the returned state.
+// Cleared explicitly on VaultManager.lock() and collected with the vault
+// object via WeakMap on close/GC.
+const decodedAuthStates = new WeakMap<
+  Vault,
+  { revision: number; snapshotId: string; state: Readonly<LocalAuthState> }
+>();
+
+export function clearDecodedAuthState(vault: Vault): void {
+  decodedAuthStates.delete(vault);
+}
+
+function readLocalAuthStateView(vault: Vault): {
+  revision: number;
+  state: Readonly<LocalAuthState>;
+} {
+  const identity = vault.readSystemStateIdentity();
+  const cached = decodedAuthStates.get(vault);
+  if (cached && cached.revision === identity.revision && cached.snapshotId === identity.snapshotId)
+    return { revision: identity.revision, state: cached.state };
+  const snapshot = vault.readSystemState();
+  const decoded = deepFreeze(decodeLocalAuthState(snapshot.value));
+  decodedAuthStates.set(vault, {
+    revision: snapshot.revision,
+    snapshotId: snapshot.snapshotId,
+    state: decoded,
+  });
+  return { revision: snapshot.revision, state: decoded };
+}
+
+export function readLocalAuthStateReadonly(vault: Vault): {
+  revision: number;
+  state: Readonly<LocalAuthState>;
+} {
+  return readLocalAuthStateView(vault);
+}
+
+export function readLocalAuthState(vault: Vault): { revision: number; state: LocalAuthState } {
+  const view = readLocalAuthStateView(vault);
+  return { revision: view.revision, state: structuredClone(view.state) };
+}
+
+function decodeLocalAuthState(value: unknown): LocalAuthState {
+  if (isEmptyObject(value)) return emptyState();
   let parsed: LocalAuthState;
   try {
-    const value = snapshot.value;
     const authState =
       value && typeof value === "object" && Object.hasOwn(value, "audioReviewTelemetry")
         ? Object.fromEntries(
@@ -195,16 +254,13 @@ export function readLocalAuthState(vault: Vault): { revision: number; state: Loc
   }
   validateAuthState(parsed);
   return {
-    revision: snapshot.revision,
-    state: {
-      ...parsed,
-      users: parsed.users.map((user) => ({ ...user, pin: user.pin ? { ...user.pin } : null })),
-      sessions: parsed.sessions.map((session) => ({ ...session })),
-      vaultRecoveryKey: parsed.vaultRecoveryKey ?? null,
-      securitySettings: parsed.securitySettings ?? {
-        inactivityTimeoutMinutes: null,
-        exposeProfilesOnLan: false,
-      },
+    ...parsed,
+    users: parsed.users.map((user) => ({ ...user, pin: user.pin ? { ...user.pin } : null })),
+    sessions: parsed.sessions.map((session) => ({ ...session })),
+    vaultRecoveryKey: parsed.vaultRecoveryKey ?? null,
+    securitySettings: parsed.securitySettings ?? {
+      inactivityTimeoutMinutes: null,
+      exposeProfilesOnLan: false,
     },
   };
 }
@@ -324,6 +380,8 @@ export function toPublicUser(user: LocalUserRecord): UserSession {
     ? Math.max(0, USER_PIN_MAX_ATTEMPTS - (user.pin?.failedAttempts ?? 0))
     : 0;
   return Schema.decodeUnknownSync(userSessionSchema)({
+    professionalDocumentProfile: user.professionalDocumentProfile ?? null,
+    documentProfileRevision: user.documentProfileRevision ?? user.updatedAt,
     id: user.id,
     name: user.name,
     email: user.email,
@@ -653,16 +711,27 @@ export function updateOwnLocalProfile(
     name?: string | undefined;
     crm?: string | null | undefined;
     specialty?: string | null | undefined;
+    professionalDocumentProfile?: ProfessionalDocumentProfile | null;
   },
 ): UserSession {
   const { revision, state } = readLocalAuthState(vault);
   const index = state.users.findIndex((user) => user.id === actor.id);
   if (index < 0) throw new AppError("Usuário não encontrado.", 404);
   const existing = state.users[index]!;
+  const requestedCrm = input.crm !== undefined ? normalizeOptionalText(input.crm) : existing.crm;
+  const profile =
+    input.professionalDocumentProfile !== undefined
+      ? input.professionalDocumentProfile
+      : requestedCrm !== existing.crm
+        ? null
+        : (existing.professionalDocumentProfile ?? null);
+  const crm = profile ? `CRM/${profile.crmUf} ${profile.crmNumber}` : requestedCrm;
   const updated: LocalUserRecord = {
     ...existing,
+    professionalDocumentProfile: profile,
+    documentProfileRevision: newId(),
     name: input.name !== undefined ? input.name.trim() : existing.name,
-    crm: input.crm !== undefined ? normalizeOptionalText(input.crm) : existing.crm,
+    crm,
     specialty:
       input.specialty !== undefined ? normalizeOptionalText(input.specialty) : existing.specialty,
     updatedAt: new Date().toISOString(),
@@ -740,6 +809,73 @@ function resolvePasswordTarget(
   return users.length === 1 ? users[0] : undefined;
 }
 
+// Sign-in is split into prepare / verify / complete so the HTTP layer can
+// run the Argon2 derivation outside the global vault semaphore while
+// keeping rate-limit accounting atomic: the caller reserves an attempt
+// slot inside the semaphore (prepare), derives outside it, and records
+// the outcome inside it again (complete). Complete re-reads the auth
+// state and refuses if the credential hash changed during derivation, so
+// a password/PIN changed or locked mid-flight is never accepted.
+export interface PreparedPasswordSignIn {
+  readonly userId: string | null;
+  readonly hash: StoredSecretHash | null;
+}
+
+export function preparePasswordSignIn(
+  vault: Vault,
+  input: {
+    userId?: string | undefined;
+    email?: string | undefined;
+    identifier?: string | undefined;
+  },
+): PreparedPasswordSignIn {
+  const { state } = readLocalAuthStateView(vault);
+  const target = resolvePasswordTarget(state.users, input);
+  return {
+    userId: target?.id ?? null,
+    hash: target?.passwordHash ?? state.users[0]?.passwordHash ?? null,
+  };
+}
+
+export async function verifyPreparedPassword(
+  prepared: PreparedPasswordSignIn,
+  password: string,
+): Promise<boolean> {
+  if (!prepared.hash) return false;
+  const valid = await verifyPasswordOrPin(password, prepared.hash, {
+    minLength: 1,
+    maxLength: 128,
+  });
+  return prepared.userId !== null && valid;
+}
+
+export function completePasswordSignIn(
+  vault: Vault,
+  prepared: PreparedPasswordSignIn,
+  valid: boolean,
+  meta: SessionMetadata = {},
+): { user: UserSession; sessionId: string; token: string; expiresAt: number } {
+  const { state } = readLocalAuthState(vault);
+  const current = prepared.userId
+    ? state.users.find((user) => user.id === prepared.userId)
+    : undefined;
+  if (
+    !valid ||
+    !current ||
+    JSON.stringify(current.passwordHash) !== JSON.stringify(prepared.hash)
+  ) {
+    vault.appendSystem(
+      prepareSystemAudit(
+        { type: "AuthenticationFailed.v1", actor: null, data: { status: 401 } },
+        newId(),
+      ),
+      nativeSystemAuditReducer,
+    );
+    throw new AppError("Credenciais inválidas.", 401);
+  }
+  return createSessionForUser(vault, current.id, meta);
+}
+
 export async function signInWithPassword(
   vault: Vault,
   input: {
@@ -750,43 +886,21 @@ export async function signInWithPassword(
   },
   meta: SessionMetadata = {},
 ): Promise<{ user: UserSession; sessionId: string; token: string; expiresAt: number }> {
-  const { state } = readLocalAuthState(vault);
-  const target = resolvePasswordTarget(state.users, input);
-  const fallbackHash = state.users[0]?.passwordHash;
-
-  const valid = target
-    ? await verifyPasswordOrPin(input.password, target.passwordHash, {
-        minLength: 1,
-        maxLength: 128,
-      })
-    : fallbackHash
-      ? (await verifyPasswordOrPin(input.password, fallbackHash, {
-          minLength: 1,
-          maxLength: 128,
-        }),
-        false)
-      : false;
-  if (!target || !valid) {
-    vault.appendSystem(
-      prepareSystemAudit(
-        { type: "AuthenticationFailed.v1", actor: null, data: { status: 401 } },
-        newId(),
-      ),
-      nativeSystemAuditReducer,
-    );
-    throw new AppError("Credenciais inválidas.", 401);
-  }
-  return createSessionForUser(vault, target.id, meta);
+  const prepared = preparePasswordSignIn(vault, input);
+  const valid = await verifyPreparedPassword(prepared, input.password);
+  return completePasswordSignIn(vault, prepared, valid, meta);
 }
 
-export async function signInWithPin(
-  vault: Vault,
-  input: { userId: string; pin: string },
-  meta: SessionMetadata = {},
-): Promise<{ user: UserSession; sessionId: string; token: string; expiresAt: number }> {
-  const initial = readLocalAuthState(vault);
-  const userIndex = initial.state.users.findIndex((user) => user.id === input.userId);
-  if (userIndex < 0) {
+export interface PreparedPinSignIn {
+  readonly userId: string;
+  readonly hash: StoredSecretHash;
+  readonly failedAttempts: number;
+}
+
+export function preparePinSignIn(vault: Vault, userId: string): PreparedPinSignIn {
+  const { state } = readLocalAuthStateView(vault);
+  const target = state.users.find((user) => user.id === userId);
+  if (!target) {
     vault.appendSystem(
       prepareSystemAudit(
         { type: "AuthenticationFailed.v1", actor: null, data: { status: 401 } },
@@ -796,7 +910,6 @@ export async function signInWithPin(
     );
     throw new AppError("Perfil não encontrado.", 401);
   }
-  const target = initial.state.users[userIndex]!;
   if (!target.pin || target.pinLocked) {
     vault.appendSystem(
       prepareSystemAudit(
@@ -812,17 +925,40 @@ export async function signInWithPin(
       401,
     );
   }
+  return { userId, hash: target.pin.hash, failedAttempts: target.pin.failedAttempts };
+}
 
-  const valid = Schema.is(pinCodeSchema)(input.pin)
-    ? await verifyPasswordOrPin(input.pin, target.pin.hash, { minLength: 4, maxLength: 6 })
+export async function verifyPreparedPin(
+  prepared: PreparedPinSignIn,
+  pin: string,
+): Promise<boolean> {
+  return Schema.is(pinCodeSchema)(pin)
+    ? verifyPasswordOrPin(pin, prepared.hash, { minLength: 4, maxLength: 6 })
     : false;
+}
 
+export function completePinSignIn(
+  vault: Vault,
+  prepared: PreparedPinSignIn,
+  valid: boolean,
+  meta: SessionMetadata = {},
+): { user: UserSession; sessionId: string; token: string; expiresAt: number } {
   const { revision, state } = readLocalAuthState(vault);
-  const currentIndex = state.users.findIndex((user) => user.id === input.userId);
+  const currentIndex = state.users.findIndex((user) => user.id === prepared.userId);
   if (currentIndex < 0) throw new AppError("Perfil não encontrado.", 401);
   const current = state.users[currentIndex]!;
   if (!current.pin || current.pinLocked) {
     throw new AppError("PIN bloqueado após 5 tentativas inválidas. Entre com sua senha.", 401);
+  }
+  if (JSON.stringify(current.pin.hash) !== JSON.stringify(prepared.hash)) {
+    vault.appendSystem(
+      prepareSystemAudit(
+        { type: "AuthenticationFailed.v1", actor: null, data: { status: 401 } },
+        newId(),
+      ),
+      nativeSystemAuditReducer,
+    );
+    throw new AppError("Credenciais inválidas.", 401);
   }
 
   if (!valid) {
@@ -900,11 +1036,21 @@ export async function signInWithPin(
   return { user: toPublicUser(updatedUser), sessionId, token, expiresAt };
 }
 
+export async function signInWithPin(
+  vault: Vault,
+  input: { userId: string; pin: string },
+  meta: SessionMetadata = {},
+): Promise<{ user: UserSession; sessionId: string; token: string; expiresAt: number }> {
+  const prepared = preparePinSignIn(vault, input.userId);
+  const valid = await verifyPreparedPin(prepared, input.pin);
+  return completePinSignIn(vault, prepared, valid, meta);
+}
+
 export function readVaultSession(vault: Vault, headers: Headers): VaultSessionInfo | null {
   const token = parseSessionCookie(headers);
   if (!token) return null;
   const candidateHash = Buffer.from(hashSessionToken(vault, token), "utf8");
-  const { state } = readLocalAuthState(vault);
+  const { state } = readLocalAuthStateView(vault);
   const now = Date.now();
   const matched = state.sessions.find((session) => {
     if (Date.parse(session.expiresAt) <= now) return false;
@@ -922,7 +1068,7 @@ export function readVaultSession(vault: Vault, headers: Headers): VaultSessionIn
 }
 
 export function hasVaultSession(vault: Vault, sessionId: string, userId: string): boolean {
-  const { state } = readLocalAuthState(vault);
+  const { state } = readLocalAuthStateView(vault);
   const now = Date.now();
   return state.sessions.some(
     (session) =>

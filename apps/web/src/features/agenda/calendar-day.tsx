@@ -19,7 +19,7 @@ import {
 } from "@pluma/shared/agenda-calendar";
 import type { CSSProperties } from "react";
 import { appointmentStatuses } from "./appointment-actions";
-import { formatAppointmentTime, localDateTimeInput } from "./appointment-editor";
+import { formatAppointmentTime } from "./appointment-editor";
 import { dateHeader } from "./calendar-dates";
 
 const weekdayIds: readonly Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -29,9 +29,9 @@ function percent(minutes: number) {
 }
 
 const appointmentColors: Record<AppointmentStatus, string> = {
-  scheduled: "border-clinical-primary/40 bg-clinical-accent-surface text-clinical-text",
+  scheduled: "border-clinical-border bg-clinical-surface-subtle text-clinical-text",
   in_progress: "border-clinical-info/40 bg-clinical-info-surface text-clinical-info",
-  completed: "border-clinical-success/40 bg-clinical-success-surface text-clinical-success",
+  completed: "border-clinical-border bg-clinical-surface-subtle text-clinical-muted",
   no_show: "border-clinical-warning/40 bg-clinical-warning-surface text-clinical-warning",
   cancelled: "border-clinical-danger/40 bg-clinical-danger-surface text-clinical-danger",
 };
@@ -42,7 +42,7 @@ export function CalendarDay({
   month,
   today,
   currentMinute,
-  appointments,
+  dayAppointments,
   blocks,
   holidays,
   onCreate,
@@ -53,7 +53,7 @@ export function CalendarDay({
   month: boolean;
   today: string;
   currentMinute: number;
-  appointments: Appointment[];
+  dayAppointments: readonly Appointment[];
   blocks: readonly ScheduleBlock[];
   holidays: readonly { date: string; name: string; blocked: boolean }[];
   onCreate: ((startsAt: string) => void) | undefined;
@@ -71,6 +71,11 @@ export function CalendarDay({
         onClick={(event) => onInspect(appointment.id, event.currentTarget)}
       >
         {formatAppointmentTime(appointment.startsAt)} · {appointment.patientName}
+        {appointment.status === "in_progress" ||
+        appointment.status === "no_show" ||
+        appointment.status === "cancelled"
+          ? " · " + appointmentStatuses[appointment.status].label
+          : ""}
         {conflict ? " · " + googleCalendarConflictLabel : ""}
       </button>
     );
@@ -86,12 +91,6 @@ export function CalendarDay({
         (block.kind === "full_period" ||
           (weekday !== undefined && block.weekdays.includes(weekday))),
   );
-  const dayAppointments = appointments.filter((appointment) =>
-    localDateTimeInput(new Date(appointment.startsAt)).startsWith(day),
-  );
-  const shaded =
-    holiday?.blocked || dayBlocks.some((block) => !block.external && block.kind === "full_period");
-  const { timed, outside } = layoutDayAppointments(dayAppointments);
   const markers = (
     <>
       {holiday ? (
@@ -120,7 +119,7 @@ export function CalendarDay({
   if (month)
     return (
       <div
-        className={`grid min-h-28 content-start gap-1 border-t border-l border-clinical-border p-1.5 ${day.slice(0, 7) !== date.slice(0, 7) ? "bg-clinical-surface-subtle" : ""}`}
+        className={`group grid min-h-28 content-start gap-1 border-t border-l border-clinical-border p-1.5 ${day.slice(0, 7) !== date.slice(0, 7) ? "bg-clinical-surface-subtle" : ""}`}
       >
         <div className="flex items-center justify-between">
           <time
@@ -133,7 +132,7 @@ export function CalendarDay({
             <button
               type="button"
               aria-label={`Novo agendamento em ${dateHeader.format(civilDate(day))}`}
-              className="size-8 rounded text-lg text-clinical-primary hover:bg-clinical-accent-surface focus-visible:outline-2 focus-visible:outline-clinical-primary"
+              className="size-8 rounded text-lg text-clinical-primary opacity-0 transition-opacity hover:bg-clinical-accent-surface focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-clinical-primary group-hover:opacity-100 [@media(hover:none)]:opacity-100"
               onClick={() => onCreate(day + "T09:00")}
             >
               +
@@ -145,6 +144,9 @@ export function CalendarDay({
       </div>
     );
 
+  const shaded =
+    holiday?.blocked || dayBlocks.some((block) => !block.external && block.kind === "full_period");
+  const { timed, outside } = layoutDayAppointments(dayAppointments);
   return (
     <div key={day} className="min-w-0 border-l border-clinical-border">
       <div className={`relative h-[39rem] ${shaded ? "bg-clinical-warning-surface/60" : ""}`}>

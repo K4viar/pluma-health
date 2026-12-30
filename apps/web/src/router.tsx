@@ -1,4 +1,4 @@
-import { parseCalculatorSearch, parseHubSearch } from "@pluma/medcalc-ui";
+import { parseCalculatorSearch, parseHubSearch } from "@pluma/medcalc-ui/registry/searchParams";
 import {
   createRootRoute,
   createRoute,
@@ -12,9 +12,9 @@ import {
   useMatchRoute,
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ComponentType } from "react";
 import { RootLayout } from "./components/app-shell";
-import { PageSkeleton } from "./components/page-skeleton";
+import { PageSkeleton, type PageSkeletonVariant } from "./components/page-skeleton";
 import { Panel } from "./components/ui/primitives";
 import { LoginPage, PairingPage, SetupPage } from "./features/auth-pages";
 import { DashboardPage } from "./features/dashboard-page";
@@ -22,62 +22,114 @@ import {
   parseAgendaSearch,
   parsePendingSearch,
   parseAssistantSearch,
+  parseLibrarySearch,
   parsePatientDetailSearch,
   parsePatientsSearch,
   parseSettingsSearch,
 } from "./lib/route-search";
+
+const loadAgendaPage = () => import("./features/agenda-page");
+const loadEncountersPage = () => import("./features/encounters/encounters-page");
+const loadLibraryHubPage = () => import("./features/library/library-hub-page");
+const loadAssistantPage = () => import("./features/assistant/assistant-page");
+const loadPendingPage = () => import("./features/pending/pending-page");
+const loadNativeVaultLayout = () => import("./features/native-vault/layout");
+const loadNativePatientsPage = () => import("./features/native-vault/patients");
+const loadAuditPage = () => import("./features/audit-page");
+const loadPatientDetailPage = () => import("./features/patient-detail/index");
+const loadPatientsPage = () => import("./features/patients-page");
+const loadPrintPage = () => import("./features/print-page");
+const loadSettingsPage = () => import("./features/settings-page");
+const loadMobileCapturePage = () => import("./features/mobile-capture/mobile-capture-page");
+const loadMicrophoneModePage = () => import("./features/mobile-capture/microphone-mode-page");
+
 const AgendaPage = lazy(async () => ({
-  default: (await import("./features/agenda-page")).AgendaPage,
+  default: (await loadAgendaPage()).AgendaPage,
 }));
 const EncountersPage = lazy(async () => ({
-  default: (await import("./features/encounters/encounters-page")).EncountersPage,
+  default: (await loadEncountersPage()).EncountersPage,
 }));
 const LibraryHubPage = lazy(async () => ({
-  default: (await import("./features/library/library-hub-page")).LibraryHubPage,
-}));
-const LibraryPromptsPage = lazy(async () => ({
-  default: (await import("./features/library/prompts-section")).LibraryPromptsPage,
+  default: (await loadLibraryHubPage()).LibraryHubPage,
 }));
 const AssistantPage = lazy(async () => ({
-  default: (await import("./features/assistant/assistant-page")).AssistantPage,
+  default: (await loadAssistantPage()).AssistantPage,
 }));
 const AssistantHistoryPage = lazy(async () => ({
-  default: (await import("./features/assistant/assistant-page")).AssistantHistoryPage,
+  default: (await loadAssistantPage()).AssistantHistoryPage,
 }));
 const PendingPage = lazy(async () => ({
-  default: (await import("./features/pending/pending-page")).PendingPage,
+  default: (await loadPendingPage()).PendingPage,
 }));
 const NativeVaultLayout = lazy(async () => ({
-  default: (await import("./features/native-vault/layout")).NativeVaultLayout,
+  default: (await loadNativeVaultLayout()).NativeVaultLayout,
 }));
 const NativePatientsPage = lazy(async () => ({
-  default: (await import("./features/native-vault/patients")).NativePatientsPage,
+  default: (await loadNativePatientsPage()).NativePatientsPage,
 }));
 const NativePatientPage = lazy(async () => ({
-  default: (await import("./features/native-vault/patients")).NativePatientPage,
+  default: (await loadNativePatientsPage()).NativePatientPage,
 }));
 const AuditPage = lazy(async () => ({
-  default: (await import("./features/audit-page")).AuditPage,
+  default: (await loadAuditPage()).AuditPage,
 }));
 const PatientDetailPage = lazy(async () => ({
-  default: (await import("./features/patient-detail/index")).PatientDetailPage,
+  default: (await loadPatientDetailPage()).PatientDetailPage,
 }));
 const PatientsPage = lazy(async () => ({
-  default: (await import("./features/patients-page")).PatientsPage,
+  default: (await loadPatientsPage()).PatientsPage,
 }));
 const PrintPage = lazy(async () => ({
-  default: (await import("./features/print-page")).PrintPage,
+  default: (await loadPrintPage()).PrintPage,
 }));
 const SettingsPage = lazy(async () => ({
-  default: (await import("./features/settings-page")).SettingsPage,
+  default: (await loadSettingsPage()).SettingsPage,
 }));
-
 const MobileCapturePage = lazy(async () => ({
-  default: (await import("./features/mobile-capture/mobile-capture-page")).MobileCapturePage,
+  default: (await loadMobileCapturePage()).MobileCapturePage,
 }));
 const MicrophoneModePage = lazy(async () => ({
-  default: (await import("./features/mobile-capture/microphone-mode-page")).MicrophoneModePage,
+  default: (await loadMicrophoneModePage()).MicrophoneModePage,
 }));
+
+// Expose `.preload()` so TanStack Router `defaultPreload: "intent"` fetches
+// route JS chunks on hover/focus (code only, zero PHI) without using
+// `lazyRouteComponent`'s auto-reload fallback that could discard open drafts.
+function preloadableRoute(
+  loader: () => Promise<unknown>,
+  Component: ComponentType,
+  skeleton: PageSkeletonVariant = "page",
+) {
+  let loaded = false;
+  let pending: Promise<void> | null = null;
+  const preload = () => {
+    if (loaded) return Promise.resolve();
+    if (!pending) {
+      pending = (async () => {
+        try {
+          await loader();
+          loaded = true;
+        } catch {
+          // Defer load error recovery to actual navigation so hover preload
+          // failures never force a page reload over unsaved clinical drafts.
+        } finally {
+          pending = null;
+        }
+      })();
+    }
+    return pending;
+  };
+  return Object.assign(
+    function PreloadableRouteComponent() {
+      return (
+        <RouteSuspense variant={skeleton}>
+          <Component />
+        </RouteSuspense>
+      );
+    },
+    { preload },
+  );
+}
 
 const rootRoute = createRootRoute({
   component: AppRoot,
@@ -105,88 +157,75 @@ const dashboardRoute = createRoute({
   component: DashboardPage,
 });
 
+function AgendaRoutePage() {
+  const search = agendaRoute.useSearch();
+  return (
+    <AgendaPage
+      date={search.date}
+      status={search.status}
+      newAppointment={search.new === 1}
+      requestedPatientId={search.patientId}
+    />
+  );
+}
+
 const agendaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/agenda",
   validateSearch: parseAgendaSearch,
-  component: () => {
-    const search = agendaRoute.useSearch();
-    return (
-      <RouteSuspense>
-        <AgendaPage
-          date={search.date}
-          status={search.status}
-          newAppointment={search.new === 1}
-          requestedPatientId={search.patientId}
-        />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadAgendaPage, AgendaRoutePage, "list"),
 });
 
 const encountersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/encounters",
-  component: () => (
-    <RouteSuspense>
-      <EncountersPage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadEncountersPage, EncountersPage, "list"),
 });
+
+function LibraryRoutePage() {
+  const search = libraryRoute.useSearch();
+  return <LibraryHubPage section={search.section} createIntent={search.new} />;
+}
 
 const libraryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library",
-  component: () => (
-    <RouteSuspense>
-      <LibraryHubPage />
-    </RouteSuspense>
-  ),
+  validateSearch: parseLibrarySearch,
+  component: preloadableRoute(loadLibraryHubPage, LibraryRoutePage),
 });
 
+// Prompts have one home: the Prompts tab of the library hub.
 const libraryPromptsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library/prompts",
-  component: () => (
-    <RouteSuspense>
-      <LibraryPromptsPage />
-    </RouteSuspense>
-  ),
+  beforeLoad: () => {
+    throw redirect({ to: "/library", search: { section: "prompts" }, replace: true });
+  },
 });
 
 const assistantRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat",
   validateSearch: parseAssistantSearch,
-  component: () => (
-    <RouteSuspense>
-      <AssistantPage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadAssistantPage, AssistantPage),
 });
 
 const assistantHistoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat/list",
-  component: () => (
-    <RouteSuspense>
-      <AssistantHistoryPage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadAssistantPage, AssistantHistoryPage),
 });
+
+function PendingRoutePage() {
+  const { patientId } = pendingRoute.useSearch();
+  return <PendingPage key={patientId ?? "all"} patientId={patientId} />;
+}
 
 const pendingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/pending",
   validateSearch: parsePendingSearch,
-  component: () => {
-    const { patientId } = pendingRoute.useSearch();
-    return (
-      <RouteSuspense>
-        <PendingPage key={patientId ?? "all"} patientId={patientId} />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadPendingPage, PendingRoutePage),
 });
 
 const loginRoute = createRoute({
@@ -207,18 +246,16 @@ const pairingRoute = createRoute({
   component: PairingPage,
 });
 
+function PatientsRoutePage() {
+  const search = patientsRoute.useSearch();
+  return <PatientsPage newPatient={search.new === 1} />;
+}
+
 const patientsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/patients",
   validateSearch: parsePatientsSearch,
-  component: () => {
-    const search = patientsRoute.useSearch();
-    return (
-      <RouteSuspense>
-        <PatientsPage newPatient={search.new === 1} />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadPatientsPage, PatientsRoutePage, "list"),
 });
 
 const calculatorsRoute = createRoute({
@@ -229,7 +266,7 @@ const calculatorsRoute = createRoute({
     () => import("./features/medcalc/medcalc-hub-page"),
     "MedCalcHubPage",
   ),
-  pendingComponent: PageSkeleton,
+  pendingComponent: CalculatorPageSkeleton,
 });
 
 const calculatorsAboutRoute = createRoute({
@@ -239,7 +276,7 @@ const calculatorsAboutRoute = createRoute({
     () => import("./features/medcalc/medcalc-about-page"),
     "MedCalcAboutPage",
   ),
-  pendingComponent: PageSkeleton,
+  pendingComponent: CalculatorPageSkeleton,
 });
 
 const calculatorRoute = createRoute({
@@ -250,7 +287,7 @@ const calculatorRoute = createRoute({
     () => import("./features/medcalc/medcalc-calculator-page"),
     "MedCalcCalculatorPage",
   ),
-  pendingComponent: PageSkeleton,
+  pendingComponent: CalculatorPageSkeleton,
 });
 
 const legacyCalculatorRoute = createRoute({
@@ -269,128 +306,98 @@ const legacyCalculatorRoute = createRoute({
   },
 });
 
+function PatientDetailRoutePage() {
+  const { patientId } = patientDetailRoute.useParams();
+  const { tab } = patientDetailRoute.useSearch();
+  return <PatientDetailPage key={patientId} patientId={patientId} tab={tab ?? "resumo"} />;
+}
+
 const patientDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/patients/$patientId",
   validateSearch: parsePatientDetailSearch,
-  component: () => {
-    const { patientId } = patientDetailRoute.useParams();
-    const { tab } = patientDetailRoute.useSearch();
-    return (
-      <RouteSuspense>
-        <PatientDetailPage key={patientId} patientId={patientId} tab={tab ?? "resumo"} />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadPatientDetailPage, PatientDetailRoutePage, "detail"),
 });
 
 const auditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/audit",
-  component: () => (
-    <RouteSuspense>
-      <AuditPage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadAuditPage, AuditPage),
 });
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
   validateSearch: parseSettingsSearch,
-  component: () => (
-    <RouteSuspense>
-      <SettingsPage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadSettingsPage, SettingsPage),
 });
 
 const settingsTrashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/trash",
-  component: () => (
-    <RouteSuspense>
-      <SettingsPage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadSettingsPage, SettingsPage),
 });
 
 const mobileCaptureRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/capture/$encounterId",
-  component: CaptureRoutePage,
+  component: preloadableRoute(loadMobileCapturePage, CaptureRoutePage),
 });
 
 const microphoneRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/microphone",
-  component: () => (
-    <RouteSuspense>
-      <MicrophoneModePage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadMicrophoneModePage, MicrophoneModePage),
 });
 
 function CaptureRoutePage() {
   const { encounterId } = mobileCaptureRoute.useParams();
   const captureToken = useCaptureToken();
-  return (
-    <RouteSuspense>
-      <MobileCapturePage encounterId={encounterId} captureToken={captureToken} />
-    </RouteSuspense>
-  );
+  return <MobileCapturePage encounterId={encounterId} captureToken={captureToken} />;
+}
+
+function PrintPrescriptionRoutePage() {
+  const { id } = printPrescriptionRoute.useParams();
+  return <PrintPage kind="prescription" id={id} />;
 }
 
 const printPrescriptionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/print/prescriptions/$id",
-  component: () => {
-    const { id } = printPrescriptionRoute.useParams();
-    return (
-      <RouteSuspense>
-        <PrintPage kind="prescription" id={id} />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadPrintPage, PrintPrescriptionRoutePage),
 });
+
+function PrintExamRequestRoutePage() {
+  const { id } = printExamRequestRoute.useParams();
+  return <PrintPage kind="examRequest" id={id} />;
+}
 
 const printExamRequestRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/print/exam-requests/$id",
-  component: () => {
-    const { id } = printExamRequestRoute.useParams();
-    return (
-      <RouteSuspense>
-        <PrintPage kind="examRequest" id={id} />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadPrintPage, PrintExamRequestRoutePage),
 });
+
+function PrintCertificateRoutePage() {
+  const { id } = printCertificateRoute.useParams();
+  return <PrintPage kind="certificate" id={id} />;
+}
 
 const printCertificateRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/print/certificates/$id",
-  component: () => {
-    const { id } = printCertificateRoute.useParams();
-    return (
-      <RouteSuspense>
-        <PrintPage kind="certificate" id={id} />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadPrintPage, PrintCertificateRoutePage),
 });
+
+function PrintChartSummaryRoutePage() {
+  const { id } = printChartSummaryRoute.useParams();
+  return <PrintPage kind="chartSummary" id={id} />;
+}
 
 const printChartSummaryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/print/patients/$id/summary",
-  component: () => {
-    const { id } = printChartSummaryRoute.useParams();
-    return (
-      <RouteSuspense>
-        <PrintPage kind="chartSummary" id={id} />
-      </RouteSuspense>
-    );
-  },
+  component: preloadableRoute(loadPrintPage, PrintChartSummaryRoutePage),
 });
 
 export function createPlumaRouter(queryClient: QueryClient) {
@@ -398,6 +405,13 @@ export function createPlumaRouter(queryClient: QueryClient) {
     routeTree,
     context: { queryClient },
     defaultNotFoundComponent: NotFoundPage,
+    // Intent preload fetches only the route chunk on hover/focus; route data
+    // still loads through queries after navigation, never ahead of it.
+    defaultPreload: "intent",
+    // Details #7 prerequisite: returning from a detail restores the list
+    // position instead of losing context. No shared-element expansion —
+    // chart/encounter details are work pages, not quick-look cards.
+    scrollRestoration: true,
   });
 }
 
@@ -406,9 +420,7 @@ function NotFoundPage() {
     <div className="mx-auto max-w-xl">
       <Panel>
         <h1 className="text-xl font-semibold text-clinical-text">Página não encontrada</h1>
-        <p className="mt-2 text-sm text-clinical-muted">
-          O endereço acessado não corresponde a nenhuma tela ativa deste prontuário.
-        </p>
+        <p className="mt-2 text-sm text-clinical-muted">Esta página não existe.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Link
             to="/"
@@ -418,7 +430,7 @@ function NotFoundPage() {
           </Link>
           <Link
             to="/patients"
-            className="inline-flex min-h-10 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
+            className="inline-flex min-h-11 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
           >
             Ir para pacientes
           </Link>
@@ -445,7 +457,7 @@ function NativeNotFoundPage() {
           </Link>
           <Link
             to="/"
-            className="inline-flex min-h-10 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
+            className="inline-flex min-h-11 items-center rounded-md border border-clinical-border-strong bg-clinical-surface px-3 text-sm font-medium text-clinical-text hover:bg-clinical-surface-subtle"
           >
             Ir para o painel clínico
           </Link>
@@ -455,17 +467,23 @@ function NativeNotFoundPage() {
   );
 }
 
-function RouteSuspense({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
+function RouteSuspense({
+  children,
+  variant = "page",
+}: {
+  children: React.ReactNode;
+  variant?: PageSkeletonVariant;
+}) {
+  return <Suspense fallback={<PageSkeleton variant={variant} />}>{children}</Suspense>;
+}
+
+function CalculatorPageSkeleton() {
+  return <PageSkeleton variant="calculator" />;
 }
 const nativeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/vault",
-  component: () => (
-    <RouteSuspense>
-      <NativeVaultLayout />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadNativeVaultLayout, NativeVaultLayout),
   notFoundComponent: NativeNotFoundPage,
 });
 const nativeIndexRoute = createRoute({
@@ -476,20 +494,15 @@ const nativeIndexRoute = createRoute({
 const nativePatientsRoute = createRoute({
   getParentRoute: () => nativeRoute,
   path: "/patients",
-  component: () => (
-    <RouteSuspense>
-      <NativePatientsPage />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadNativePatientsPage, NativePatientsPage),
 });
+function NativePatientRoutePage() {
+  return <NativePatientPage patientId={nativePatientRoute.useParams().patientId} />;
+}
 const nativePatientRoute = createRoute({
   getParentRoute: () => nativeRoute,
   path: "/patients/$patientId",
-  component: () => (
-    <RouteSuspense>
-      <NativePatientPage patientId={nativePatientRoute.useParams().patientId} />
-    </RouteSuspense>
-  ),
+  component: preloadableRoute(loadNativePatientsPage, NativePatientRoutePage),
 });
 const nativeSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,

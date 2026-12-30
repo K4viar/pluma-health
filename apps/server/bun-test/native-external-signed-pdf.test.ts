@@ -6,6 +6,11 @@ import { join } from "node:path";
 import { createPadesCms } from "@pluma/vault-crypto/pades-cms";
 import { extractExternalClinicalPdfSignature } from "@pluma/vault-crypto/clinical-pdf";
 import { createNativeHttpFixture } from "./native-http-helpers";
+import {
+  configureSigningProfessional,
+  reviewSigningDraft,
+  prepareSigningAttempt,
+} from "./signing-review-helpers";
 import fixture from "./fixtures/synthetic-pades.json";
 
 const certificate = Buffer.from(fixture.leaf, "base64");
@@ -113,6 +118,7 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
       externalPdf: false,
     });
     const patient = await api.patient();
+    await configureSigningProfessional(api.send);
     const started = await (
       await api.send("/api/consultations/start", "POST", { patientId: patient.id })
     ).json();
@@ -121,6 +127,13 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
       await (
         await api.send(endpoint, "POST", {
           title: "Synthetic imported PDF",
+          kind: "guidance",
+          purpose: {
+            kind: "guidance",
+            instructions: "SYNTHETIC EXTERNAL SIGNING",
+            returnAdvice: "Retorno sintético.",
+            minimumNecessaryConfirmed: true,
+          },
           contentJson: {
             type: "doc",
             content: [
@@ -133,18 +146,23 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
         })
       ).json()
     ).document;
-    const approvedResponse = await api.send(endpoint + "/" + draft.id, "PATCH", {
-      expectedUpdatedAt: draft.updatedAt,
-      approval: { action: "certify", reason: "Revisão clínica sintética" },
-    });
-    expect(approvedResponse.status).toBe(200);
-    const approved = (await approvedResponse.json()).document;
+    const approved = await reviewSigningDraft(
+      api.send,
+      patient.id,
+      started.consultation.id,
+      draft,
+      "certify",
+      "SYNTHETIC EXTERNAL SIGNING",
+    );
     const prepare = (cpf = "12345678909") =>
       api.send("/api/vidaas/prepare", "POST", {
         provider: "externalPdf",
         kind: "encounterDocument",
         sourceId: draft.id,
         expectedUpdatedAt: approved.updatedAt,
+        expectedSourceHead: approved.sourceHead,
+        confirmIdentityBinding: true,
+        patientId: patient.id,
         cpf,
       });
     expect((await prepare()).status).toBe(403);
@@ -159,15 +177,16 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
     const attempt = async (cpf?: string) => {
       const response = await prepare(cpf);
       expect(response.status).toBe(201);
-      const url = "/api/vidaas/attempts/" + (await response.json()).attemptId;
+      const review = await prepareSigningAttempt(api.send, response);
+      const url = review.path;
       const original = Buffer.from(await (await api.send(url + "/preview")).arrayBuffer());
-      return { original, url };
+      return { original, url, reviewed: review.reviewed };
     };
     const unsigned = await attempt();
     expect(
       (
         await api.send(unsigned.url + "/import-signed", "POST", {
-          reviewed: true,
+          ...unsigned.reviewed,
           pdfBase64: unsigned.original.toString("base64"),
         })
       ).status,
@@ -176,7 +195,7 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
     expect(
       (
         await api.send(wrongCpf.url + "/import-signed", "POST", {
-          reviewed: true,
+          ...wrongCpf.reviewed,
           pdfBase64: (await signIncrement(wrongCpf.original)).toString("base64"),
         })
       ).status,
@@ -203,7 +222,7 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
         pdf[position] = pdf[position] === 48 ? 49 : 48;
       }
       const response = await api.send(a.url + "/import-signed", "POST", {
-        reviewed: true,
+        ...a.reviewed,
         pdfBase64: pdf.toString("base64"),
       });
       expect(response.status).toBe(409);
@@ -212,7 +231,7 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
     const pdf = await signIncrement(a.original);
     await extractExternalClinicalPdfSignature(a.original, pdf);
     const result = await api.send(a.url + "/import-signed", "POST", {
-      reviewed: true,
+      ...a.reviewed,
       pdfBase64: pdf.toString("base64"),
     });
     if (result.status !== 201) throw new Error(await result.text());
@@ -241,7 +260,7 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
     expect(
       (
         await api.send(a.url + "/import-signed", "POST", {
-          reviewed: true,
+          ...a.reviewed,
           pdfBase64: pdf.toString("base64"),
         })
       ).status,

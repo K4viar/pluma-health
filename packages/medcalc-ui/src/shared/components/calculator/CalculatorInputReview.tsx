@@ -4,7 +4,7 @@ export function CalculatorInputReview({ items }: { items: readonly CalculatorInp
   if (!items.length) return null;
   return (
     <details className="mt-3 rounded-xl border border-clinical-border bg-clinical-bg">
-      <summary className="min-h-11 cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold text-clinical-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-700 dark:focus-visible:ring-sage-300">
+      <summary className="min-h-11 cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold text-clinical-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary dark:focus-visible:ring-clinical-primary">
         Entradas utilizadas
       </summary>
       <section aria-label="Entradas utilizadas" className="px-3 pb-3">

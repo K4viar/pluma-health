@@ -43,7 +43,7 @@ export const VaultCreateProfileInputSchema = Schema.Struct({
       Schema.makeFilter((value) => value === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(value)),
     ),
   ),
-  password: Schema.optional(Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(128))),
+  password: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(128)),
   pin: Schema.optional(pinCodeSchema),
 });
 export type VaultCreateProfileInput = Schema.Schema.Type<typeof VaultCreateProfileInputSchema>;

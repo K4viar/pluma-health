@@ -1,3 +1,17 @@
+import { createScribeClaimReview, insertScribeDecision } from "@pluma/client-runtime/scribe-review";
+import type { ScribeDecisionInput } from "@pluma/contracts/ai/scribe-decision";
+import { matchesConsultationAiGrant } from "@pluma/contracts/consultation";
+import { VaultLifecycleService } from "../../../packages/server-runtime/src/services/vault-lifecycle";
+import { readVaultSession } from "../../../packages/server-runtime/src/auth/local-auth";
+import { prepareTranscriptFinal } from "../../../packages/clinical-facts/src/record";
+import { nativeVaultReducer } from "../../../packages/projections/src/system-audit";
+import {
+  editSummaryField,
+  rebaseSummary,
+  summaryConflicts,
+} from "@pluma/client-runtime/summary-draft";
+import { createReviewCommands, rebaseSafetyDraft } from "@pluma/client-runtime/safety-review";
+import { manualFollowup as scenario } from "../../../quality/seed/fixtures/manual-followup";
 import { MedCalcCalculator } from "@pluma/contracts/medcalc/http";
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import { reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
@@ -8,7 +22,7 @@ import { labApproval, reviewRows } from "@pluma/client-runtime/lab-review";
 import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Schema } from "effect";
-import { Doc, XmlElement, XmlText } from "yjs";
+import { Doc, XmlElement, XmlText, applyUpdate, encodeStateAsUpdate, encodeStateVector } from "yjs";
 import {
   encounterForm,
   reconcileEncounter,
@@ -28,6 +42,8 @@ import {
 } from "../src/screens/patients/note-edit";
 import { rxReviewAvailability } from "../src/screens/patients/rx-review";
 import { createAndroidFixture, eventually } from "./hub-fixture";
+import { scheduleConflictSchema } from "@pluma/contracts/clinical/schedule";
+import { calendarDayWindow, parseClinicDateTime } from "@pluma/shared/agenda-calendar";
 import { patientFilePicker, snapshotSelectors } from "./native-modules";
 
 const { chooseKnowledgeFile, chooseLabReport } = await import("../src/patient-files");
@@ -131,11 +147,11 @@ test("Android converts pending AI fields without replacing surrounding text", ()
 
 test("Android encounter notes synchronize across peers and the private draft survives reconnect", async () => {
   const fixture = await createAndroidFixture();
-  const { api, hub } = fixture;
+  const { hub } = fixture;
   const cleanup = new Set<() => void>();
   try {
     await fixture.login();
-    const patient = await api.patient();
+    const { patient } = await hub.patients.createPatient(scenario.patient);
     const { consultation } = await hub.consultations.startConsultation({
       patientId: patient.id,
       appointmentId: null,
@@ -144,12 +160,12 @@ test("Android encounter notes synchronize across peers and the private draft sur
       expectedRevision: null,
       title: consultation.title,
       consultationDate: consultation.consultationDate,
-      reasonForEncounter: "Motivo pessoal sintético",
+      reasonForEncounter: scenario.consultation.reasonForEncounter,
       assessment: "",
       plan: "",
       richTextContentJson: consultation.richTextContentJson,
     });
-    expect(draft?.reasonForEncounter).toBe("Motivo pessoal sintético");
+    expect(draft?.reasonForEncounter).toBe(scenario.consultation.reasonForEncounter);
 
     function connect(onSocket?: (socket: WebSocket) => void) {
       const client = createEncounterRealtimeClient({
@@ -180,8 +196,8 @@ test("Android encounter notes synchronize across peers and the private draft sur
     });
     const localNote = mobile.doc.getXmlFragment("default");
     const peerNote = peer.doc.getXmlFragment("default");
-    appendNoteBlock(localNote, "Evolução inicial", "paragraph");
-    await eventually(() => expect(noteText(peerNote).trim()).toBe("Evolução inicial"));
+    appendNoteBlock(localNote, scenario.sync.initial, "paragraph");
+    await eventually(() => expect(noteText(peerNote).trim()).toBe(scenario.sync.initial));
 
     const original = mobileSocket;
     if (!original) throw new Error("Android socket was not started");
@@ -189,7 +205,7 @@ test("Android encounter notes synchronize across peers and the private draft sur
     cleanup.add(
       mobile.onConnectionStateChange((state) => {
         if (state !== "reconnecting") return;
-        appendNoteBlock(localNote, "Edição durante desconexão", "paragraph");
+        appendNoteBlock(localNote, scenario.sync.offline, "paragraph");
         dropped.resolve();
       }),
     );
@@ -198,10 +214,10 @@ test("Android encounter notes synchronize across peers and the private draft sur
     await eventually(() => {
       expect(mobile.getConnectionState()).toBe("connected");
       expect(mobileSocket).not.toBe(original);
-      expect(noteText(peerNote)).toContain("Edição durante desconexão");
+      expect(noteText(peerNote)).toContain(scenario.sync.offline);
     });
-    appendNoteBlock(peerNote, "Resposta do segundo cliente", "paragraph");
-    await eventually(() => expect(noteText(localNote)).toContain("Resposta do segundo cliente"));
+    appendNoteBlock(peerNote, scenario.sync.peer, "paragraph");
+    await eventually(() => expect(noteText(localNote)).toContain(scenario.sync.peer));
     expect((await hub.consultations.getEncounterDraft(consultation.id)).draft).toEqual(draft);
     const block = new XmlElement("paragraph");
     const before = new XmlText();
@@ -282,12 +298,45 @@ test("Android cannot issue a prescription that the real hub blocks for an allerg
     await fixture.login();
     const patient = await api.patient();
     const { consultation } = await hub.consultations.startConsultation({
+      aiPreference: "informed",
       patientId: patient.id,
       appointmentId: null,
     });
     await hub.consultations.updateConsultation(consultation.id, {
       expectedUpdatedAt: consultation.updatedAt,
       reasonForEncounter: "Pneumonia adquirida na comunidade.",
+    });
+    const { clinicalSummary } = await hub.records.getClinicalSummary(patient.id);
+    const localNarrative = editSummaryField(
+      null,
+      clinicalSummary,
+      "currentMedications",
+      "Relato sintético não conciliado.",
+    );
+    if (!localNarrative) throw Error("Missing draft");
+    const { clinicalSummary: remoteSummary } = await hub.records.updateClinicalSummary(patient.id, {
+      expectedUpdatedAt: clinicalSummary.updatedAt,
+      currentMedications: "Relato de outra sessão",
+      importantNotes: "Não sobrescrever.",
+    });
+    await expect(
+      hub.records.updateClinicalSummary(patient.id, {
+        expectedUpdatedAt: localNarrative.base.updatedAt,
+        ...localNarrative.fields,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(summaryConflicts(localNarrative, remoteSummary)).toContain(
+      "Medicações em uso (versão salva): Relato de outra sessão",
+    );
+    const merged = rebaseSummary(localNarrative, remoteSummary);
+    if (!merged) throw Error("Draft unexpectedly cleared");
+    const { clinicalSummary: updatedSummary } = await hub.records.updateClinicalSummary(
+      patient.id,
+      { expectedUpdatedAt: merged.base.updatedAt, ...merged.fields },
+    );
+    expect(updatedSummary).toMatchObject({
+      currentMedications: "Relato sintético não conciliado.",
+      importantNotes: "Não sobrescrever.",
     });
     const allergy = await api.send("/api/patient-safety", "POST", {
       category: "allergy",
@@ -299,12 +348,64 @@ test("Android cannot issue a prescription that the real hub blocks for an allerg
     const [proposal] = await hub.clinical.proposeRx(consultation.id);
     if (!proposal) throw new Error("Expected a deterministic prescription proposal");
     expect(proposal.blocked).toBe(true);
+    expect(proposal.alerts.map(({ code }) => code)).toContain("safety_reconciliation");
     expect(proposal.alerts.map(({ severity }) => severity)).toContain("blocking");
     expect(rxReviewAvailability(proposal, true)).toEqual({ blocked: true, canReview: false });
+    const currentEncounter = (await hub.consultations.getConsultation(consultation.id))
+      .consultation;
     await expect(
-      hub.clinical.approveRx(consultation.id, { proposalId: proposal.proposalId }),
+      hub.clinical.prepareRxReview(consultation.id, {
+        proposalId: proposal.proposalId,
+        quantities: proposal.medications.length
+          ? proposal.medications.map(() => "quantidade sintética")
+          : ["quantidade sintética"],
+        editorScope: {
+          kind: "active",
+          patientId: patient.id,
+          consultationId: consultation.id,
+          expectedEncounterUpdatedAt: currentEncounter.updatedAt,
+          expectedDraftRevision: null,
+        },
+        mode: "clinical_record",
+      }),
     ).rejects.toBeInstanceOf(PrescriptionSafetyBlockedError);
     expect((await hub.prescriptions.listPrescriptions(patient.id)).prescriptions).toEqual([]);
+    const chart = await hub.records.listPatientSafetyEntries(patient.id);
+    const medicationReview = chart.reviews.find((r) => r.category === "medication");
+    if (!medicationReview) throw Error("Missing medication review");
+    const command = createReviewCommands(() => hub.newRequestId());
+    await hub.records.reviewPatientSafety(patient.id, command(medicationReview));
+    expect(
+      (await hub.records.listPatientSafetyEntries(patient.id)).reviews.find(
+        (r) => r.category === "medication",
+      )?.state,
+    ).toBe("none_known");
+    const [entry] = chart.entries;
+    if (!entry) throw Error("Missing structured allergy");
+    const mobileDraft = {
+      category: entry.category,
+      label: entry.label,
+      details: "Edição local mantida",
+    };
+    const { entry: remote } = await hub.records.updatePatientSafetyEntry(entry.id, {
+      expectedUpdatedAt: entry.updatedAt,
+      requestId: hub.newRequestId(),
+      label: "Alteração remota",
+    });
+    await expect(
+      hub.records.updatePatientSafetyEntry(entry.id, {
+        expectedUpdatedAt: entry.updatedAt,
+        requestId: hub.newRequestId(),
+        ...mobileDraft,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const corrected = rebaseSafetyDraft(entry, mobileDraft, remote);
+    expect(corrected).toMatchObject({ label: "Alteração remota", details: "Edição local mantida" });
+    await hub.records.updatePatientSafetyEntry(entry.id, {
+      ...corrected,
+      requestId: hub.newRequestId(),
+      expectedUpdatedAt: remote.updatedAt,
+    });
   } finally {
     await fixture.close();
   }
@@ -328,6 +429,7 @@ test("Android reviews and approves only the applicable CAM-ICU inputs against th
     await fixture.login();
     const patient = await api.patient();
     const { consultation } = await hub.consultations.startConsultation({
+      aiPreference: "informed",
       patientId: patient.id,
       appointmentId: null,
     });
@@ -507,11 +609,11 @@ test("Android selected reports stay in review until approval and scanned library
     if (!file) throw new Error("Expected the synthetic SAF selection");
     const proposal = await hub.clinical.extractLabs(patient.id, file, signal);
     const rows = reviewRows(proposal);
-    expect(labApproval(rows, proposal.revision)).toBeNull();
+    expect(labApproval(rows, proposal)).toBeNull();
     expect(await hub.clinical.listPatientLabs(patient.id)).toEqual([]);
     const reviewed = labApproval(
-      rows.map((row) => Object.assign(row, { unit: "mg/dL" })),
-      proposal.revision,
+      rows.map((row) => ({ ...row, included: true, unit: "mg/dL" })),
+      proposal,
     );
     if (!reviewed) throw new Error("Expected a complete review after supplying the missing unit");
     await hub.clinical.approveExtractedLabs(patient.id, proposal.proposalId, reviewed);
@@ -543,3 +645,515 @@ test("Android selected reports stay in review until approval and scanned library
     }
   }
 });
+
+test("Android hub submits the chosen clinic instant and must review live schedule conflicts", async () => {
+  const fixture = await createAndroidFixture();
+  const { api, hub } = fixture;
+  try {
+    await fixture.login();
+    const patient = await api.patient();
+    const data = {
+      patientId: patient.id,
+      patientName: patient.fullName,
+      startsAt: parseClinicDateTime("2030-05-07T09:15")!.toISOString(),
+      durationMinutes: 30,
+      reason: "Consulta sintética",
+      notes: "",
+    };
+    const first = await hub.agenda.createAppointment({ ...data, requestId: hub.newRequestId() });
+    await expect(
+      hub.agenda.createAppointment({ ...data, requestId: hub.newRequestId() }),
+    ).rejects.toThrow("Conflito de agenda");
+    const warnings = await hub.request(
+      "/api/schedule/conflicts",
+      Schema.Array(scheduleConflictSchema),
+      {
+        method: "POST",
+        body: data,
+      },
+    );
+    expect(warnings).toHaveLength(1);
+    const reviewed = await hub.agenda.createAppointment({
+      ...data,
+      requestId: hub.newRequestId(),
+      conflictReview: {
+        reviewKey: warnings[0]!.reviewKey!,
+        reason: "Encaixe sintético pelo Android",
+      },
+    });
+    expect(reviewed.appointment.id).not.toBe(first.appointment.id);
+    expect(reviewed.appointment.startsAt).toBe("2030-05-07T12:15:00.000Z");
+    const { appointments } = await hub.agenda.listAppointments(calendarDayWindow("2030-05-07"));
+    expect(appointments.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([first.appointment.id, reviewed.appointment.id]),
+    );
+  } finally {
+    await fixture.close();
+  }
+}, 25_000);
+
+test("Android manual lab preserves censored and zero values over the native hub", async () => {
+  const fixture = await createAndroidFixture();
+  try {
+    await fixture.login();
+    const { api, hub } = fixture;
+    const patient = await api.patient();
+    const original = await hub.clinical.createLabResult(patient.id, {
+      requestId: hub.newRequestId(),
+      consultationId: null,
+      analyte: "RNI",
+      value: { kind: "censored", operator: "≤", threshold: 0.9 },
+      unit: null,
+      measuredAt: "2025-02-13",
+    });
+    expect(original).toMatchObject({
+      analyte: "inr",
+      unit: null,
+      measuredAt: "2025-02-13",
+      value: { kind: "censored", operator: "≤", threshold: 0.9 },
+    });
+    if (!original.sourceHead) throw new Error("Missing source revision");
+    const corrected = await hub.clinical.correctLabResult(patient.id, original.id, {
+      requestId: hub.newRequestId(),
+      expectedRevision: original.revision,
+      expectedSourceHead: original.sourceHead,
+      value: 0,
+      reason: "Conferido no laudo sintético",
+    });
+    expect(corrected).toMatchObject({
+      value: 0,
+      unit: null,
+      measuredAt: "2025-02-13",
+      revision: 2,
+    });
+    expect(corrected.sourceHead).not.toBe(original.sourceHead);
+    expect(await hub.clinical.listPatientLabs(patient.id)).toEqual([corrected]);
+  } finally {
+    await fixture.close();
+  }
+}, 20000);
+
+test("Android reviews sourced claims at the hub, inserts the clinician's edit once and attributes only an explicit save", async () => {
+  const sections = [
+    {
+      section: "História",
+      content: "Paciente refere tosse seca.",
+      citations: [{ turnIndex: 0, excerpt: "Paciente refere tosse seca." }],
+    },
+    {
+      section: "História",
+      content: "Apresenta febre.",
+      citations: [{ turnIndex: 0, excerpt: "Nega febre." }],
+    },
+  ];
+  const fixture = await createAndroidFixture({
+    models: {
+      models: {
+        scribe: new MockLanguageModelV4({
+          doGenerate: async () => ({
+            content: [{ type: "text", text: JSON.stringify({ sections }) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: {
+              inputTokens: { total: 12, noCache: 12, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 6, text: 6, reasoning: undefined },
+            },
+            warnings: [],
+          }),
+        }),
+      },
+    },
+  });
+  const { hub, api } = fixture;
+  let client: ReturnType<typeof createEncounterRealtimeClient> | undefined;
+  try {
+    await fixture.login();
+    const patient = await api.patient();
+    const { consultation } = await hub.consultations.startConsultation({
+      patientId: patient.id,
+      aiPreference: "informed",
+      appointmentId: null,
+    });
+    await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (l) =>
+        l.withVault((v) =>
+          Effect.sync(() => {
+            const actor = readVaultSession(v, new Headers({ Cookie: fixture.cookie() }))!.user;
+            v.append(
+              prepareTranscriptFinal(
+                { id: actor.id, name: actor.name, role: actor.role },
+                {
+                  factType: "transcript_final",
+                  turnId: crypto.randomUUID(),
+                  streamId: crypto.randomUUID(),
+                  patientId: patient.id,
+                  encounterId: consultation.id,
+                  sequence: 0,
+                  text: "Paciente refere tosse seca. Nega febre.",
+                  speaker: "patient",
+                  startedAtMs: 0,
+                  endedAtMs: 1500,
+                  diarizationReconciled: false,
+                  recordedAt: new Date().toISOString(),
+                },
+                crypto.randomUUID(),
+              ),
+              nativeVaultReducer,
+            );
+          }),
+        ),
+      ),
+    );
+    client = createEncounterRealtimeClient({
+      baseUrl: hub.origin,
+      encounterId: consultation.id,
+      deviceKind: "mobile",
+      http: hub.http,
+      createWebSocket: fixture.openSocket,
+    });
+    const mobile = client;
+    mobile.connect();
+    await eventually(() => expect(mobile.getConnectionState()).toBe("connected"));
+    const draft = await hub.clinical.proposeScribe(consultation.id);
+    const supported = draft.grounding?.claims.find(
+      (c) => c.text === "Paciente refere tosse seca." && c.status === "supported",
+    );
+    const held = draft.grounding?.claims.find(
+      (c) => c.text === "Apresenta febre." && c.status === "held",
+    );
+    if (!supported || !held)
+      throw new Error("Expected a sourced and a held claim: " + JSON.stringify(draft.grounding));
+    const scope = {
+      epoch: hub.http.accessEpoch()!,
+      choiceAt: consultation.aiPreferenceRecordedAt ?? null,
+    };
+    const review = createScribeClaimReview(draft);
+    review.choose(held.id, { claimId: held.id, action: "accept" });
+    expect(review.getSnapshot()).toEqual({ kind: "choose", choices: [] });
+    review.choose(held.id, { claimId: held.id, action: "reject" });
+    review.choose(supported.id, {
+      claimId: supported.id,
+      action: "edit",
+      text: "Tosse seca referida na consulta.",
+    });
+    let command: ScribeDecisionInput | undefined;
+    await review.submit({
+      newId: hub.newRequestId,
+      destination: {
+        current: () => mobile.getConnectionState() === "connected",
+        insert: (r) => insertScribeDecision(mobile.doc, draft, r, {}, scope),
+      },
+      authorize: async () =>
+        matchesConsultationAiGrant(
+          (await hub.consultations.getConsultation(consultation.id)).consultation,
+          draft.aiChoiceAt,
+        ),
+      decide: (c) => {
+        command = c;
+        return hub.clinical.decideScribe(consultation.id, c);
+      },
+    });
+    expect(review.getSnapshot()).toMatchObject({
+      kind: "receipt",
+      message: "Texto inserido no rascunho desta consulta.",
+      receipt: { status: "draft_only" },
+    });
+    const local = noteText(mobile.doc.getXmlFragment("default"));
+    expect(local).toContain("Tosse seca referida na consulta.");
+    expect(local).not.toContain("Apresenta febre.");
+    if (!command) throw new Error("Missing review request");
+    const replay = await hub.clinical.decideScribe(consultation.id, command);
+    expect(replay).toMatchObject({
+      replayed: true,
+      insertions: [],
+      receipt: { status: "draft_only" },
+    });
+    expect(
+      (await hub.consultations.getConsultation(consultation.id)).consultation.renderedHtml,
+    ).not.toContain("Tosse seca referida na consulta.");
+    await eventually(async () => {
+      await saveReviewedEncounter(
+        hub,
+        mobile,
+        consultation,
+        encounterForm(consultation),
+        false,
+        () => {},
+        null,
+      );
+    });
+    expect(
+      (await hub.consultations.getConsultation(consultation.id)).consultation.renderedHtml,
+    ).toContain("Tosse seca referida na consulta.");
+    expect((await hub.clinical.scribeReceipts(consultation.id)).receipts).toMatchObject([
+      {
+        id: replay.receipt.id,
+        status: "recorded",
+        recordedRevision: { revisionId: expect.any(String) },
+      },
+    ]);
+  } finally {
+    client?.dispose();
+    await fixture.close();
+  }
+}, 30_000);
+
+test("Android recovers untainted draft_only receipts after navigation, reports withheld receipts, and blocks cross-clinician retyped attribution", async () => {
+  const { EncounterCollaboration } =
+    await import("../../../packages/server-runtime/src/services/encounter-collaboration");
+  const { NativeClinicalService } =
+    await import("../../../packages/server-runtime/src/services/native-clinical");
+  const phrase = "Paciente refere tosse seca.";
+  const sections = [
+    {
+      section: "História",
+      content: phrase,
+      citations: [{ turnIndex: 0, excerpt: phrase }],
+    },
+  ];
+  const fixture = await createAndroidFixture({
+    models: {
+      models: {
+        scribe: new MockLanguageModelV4({
+          doGenerate: async () => ({
+            content: [{ type: "text", text: JSON.stringify({ sections }) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: {
+              inputTokens: { total: 12, noCache: 12, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 6, text: 6, reasoning: undefined },
+            },
+            warnings: [],
+          }),
+        }),
+      },
+    },
+  });
+  const { hub, api } = fixture;
+  const cleanup: (() => void)[] = [];
+  const connectClient = (encounterId: string) => {
+    const client = createEncounterRealtimeClient({
+      baseUrl: hub.origin,
+      encounterId,
+      deviceKind: "mobile",
+      http: hub.http,
+      createWebSocket: fixture.openSocket,
+    });
+    cleanup.push(client.dispose);
+    client.connect();
+    return client;
+  };
+  const startEncounter = async (patientId: string) => {
+    const { consultation } = await hub.consultations.startConsultation({
+      patientId,
+      aiPreference: "informed",
+      appointmentId: null,
+    });
+    await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (l) =>
+        l.withVault((v) =>
+          Effect.sync(() => {
+            const actor = readVaultSession(v, new Headers({ Cookie: fixture.cookie() }))!.user;
+            v.append(
+              prepareTranscriptFinal(
+                { id: actor.id, name: actor.name, role: actor.role },
+                {
+                  factType: "transcript_final",
+                  turnId: crypto.randomUUID(),
+                  streamId: crypto.randomUUID(),
+                  patientId,
+                  encounterId: consultation.id,
+                  sequence: 0,
+                  text: phrase,
+                  speaker: "patient",
+                  startedAtMs: 0,
+                  endedAtMs: 1500,
+                  diarizationReconciled: false,
+                  recordedAt: new Date().toISOString(),
+                },
+                crypto.randomUUID(),
+              ),
+              nativeVaultReducer,
+            );
+          }),
+        ),
+      ),
+    );
+    return consultation;
+  };
+  const insertAccepted = async (
+    patientId: string,
+    client: ReturnType<typeof connectClient>,
+    consultation: Awaited<ReturnType<typeof startEncounter>>,
+  ) => {
+    await eventually(() => expect(client.getConnectionState()).toBe("connected"));
+    const draft = await hub.clinical.proposeScribe(consultation.id);
+    const claim = draft.grounding?.claims.find((c) => c.status === "supported");
+    if (!claim) throw new Error(`Expected supported claim for ${patientId}`);
+    const decision = await hub.clinical.decideScribe(consultation.id, {
+      requestId: hub.newRequestId(),
+      proposalId: draft.proposalId,
+      decisions: [{ claimId: claim.id, action: "accept" }],
+    });
+    expect(decision.insertions).toHaveLength(1);
+    const scope = {
+      epoch: hub.http.accessEpoch()!,
+      choiceAt: consultation.aiPreferenceRecordedAt ?? null,
+    };
+    expect(insertScribeDecision(client.doc, draft, decision, {}, scope)).toBe(true);
+    await Bun.sleep(100);
+    return { claim, decision };
+  };
+  try {
+    await fixture.login();
+    const patient1 = await api.patient();
+    const patient2 = (
+      await hub.patients.createPatient({
+        ...scenario.patient,
+        fullName: "Paciente Dois Sintético",
+        documentId: "11144477735",
+      })
+    ).patient;
+    const patient3 = (
+      await hub.patients.createPatient({
+        ...scenario.patient,
+        fullName: "Paciente Três Sintético",
+        documentId: "39053344705",
+      })
+    ).patient;
+
+    // (a) Navigate away and return before saving -> recovered draft_only receipt records cleanly.
+    const consultation1 = await startEncounter(patient1.id);
+    const firstDoc = connectClient(consultation1.id);
+    const { decision: d1 } = await insertAccepted(patient1.id, firstDoc, consultation1);
+    firstDoc.dispose();
+
+    const reopened = connectClient(consultation1.id);
+    await eventually(() => {
+      expect(reopened.getConnectionState()).toBe("connected");
+      expect(noteText(reopened.doc.getXmlFragment("default"))).toContain(phrase);
+    });
+    const recoveredResult = await saveReviewedEncounter(
+      hub,
+      reopened,
+      consultation1,
+      encounterForm(consultation1),
+      false,
+      () => {},
+      null,
+    );
+    expect(recoveredResult.withheldReceiptIds).toEqual([]);
+    expect((await hub.clinical.scribeReceipts(consultation1.id)).receipts).toMatchObject([
+      { id: d1.receipt.id, status: "recorded" },
+    ]);
+
+    // (b) When clinical source changes after insertion, Android save preserves the note and reports withheld receipt.
+    const consultation2 = await startEncounter(patient2.id);
+    const client2 = connectClient(consultation2.id);
+    const { decision: d2 } = await insertAccepted(patient2.id, client2, consultation2);
+    await hub.clinical.createLabResult(patient2.id, {
+      requestId: hub.newRequestId(),
+      consultationId: consultation2.id,
+      analyte: "creatinine",
+      value: 1.4,
+      unit: "mg/dL",
+      measuredAt: "2026-01-02",
+    });
+    const withheldResult = await saveReviewedEncounter(
+      hub,
+      client2,
+      consultation2,
+      encounterForm(consultation2),
+      false,
+      () => {},
+      null,
+    );
+    expect(withheldResult.withheldReceiptIds).toEqual([d2.receipt.id]);
+    expect((await hub.clinical.scribeReceipts(consultation2.id)).receipts).toMatchObject([
+      { id: d2.receipt.id, status: "draft_only" },
+    ]);
+
+    // (c) Blocker B: clinician 2 deletes & retypes accepted phrase before clinician 1 saves -> no ScribeDecisionRecorded.v1 or export attribution.
+    const consultation3 = await startEncounter(patient3.id);
+    const client3 = connectClient(consultation3.id);
+    const { claim: claim3, decision: d3 } = await insertAccepted(
+      patient3.id,
+      client3,
+      consultation3,
+    );
+    const { createLocalUser } =
+      await import("../../../packages/server-runtime/src/auth/local-auth");
+    const actor2 = await api.runtime.runPromise(
+      Effect.flatMap(VaultLifecycleService, (l) =>
+        l.withVault((v) =>
+          Effect.gen(function* () {
+            const admin = readVaultSession(v, new Headers({ Cookie: fixture.cookie() }))!.user;
+            const created = yield* Effect.promise(() =>
+              createLocalUser(
+                v,
+                { id: admin.id, name: admin.name, role: admin.role },
+                {
+                  name: "Dr. Dois",
+                  email: "dois@example.invalid",
+                  password: "synthetic-password-2",
+                  role: "clinician",
+                },
+              ),
+            );
+            return { id: created.id, name: created.name, role: created.role };
+          }),
+        ),
+      ),
+    );
+    const clinician2Doc = new Doc();
+    try {
+      await api.runtime.runPromise(
+        Effect.gen(function* () {
+          const collab = yield* EncounterCollaboration;
+          const scope3 = yield* collab.check(actor2, consultation3.id, true);
+          const room2 = yield* collab.joinRoom(actor2, scope3, {
+            clientId: clinician2Doc.clientID,
+            deviceKind: "desktop",
+            send: () => {},
+          });
+          try {
+            const frag = clinician2Doc.getXmlFragment("default");
+            applyUpdate(clinician2Doc, room2.diff.payload);
+            const rewriteVector = encodeStateVector(clinician2Doc);
+            frag.delete(1, 1);
+            const replacement = new XmlElement("paragraph");
+            replacement.setAttribute("scribeDecisionId", d3.receipt.id);
+            replacement.setAttribute("scribeClaimId", claim3.id);
+            const replacementText = new XmlText();
+            replacementText.insert(0, phrase);
+            replacement.insert(0, [replacementText]);
+            frag.insert(1, [replacement]);
+            yield* room2.applyUpdate(encodeStateAsUpdate(clinician2Doc, rewriteVector));
+          } finally {
+            yield* room2.disconnect();
+          }
+        }),
+      );
+    } finally {
+      clinician2Doc.destroy();
+    }
+    await Bun.sleep(100);
+    const retypedCommit = await hub.clinical.commitYjsSnapshot(consultation3.id, {
+      expectedUpdatedAt: consultation3.updatedAt,
+      scribeReceiptIds: [d3.receipt.id],
+    });
+    expect(retypedCommit.recordedScribeReceiptIds).toEqual([]);
+    expect((await hub.clinical.scribeReceipts(consultation3.id)).receipts).toMatchObject([
+      { id: d3.receipt.id, status: "draft_only" },
+    ]);
+    const exported = await api.runtime.runPromise(
+      Effect.flatMap(NativeClinicalService, (clinical) =>
+        clinical.perform(actor2, (repo) =>
+          repo.chart(patient3.id, "Verificação sintética de autoria."),
+        ),
+      ),
+    );
+    expect(exported.recordedScribeUses).toEqual([]);
+  } finally {
+    for (const dispose of cleanup) dispose();
+    await fixture.close();
+  }
+}, 30_000);

@@ -115,36 +115,40 @@ async function recognizePdf(
   pdf: PDFDocumentProxy,
   signal: AbortSignal,
   progress: (page: number, total: number) => void,
-  pageNumber = 1,
 ): Promise<ReturnType<typeof pageResult>[]> {
-  signal.throwIfAborted();
-  const page = await pdf.getPage(pageNumber);
-  try {
-    const original = page.getViewport({ scale: 2 });
-    const size = dimensions(original.width, original.height);
-    const viewport = page.getViewport({
-      scale: 2 * Math.min(size.width / original.width, size.height / original.height),
-    });
-    const { canvas, context } = canvasFor(Math.ceil(viewport.width), Math.ceil(viewport.height));
-    const render = page.render({ canvas, canvasContext: context, viewport });
-    const abort = () => render.cancel();
-    signal.addEventListener("abort", abort, { once: true });
-    let result;
+  const results: ReturnType<typeof pageResult>[] = [];
+  // Iterative, releasing each PDFPageProxy before the next page instead of
+  // retaining every page until a recursion unwinds.
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+    signal.throwIfAborted();
+    // eslint-disable-next-line no-await-in-loop -- Pages render and OCR sequentially to bound canvas and worker memory.
+    const page = await pdf.getPage(pageNumber);
     try {
-      await render.promise;
-      result = await recognize(read, canvas, pageNumber, signal);
+      const original = page.getViewport({ scale: 2 });
+      const size = dimensions(original.width, original.height);
+      const viewport = page.getViewport({
+        scale: 2 * Math.min(size.width / original.width, size.height / original.height),
+      });
+      const { canvas, context } = canvasFor(Math.ceil(viewport.width), Math.ceil(viewport.height));
+      const render = page.render({ canvas, canvasContext: context, viewport });
+      const abort = () => render.cancel();
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        // eslint-disable-next-line no-await-in-loop -- The current page must finish rendering before recognition.
+        await render.promise;
+        // eslint-disable-next-line no-await-in-loop -- One OCR worker reads one page at a time, in document order.
+        results.push(await recognize(read, canvas, pageNumber, signal));
+      } finally {
+        signal.removeEventListener("abort", abort);
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      progress(pageNumber, pdf.numPages);
     } finally {
-      signal.removeEventListener("abort", abort);
-      canvas.width = 0;
-      canvas.height = 0;
+      page.cleanup();
     }
-    progress(pageNumber, pdf.numPages);
-    return pageNumber === pdf.numPages
-      ? [result]
-      : [result, ...(await recognizePdf(read, pdf, signal, progress, pageNumber + 1))];
-  } finally {
-    page.cleanup();
   }
+  return results;
 }
 
 export async function readDeviceOcr(

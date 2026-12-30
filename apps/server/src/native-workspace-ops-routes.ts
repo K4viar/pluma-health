@@ -1,3 +1,4 @@
+import { carePlanCommandSchema } from "@pluma/contracts/clinical/care-plan";
 import { Schema, Struct } from "effect";
 import type { Context, Hono } from "hono";
 import { NativePatientSearchInputSchema } from "@pluma/contracts/native-patient";
@@ -51,6 +52,7 @@ const directoryInput = NativePatientSearchInputSchema.pipe(
     order: Schema.Literals(["recent", "name"]),
     groupId: Schema.optionalKey(idSchema),
     missing: Schema.optionalKey(Schema.Literals(["birth", "address", "phone", "email"])),
+    includeCompleteness: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const membersInput = Schema.Struct({
@@ -108,10 +110,21 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
   });
   app.post("/api/patient-directory/search", async (c) => {
     const input = await body(c, directoryInput);
-    return c.json(await read(c, (ops) => ops.listPatients(input)));
+    return c.json(await work(c, "patients:read", (ops) => ops.listPatients(input)));
+  });
+  app.get("/api/patients/:id/care-plan", async (c) =>
+    c.json(await read(c, (ops) => ops.carePlan(id(c)))),
+  );
+  app.post("/api/patients/:id/care-plan", async (c) => {
+    const input = await body(c, carePlanCommandSchema);
+    return c.json(await write(c, (ops) => ops.confirmCarePlan(id(c), input)));
+  });
+  app.get("/api/patients/:id/return-review", async (c) => {
+    const consultationId = Schema.decodeUnknownSync(idSchema)(c.req.query("consultationId"));
+    return c.json(await read(c, (ops) => ops.returnReview(id(c), consultationId)));
   });
   app.get("/api/patients/:id/extended", async (c) =>
-    c.json({ profile: await read(c, (ops) => ops.getExtendedProfile(id(c))) }),
+    c.json({ profile: await read(c, (ops) => ops.reviewedExtendedProfile(id(c))) }),
   );
   app.put("/api/patients/:id/extended", async (c) => {
     const input = await body(c, upsertPatientExtendedProfileInputSchema);
@@ -122,7 +135,7 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
     return c.json({ profile: await write(c, (ops) => ops.archivePatient(id(c), reason)) });
   });
   app.get("/api/patients-completeness", async (c) =>
-    c.json(await read(c, (ops) => ops.completenessSummary())),
+    c.json(await work(c, "patients:read", (ops) => ops.completenessSummary())),
   );
 
   app.get("/api/pending-items", async (c) => {
@@ -167,16 +180,18 @@ export function registerNativeWorkspaceOpsRoutes(app: Hono, run: NativeClinicalR
 
   app.delete("/api/appointments/:id", async (c) => {
     const { reason } = await body(c, reasonSchema);
-    await write(c, (ops) => ops.trashAppointment(id(c), reason));
+    await work(c, "schedule:write", (ops) => ops.trashAppointment(id(c), reason));
     return c.json(ok);
   });
   app.get("/api/trash", async (c) => {
     const filter = Schema.decodeUnknownSync(trashFilter)(c.req.query());
-    return c.json({ items: await read(c, (ops) => ops.listTrash(filter)) });
+    const permission = filter.entityType === "appointment" ? "schedule:write" : "records:read";
+    return c.json({ items: await work(c, permission, (ops) => ops.listTrash(filter)) });
   });
   app.post("/api/trash/restore", async (c) => {
     const input = await body(c, restoreInput);
-    await write(c, (ops) => ops.restoreFromTrash(input.entityType, input.entityId));
+    const permission = input.entityType === "appointment" ? "schedule:write" : "clinical:write";
+    await work(c, permission, (ops) => ops.restoreFromTrash(input.entityType, input.entityId));
     return c.json(ok);
   });
 

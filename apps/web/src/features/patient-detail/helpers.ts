@@ -85,6 +85,8 @@ export function certificateLabel(type: string): string {
     {
       attendance: "Comparecimento",
       medical_leave: "Afastamento",
+      accompaniment: "Acompanhamento",
+      health_statement: "Atestado de saúde",
       fitness: "Aptidão",
       other: "Outro",
     }[type] ?? type

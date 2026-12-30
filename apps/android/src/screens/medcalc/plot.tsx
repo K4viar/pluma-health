@@ -137,7 +137,7 @@ export function Plot({ chart }: { chart: InstrumentChartModel }) {
           <View key={line.id} style={styles.legendItem}>
             <View style={[styles.swatch, { backgroundColor: colors[index % colors.length] }]} />
             <FilterChip
-              label={line.label}
+              label={`${line.label} · ${hidden.includes(line.id) ? "oculta" : "visível"}`}
               active={!hidden.includes(line.id)}
               onPress={() =>
                 setHidden((current) =>
@@ -150,11 +150,8 @@ export function Plot({ chart }: { chart: InstrumentChartModel }) {
           </View>
         ))}
       </View>
-      <Section title="Pontos de referência" subtle>
-        <Message>
-          Toque na curva para consultar os pontos fornecidos pelo motor. A idade de cada ponto
-          aparece junto do valor.
-        </Message>
+      <View style={styles.stack}>
+        <Message strong>{`Ponto tocado · ${chart.xLabel}: ${displayTick(selectedX)}`}</Message>
         {chart.series
           .filter((line) => !hidden.includes(line.id))
           .map((line) => {
@@ -163,22 +160,23 @@ export function Plot({ chart }: { chart: InstrumentChartModel }) {
               <Row
                 key={line.id}
                 title={line.label}
-                detail={`${chart.xLabel}: ${displayTick(point.x)} · ${chart.yLabel}: ${displayTick(point.y)}`}
+                detail={`${chart.yLabel}: ${displayTick(point.y)}`}
               />
             ) : null;
           })}
-      </Section>
-      {chart.observed.length > 0 && (
-        <Section title="Medições registradas" subtle>
-          {chart.observed.map((point) => (
-            <Row
-              key={point.id}
-              title={point.label}
-              detail={`${chart.xLabel}: ${displayTick(point.x)} · ${chart.yLabel}: ${displayTick(point.y)}`}
-            />
-          ))}
-        </Section>
-      )}
+        {chart.observed.length > 0 && (
+          <>
+            <Message strong>Medições registradas</Message>
+            {chart.observed.map((point) => (
+              <Row
+                key={point.id}
+                title={point.label}
+                detail={`${chart.xLabel}: ${displayTick(point.x)} · ${chart.yLabel}: ${displayTick(point.y)}`}
+              />
+            ))}
+          </>
+        )}
+      </View>
       {chart.notes.map((note) => (
         <Message key={note}>{note}</Message>
       ))}

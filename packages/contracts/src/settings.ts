@@ -32,7 +32,7 @@ export const updateSettingsInputSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const unsignedDocumentFooter =
-  "Assinatura simbólica do MVP. Este documento não usa ICP-Brasil e deve ser conferido pelo profissional.";
+  "Assinatura simbólica. Este documento não usa ICP-Brasil e deve ser conferido pelo profissional.";
 
 export const appSettingsSchema = Schema.Struct({
   clinicName: Schema.String,

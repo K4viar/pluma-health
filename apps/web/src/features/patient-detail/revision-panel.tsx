@@ -20,10 +20,13 @@ const revisionGroupLabels: Partial<Record<RevisionEntityType, string>> = {
   prescription: "Receitas",
   examRequest: "Solicitações de exames",
   medicalCertificate: "Atestados",
+  patientCarePlan: "Metas e intervenções",
   patientSafetyEntry: "Segurança clínica",
   labResult: "Resultados laboratoriais",
+  vitalSigns: "Sinais vitais",
 };
 
+const noVitals: PatientLongitudinalContext["vitals"] = [];
 const noLabs: PatientLongitudinalContext["labs"] = [];
 
 const recordKey = (option: { entityType: RevisionEntityType; entityId: string }) =>
@@ -37,6 +40,7 @@ export function PatientRevisionPanel({
   certificates,
   safetyEntries,
   labs = noLabs,
+  vitals = noVitals,
   initialRecord,
 }: {
   patientId: string;
@@ -45,6 +49,7 @@ export function PatientRevisionPanel({
   examRequests: Awaited<ReturnType<typeof listExamRequests>>["examRequests"];
   certificates: Awaited<ReturnType<typeof listCertificates>>["medicalCertificates"];
   safetyEntries: PatientSafetyEntry[];
+  vitals?: PatientLongitudinalContext["vitals"];
   labs?: PatientLongitudinalContext["labs"];
   initialRecord?: string | undefined;
 }) {
@@ -61,6 +66,14 @@ export function PatientRevisionPanel({
   const options: Array<{ entityType: RevisionEntityType; entityId: string; label: string }> = [
     patientOption,
     summaryOption,
+    { entityType: "patientCarePlan", entityId: patientId, label: "Plano longitudinal" },
+    ...vitals.map((row) => ({
+      entityType: "vitalSigns" as const,
+      entityId: row.id,
+      label:
+        "Aferição: " +
+        new Date(row.takenAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+    })),
     ...consultations.map((item) => ({
       entityType: "consultation" as const,
       entityId: item.id,
@@ -112,10 +125,7 @@ export function PatientRevisionPanel({
   const groups = [...new Set(filtered.map((option) => option.entityType))];
   return (
     <Panel>
-      <SectionHeader
-        title="Revisões clínicas"
-        description="Histórico completo de alterações registradas neste prontuário."
-      />
+      <SectionHeader title="Revisões clínicas" />
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Field label="Buscar registro">
           <Input

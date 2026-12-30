@@ -3,6 +3,11 @@ import {
   type Consultation,
   type EncounterDraft,
 } from "@pluma/contracts/consultation";
+import {
+  collectPendingScribeReceiptIds,
+  finishNoteReceipts,
+  withheldScribeReceiptIds,
+} from "@pluma/client-runtime/scribe-review";
 import { readYjsNote, type EncounterRealtimeClient } from "@pluma/client-runtime/realtime";
 import { clinicalReviewFields } from "@pluma/client-runtime/rx-library";
 import { stableJsonStringify } from "@pluma/shared/json";
@@ -10,7 +15,7 @@ import type { Hub } from "../../hub";
 
 export const encounterFields = [
   ["title", "Título"],
-  ["consultationDate", "Data (AAAA-MM-DD)"],
+  ["consultationDate", "Data"],
   ["reasonForEncounter", "Motivo"],
   ["assessment", "Avaliação"],
   ["plan", "Conduta"],
@@ -76,9 +81,24 @@ export async function saveReviewedEncounter(
     throw new Error("Preencha motivo, avaliação e conduta antes de concluir.");
   const readLocalNote = () => stableJsonStringify(readYjsNote(client.doc));
   const reviewed = readLocalNote();
+  const scope =
+    epoch === null ? null : { epoch, choiceAt: baseline.aiPreferenceRecordedAt ?? null };
+  const receiptIds = await collectPendingScribeReceiptIds(
+    client.doc,
+    scope,
+    baseline.id,
+    baseline.patientId,
+    () => hub.clinical.scribeReceipts(baseline.id),
+  );
   const snapshot = await hub.clinical.commitYjsSnapshot(baseline.id, {
     expectedUpdatedAt: baseline.updatedAt,
+    ...(receiptIds.length > 0 && { scribeReceiptIds: receiptIds }),
   });
+  const withheldReceiptIds = withheldScribeReceiptIds(
+    receiptIds,
+    snapshot.recordedScribeReceiptIds,
+  );
+  finishNoteReceipts(client.doc, receiptIds);
   if (!connected()) throw new Error("O acesso ao atendimento mudou.");
   const { consultation: current } = await hub.request(
     `/api/consultations/${encodeURIComponent(baseline.id)}`,
@@ -113,4 +133,5 @@ export async function saveReviewedEncounter(
       expectedUpdatedAt: consultation.updatedAt,
     });
   }
+  return { withheldReceiptIds };
 }

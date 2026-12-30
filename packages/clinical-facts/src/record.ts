@@ -1,3 +1,4 @@
+import { ScribeDecisionReceipt, ScribeGeneration } from "@pluma/contracts/ai/scribe-decision";
 import { UuidString } from "@pluma/contracts/schema";
 import { StoredClinicianAiSettings } from "@pluma/contracts/ai/provider-config";
 import { Effect, Record as EffectRecord, Schema } from "effect";
@@ -10,6 +11,7 @@ import {
 import { clinicalSummarySchema, vitalSignsSchema } from "@pluma/contracts/clinical-summary";
 import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import { prescriptionSchema } from "@pluma/contracts/prescription";
+import { examOrderItemSchema } from "@pluma/contracts/clinical/exam-order-tracking";
 import { examRequestSchema } from "@pluma/contracts/exam-request";
 import { AudioArchiveGovernance, patientDocumentSchema } from "@pluma/contracts/patient-document";
 import { medicalCertificateSchema } from "@pluma/contracts/certificate";
@@ -20,6 +22,7 @@ import {
 } from "@pluma/contracts/clinical/encounter-documents";
 import {
   assistantMemorySchema,
+  clinicalLibraryReviewSchema,
   documentTemplateSchema,
   knowledgeDocumentSchema,
   savedPromptSchema,
@@ -80,7 +83,7 @@ function recordDefinition<S extends Schema.Decoder<unknown>>(
     allowsTombstone = false,
     patientLink = "fixed",
   }: {
-    permission?: "clinical:write" | "settings:manage";
+    permission?: "clinical:write" | "schedule:write" | "settings:manage";
     strict?: boolean;
     allowsTombstone?: boolean;
     patientLink?: "fixed" | "reassignable";
@@ -100,7 +103,54 @@ const historicalGoogleCalendarBinding = Schema.Struct({
   calendarId: Schema.String.check(Schema.isMaxLength(200)),
 });
 
+// Internal storage only: public thread contracts still carry the complete messages array.
+export const assistantHistoryHead = Schema.Struct({
+  blobId: UuidString,
+  previousBlobId: Schema.NullOr(UuidString),
+  count: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: Number.MAX_SAFE_INTEGER })),
+});
+const storedAssistantThread = Schema.Struct({
+  ...assistantThreadSchema.fields,
+  history: Schema.optionalKey(assistantHistoryHead),
+});
+
+const scribeNoteAnchor = Schema.Struct({
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  digest: Schema.String,
+});
 export const clinicalRecordDefinitions = {
+  scribeGeneration: recordDefinition(
+    Schema.Struct({
+      ...ScribeGeneration.fields,
+      decisionId: UuidString,
+      claimOrigins: Schema.Array(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))).check(
+        Schema.isMaxLength(128),
+      ),
+    }),
+    ["ScribeGenerated.v1"],
+    { strict: true },
+  ),
+  scribeDecision: recordDefinition(
+    Schema.Struct({
+      ...ScribeDecisionReceipt.fields,
+      sessionBinding: Schema.String,
+      grantAt: Schema.String,
+      clinicalStamp: Schema.String,
+      recordingRoom: Schema.NullOr(Schema.String),
+      draftBasis: Schema.Struct({
+        head: Schema.NullOr(Schema.String),
+        form: Schema.String,
+        privateNote: scribeNoteAnchor,
+        roomNote: scribeNoteAnchor,
+      }),
+      recordedSnapshotDigest: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+      ),
+      templateId: Schema.optionalKey(UuidString),
+    }),
+    ["ScribeDecisionReviewed.v1", "ScribeDecisionRecorded.v1"],
+    { strict: true },
+  ),
   appointment: recordDefinition(
     appointmentSchema,
     [
@@ -111,7 +161,7 @@ export const clinicalRecordDefinitions = {
       "AppointmentTrashed.v1",
       "AppointmentRestored.v1",
     ],
-    { patientLink: "reassignable", allowsTombstone: true },
+    { permission: "schedule:write", patientLink: "reassignable", allowsTombstone: true },
   ),
   consultation: recordDefinition(
     consultationSchema,
@@ -132,6 +182,7 @@ export const clinicalRecordDefinitions = {
       "EncounterDocumentUpdated.v1",
       "EncounterDocumentCertified.v1",
       "EncounterDocumentAmended.v1",
+      "EncounterDocumentDeliveryUpdated.v1",
       "EncounterDocumentTrashed.v1",
       "EncounterDocumentRestored.v1",
     ],
@@ -172,13 +223,19 @@ export const clinicalRecordDefinitions = {
     ["KnowledgeDocumentCreated.v1", "KnowledgeDocumentUpdated.v1", "KnowledgeDocumentDeleted.v1"],
     { allowsTombstone: true },
   ),
+  clinicalLibraryReview: recordDefinition(
+    clinicalLibraryReviewSchema,
+    ["ClinicalLibraryReviewRecorded.v1", "ClinicalLibraryReviewUpdated.v1"],
+    { permission: "clinical:write" },
+  ),
   assistantThread: recordDefinition(
-    assistantThreadSchema,
+    storedAssistantThread,
     [
       "AssistantThreadCreated.v1",
       "AssistantThreadUpdated.v1",
       "AssistantThreadTrashed.v1",
       "AssistantThreadRestored.v1",
+      "AssistantThreadTurnAppended.v1",
     ],
     { allowsTombstone: true, patientLink: "reassignable" },
   ),
@@ -208,7 +265,7 @@ export const clinicalRecordDefinitions = {
   waitlistEntry: recordDefinition(
     waitlistEntrySchema,
     ["WaitlistEntryCreated.v1", "WaitlistEntryUpdated.v1", "WaitlistEntryDeleted.v1"],
-    { allowsTombstone: true },
+    { permission: "schedule:write", allowsTombstone: true },
   ),
   patientGroup: recordDefinition(
     patientGroupSchema,
@@ -261,7 +318,10 @@ export const clinicalRecordDefinitions = {
     { allowsTombstone: true },
   ),
   clinicalSummary: recordDefinition(clinicalSummarySchema, ["ClinicalSummaryUpdated.v1"]),
-  vitalSigns: recordDefinition(vitalSignsSchema, ["VitalSignsRecorded.v1"]),
+  vitalSigns: recordDefinition(vitalSignsSchema, [
+    "VitalSignsRecorded.v1",
+    "VitalSignsCorrected.v1",
+  ]),
   labResult: recordDefinition(LabResultSchema, ["LabResultRecorded.v1", "LabResultCorrected.v1"], {
     strict: true,
   }),
@@ -286,11 +346,18 @@ export const clinicalRecordDefinitions = {
     "PrescriptionCreated.v1",
     "PrescriptionUpdated.v1",
     "PrescriptionReviewed.v1",
+    "PrescriptionDeliveryUpdated.v1",
   ]),
+  examOrderItem: recordDefinition(
+    examOrderItemSchema,
+    ["ExamOrderItemStarted.v1", "ExamOrderItemUpdated.v1"],
+    { strict: true },
+  ),
   examRequest: recordDefinition(examRequestSchema, [
     "ExamRequestCreated.v1",
     "ExamRequestUpdated.v1",
     "ExamRequestReviewed.v1",
+    "ExamRequestDeliveryUpdated.v1",
   ]),
   patientDocument: recordDefinition(patientDocumentSchema, [
     "PatientDocumentArchived.v1",
@@ -302,6 +369,7 @@ export const clinicalRecordDefinitions = {
     "MedicalCertificateCreated.v1",
     "MedicalCertificateUpdated.v1",
     "MedicalCertificateReviewed.v1",
+    "MedicalCertificateDeliveryUpdated.v1",
   ]),
   settings: recordDefinition(appSettingsSchema, ["SettingsUpdated.v1"], {
     permission: "settings:manage",
@@ -409,6 +477,9 @@ export function prepareClinicalRecord<K extends ClinicalRecordKind>(
   const entity = parseClinicalEntity(input.kind, input.entity);
   validateLongitudinalRecord(entity, input.entityId, actor, input.previous ?? null, input.type);
   const type = input.type ?? (input.previous ? (events[1] ?? events[0]) : events[0]);
+  validateScribeRecord(input.kind, entity, input.previous, actor.id, type);
+  validateExamTracking(entity, input.previous, actor.id, type);
+  validateVitalsCorrection(entity, input.previous, type, input.reason);
   validateArchiveGovernance(entity, actor, input.previous, type);
   validateDocumentApproval(
     entity,
@@ -466,6 +537,17 @@ export function reduceClinicalRecord(
       previous,
       fact.content.type,
     );
+    if (payload.kind === "assistantThread" && "messages" in entity)
+      validateAssistantHistory(
+        entity,
+        payload.actor.id,
+        previous,
+        fact.content.type,
+        payload.tombstone,
+      );
+    validateScribeRecord(payload.kind, entity, previous, payload.actor.id, fact.content.type);
+    validateExamTracking(entity, previous, payload.actor.id, fact.content.type);
+    validateVitalsCorrection(entity, previous, fact.content.type, payload.reason);
     validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
     validateDocumentApproval(
       entity,
@@ -537,7 +619,50 @@ export function readClinicalRecordPayload(value: unknown) {
   return { ...payload, entity: parseClinicalEntity(payload.kind, payload.entity) };
 }
 
+type DeliveryValidator = (priorValue: unknown, nextValue: unknown) => boolean;
 const equivalentEncounterDocument = Schema.toEquivalence(encounterDocumentSchema);
+function deliveryValidator<
+  A extends { deliveredAt?: string | null | undefined; certification?: unknown },
+>(
+  schema: Schema.Decoder<A> & Schema.Top,
+  requireCertification = false,
+  equivalent = Schema.toEquivalence(schema),
+): DeliveryValidator {
+  return (priorValue, nextValue) => {
+    const prior = Schema.decodeUnknownSync(schema)(priorValue);
+    const next = Schema.decodeUnknownSync(schema)(nextValue);
+    if (requireCertification && !prior.certification) return false;
+    const expected = { ...prior };
+    if (next.deliveredAt === undefined) Reflect.deleteProperty(expected, "deliveredAt");
+    else expected.deliveredAt = next.deliveredAt;
+    return equivalent(expected, next);
+  };
+}
+const deliveryValidators: Readonly<Record<string, DeliveryValidator>> = {
+  "PrescriptionDeliveryUpdated.v1": deliveryValidator(prescriptionSchema),
+  "ExamRequestDeliveryUpdated.v1": deliveryValidator(examRequestSchema),
+  "MedicalCertificateDeliveryUpdated.v1": deliveryValidator(medicalCertificateSchema),
+  "EncounterDocumentDeliveryUpdated.v1": deliveryValidator(
+    encounterDocumentSchema,
+    true,
+    equivalentEncounterDocument,
+  ),
+};
+function validateDeliveryUpdate(
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  type: string,
+  tombstone: boolean,
+): boolean {
+  const validate = deliveryValidators[type];
+  if (!validate) return false;
+  if (!previous || previous.deleted || tombstone) throw new ClinicalFactError("invalid-fact");
+  if ("sourceHead" in entity && entity.sourceHead !== undefined)
+    throw new ClinicalFactError("invalid-fact");
+  if (!validate(previous.entity, entity)) throw new ClinicalFactError("invalid-fact");
+  return true;
+}
+
 function validateDocumentApproval(
   entity: ClinicalEntity,
   actor: NativeActor,
@@ -546,6 +671,22 @@ function validateDocumentApproval(
   reason: string,
   tombstone: boolean,
 ): void {
+  if (validateDeliveryUpdate(entity, previous, type, tombstone)) return;
+  if ("sourceHead" in entity && entity.sourceHead !== undefined)
+    throw new ClinicalFactError("invalid-fact");
+  if ("issue" in entity && entity.issue) {
+    const issue = entity.issue;
+    if (
+      issue.reviewedByUserId !== actor.id ||
+      issue.issuedAt !== entity.updatedAt ||
+      issue.previousSourceHead !== previous?.revision.head ||
+      (issue.identity.subject.kind === "patient" &&
+        issue.identity.subject.patientId !== entity.patientId) ||
+      (previous ? issue.operation === "create" : issue.operation !== "create")
+    )
+      throw new ClinicalFactError("invalid-fact");
+  } else if (previous && "issue" in previous.entity && previous.entity.issue)
+    throw new ClinicalFactError("invalid-fact");
   if (!type.startsWith("EncounterDocument")) return;
   const next = Schema.decodeUnknownSync(encounterDocumentSchema)(entity);
   const original = previous
@@ -565,21 +706,66 @@ function validateDocumentApproval(
       Date.parse(next.updatedAt) <= Date.parse(original.updatedAt) ||
       (type === "EncounterDocumentCertified.v1" ? prior !== undefined : !prior) ||
       approval.version !== (prior?.version ?? 0) + 1 ||
+      (next.deliveredAt !== undefined && next.deliveredAt !== null)
+    )
+      throw new ClinicalFactError("invalid-fact");
+    const { deliveredAt: _priorDeliveredAt, ...originalBase } = original;
+    if (
       !equivalentEncounterDocument(
         {
-          ...original,
+          ...originalBase,
           title: next.title,
           kind: next.kind,
           contentJson: next.contentJson,
           renderedHtml: next.renderedHtml,
           updatedAt: next.updatedAt,
           certification: approval,
+          ...(next.issue && { issue: next.issue }),
+          ...(next.purpose && { purpose: next.purpose }),
+          ...(next.deliveredAt === null && { deliveredAt: null }),
         },
         next,
       )
     )
       throw new ClinicalFactError("invalid-fact");
   } else if (approval || prior) throw new ClinicalFactError("invalid-fact");
+}
+
+const sameHistoryHead = Schema.toEquivalence(assistantHistoryHead);
+
+function validateAssistantHistory(
+  entity: ClinicalEntity<"assistantThread">,
+  actorId: string,
+  previous: ClinicalRecord | null,
+  type: string,
+  tombstone: boolean,
+) {
+  const next = entity.history;
+  const prior = previous?.entity;
+  const old = prior && "messages" in prior ? prior : null;
+  if (!next && !old?.history && type !== "AssistantThreadTurnAppended.v1") return;
+  if (
+    !old ||
+    !next ||
+    entity.messages.length ||
+    entity.ownerUserId !== actorId ||
+    entity.ownerUserId !== old.ownerUserId ||
+    entity.patientId !== old.patientId ||
+    entity.consultationId !== old.consultationId ||
+    entity.createdAt !== old.createdAt
+  )
+    throw new ClinicalFactError("invalid-fact");
+  if (type === "AssistantThreadTurnAppended.v1") {
+    if (
+      previous?.deleted ||
+      tombstone ||
+      next.blobId === old.history?.blobId ||
+      next.previousBlobId !== (old.history?.blobId ?? null) ||
+      next.count !== (old.history?.count ?? old.messages.length) + 2
+    )
+      throw new ClinicalFactError("invalid-fact");
+  } else if (!old.history || !sameHistoryHead(old.history, next))
+    throw new ClinicalFactError("invalid-fact");
 }
 
 const equivalentDocument = Schema.toEquivalence(patientDocumentSchema);
@@ -662,6 +848,27 @@ function validateArchiveGovernance(
     )
       throw new ClinicalFactError("invalid-fact");
   } else throw new ClinicalFactError("invalid-fact");
+}
+
+// Older facts replay unchanged. A correction cannot move or re-date the original record.
+function validateVitalsCorrection(
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  type: string,
+  reason: string,
+) {
+  if (type !== "VitalSignsCorrected.v1") return;
+  if (
+    previous?.kind !== "vitalSigns" ||
+    !("takenAt" in previous.entity) ||
+    !("takenAt" in entity) ||
+    entity.id !== previous.entity.id ||
+    entity.patientId !== previous.entity.patientId ||
+    entity.consultationId !== previous.entity.consultationId ||
+    entity.createdAt !== previous.entity.createdAt ||
+    reason.trim().length < 5
+  )
+    throw new ClinicalFactError("invalid-fact");
 }
 
 function validateLongitudinalRecord(
@@ -777,4 +984,146 @@ export function prepareTranscriptReview(
     reason: "Revisão de incertezas da transcrição",
     intent: null,
   });
+}
+
+function invalidExamFact(): never {
+  throw new ClinicalFactError("invalid-fact");
+}
+function validateExamTracking(
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actor: string,
+  type: string,
+) {
+  if (!("issuedSourceHead" in entity && "receipt" in entity)) return;
+  const refs = entity.evidence;
+  if (
+    new Set(refs.map((e) => e.kind + ":" + e.id)).size !== refs.length ||
+    (entity.receipt === "awaiting") !== (refs.length === 0)
+  )
+    invalidExamFact();
+  if (!previous) {
+    if (
+      type !== "ExamOrderItemStarted.v1" ||
+      entity.review ||
+      entity.cancellation ||
+      refs.length ||
+      entity.createdByUserId !== actor ||
+      entity.createdAt !== entity.updatedAt
+    )
+      invalidExamFact();
+  } else {
+    const p = previous.entity;
+    if (!("issuedSourceHead" in p && "receipt" in p) || type !== "ExamOrderItemUpdated.v1")
+      throw new ClinicalFactError("invalid-fact");
+    if (
+      p.cancellation ||
+      p.id !== entity.id ||
+      p.orderId !== entity.orderId ||
+      p.issuedSourceHead !== entity.issuedSourceHead ||
+      p.occurrence !== entity.occurrence ||
+      p.label !== entity.label ||
+      p.patientId !== entity.patientId ||
+      p.consultationId !== entity.consultationId ||
+      p.createdByUserId !== entity.createdByUserId ||
+      p.createdAt !== entity.createdAt ||
+      Date.parse(entity.updatedAt) <= Date.parse(p.updatedAt)
+    )
+      invalidExamFact();
+    if (
+      entity.cancellation &&
+      (entity.cancellation.byUserId !== actor || entity.cancellation.at !== entity.updatedAt)
+    )
+      invalidExamFact();
+    if (
+      entity.review &&
+      (!p.review ||
+        !Schema.toEquivalence(examOrderItemSchema.fields.review)(entity.review, p.review)) &&
+      (entity.review.reviewedByUserId !== actor || entity.review.reviewedAt !== entity.updatedAt)
+    )
+      invalidExamFact();
+  }
+  if (
+    entity.review &&
+    (entity.review.receipt !== entity.receipt ||
+      entity.receipt === "awaiting" ||
+      (entity.review.completed && entity.receipt !== "complete") ||
+      entity.review.resultHeads.length !== refs.length ||
+      entity.review.resultHeads.some(
+        (r, i) =>
+          r.id !== refs[i]?.id || r.sourceHead !== refs[i]?.sourceHead || r.kind !== refs[i]?.kind,
+      ))
+  )
+    invalidExamFact();
+}
+
+function validateScribeRecord(
+  kind: ClinicalRecordKind,
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actor: string,
+  event: string,
+) {
+  if (kind === "scribeGeneration") {
+    if (
+      previous ||
+      !("claimOrigins" in entity) ||
+      entity.claimCount !== entity.claimOrigins.length ||
+      new Set(entity.claimOrigins).size !== entity.claimCount ||
+      (entity.generation === "sources" && entity.configuredModel !== null) ||
+      entity.actorId !== actor ||
+      event !== "ScribeGenerated.v1"
+    )
+      throw new ClinicalFactError("invalid-fact");
+  }
+  if (kind !== "scribeDecision") return;
+  if (
+    !("sessionBinding" in entity) ||
+    !("items" in entity) ||
+    !("evidenceDigest" in entity) ||
+    entity.actorId !== actor
+  )
+    throw new ClinicalFactError("invalid-fact");
+  const insertion = entity.items.some((i) => i.insertion !== null);
+  if (
+    new Set(entity.items.map((i) => i.claimId)).size !== entity.items.length ||
+    entity.items.some(
+      (i) =>
+        (i.action === "reject") !== (i.insertion === null) ||
+        (i.action !== "reject" && (i.support !== "supported" || !i.evidence.length)) ||
+        (i.action === "accept" && i.insertion?.digest !== i.proposedDigest),
+    )
+  )
+    throw new ClinicalFactError("invalid-fact");
+  if (!previous) {
+    if (
+      event !== "ScribeDecisionReviewed.v1" ||
+      entity.recordedRevision ||
+      entity.recordedSnapshotDigest ||
+      entity.status !== (insertion ? "draft_only" : "reviewed_only")
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  if (
+    event !== "ScribeDecisionRecorded.v1" ||
+    !insertion ||
+    !entity.recordingRoom ||
+    !entity.recordedRevision ||
+    !entity.recordedSnapshotDigest ||
+    entity.status !== "recorded" ||
+    !("sessionBinding" in previous.entity) ||
+    !("items" in previous.entity) ||
+    !("evidenceDigest" in previous.entity) ||
+    previous.entity.status !== "draft_only"
+  )
+    throw new ClinicalFactError("invalid-fact");
+  const { recordedRevision: _revision, recordedSnapshotDigest: _snapshot, ...fields } = entity;
+  if (
+    !Schema.toEquivalence(clinicalRecordDefinitions.scribeDecision.schema)(
+      { ...fields, status: "draft_only" },
+      previous.entity,
+    )
+  )
+    throw new ClinicalFactError("invalid-fact");
 }

@@ -101,6 +101,27 @@ describe("shared calculator components", () => {
     );
     expect(incompleteHtml).toContain('aria-label="Dados incompletos"');
 
+    const longIncompleteReason =
+      "Preencha todos os parâmetros. Se uma medida não puder ser obtida, documente incompleto.";
+    const longIncompleteHtml = renderToStaticMarkup(
+      createElement(SimpleCalculatorApp, {
+        meta: metadata,
+        fields: [
+          { kind: "number", name: "a", label: "A" },
+          { kind: "number", name: "b", label: "B" },
+          { kind: "number", name: "c", label: "C" },
+          { kind: "number", name: "d", label: "D" },
+          { kind: "number", name: "e", label: "E" },
+        ],
+        invalidReason: longIncompleteReason,
+        parseInput: () => ({ input: null, status: "incomplete" as const, fieldErrors: {} }),
+        evaluateAsync: async () => {
+          throw new Error("must not evaluate incomplete long form");
+        },
+      }),
+    );
+    expect(longIncompleteHtml).toContain(longIncompleteReason);
+
     const pendingHtml = renderToStaticMarkup(
       createElement(SimpleCalculatorApp, {
         meta: metadata,

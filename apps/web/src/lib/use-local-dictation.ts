@@ -1,29 +1,37 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 type DictationState = "idle" | "checking" | "listening" | "unsupported" | "error";
 
-export function useLocalDictation(enabled = true) {
+export function useLocalDictation(enabled: boolean | string = true) {
   const [state, setState] = useState<DictationState>("idle");
   const current = useRef<SpeechRecognition | null>(null);
 
-  useEffect(() => {
+  const authority = useRef<boolean | string>(false);
+  useLayoutEffect(() => {
+    authority.current = enabled;
     if (!enabled) return undefined;
     return () => {
+      authority.current = false;
       const instance = current.current;
       current.current = null;
       if (instance) {
-        instance.stop();
+        // A permission change can occur while the local language check is pending.
+        try {
+          instance.stop();
+        } catch {
+          /* recognition has not started */
+        }
         setState("idle");
       }
     };
   }, [enabled]);
 
   async function toggle(onResult: (text: string) => void) {
+    if (!enabled || authority.current !== enabled) return;
     if (current.current) {
       current.current.stop();
       return;
     }
-    if (!enabled) return;
     const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
     if (!Recognition?.available) {
       setState("unsupported");

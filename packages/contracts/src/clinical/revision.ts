@@ -1,19 +1,25 @@
+import { documentHeadSchema } from "./document-identity";
 import { Struct, Schema } from "effect";
 import { idSchema, isoDateTimeSchema, jsonValueSchema } from "../shared";
 
 const revisionEntityTypeSchema = Schema.Literals([
   "consultation",
+  "encounterDocument",
   "prescription",
   "examRequest",
+  "examOrderItem",
   "medicalCertificate",
   "clinicalSummary",
   "patientSafetyEntry",
+  "patientCarePlan",
   "labResult",
+  "vitalSigns",
   "patient",
 ]);
 
 export const clinicalRevisionSchema = Schema.Struct({
   id: idSchema,
+  sourceHead: Schema.optionalKey(documentHeadSchema),
   entityType: revisionEntityTypeSchema,
   entityId: Schema.String,
   patientId: Schema.NullOr(idSchema),

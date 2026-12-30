@@ -1,6 +1,7 @@
+import { useChartCommitGuard } from "./chart-commit-guard";
 import type { SafetyAlert } from "@pluma/contracts/rx/proposal";
 import type { ReactNode } from "react";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { ActivityIcon, Button, Field, Textarea } from "../../components/ui/primitives";
 import { useDialogFocus } from "../../components/use-dialog-focus";
@@ -19,6 +20,7 @@ export function EmissionReviewDialog({
   blocked = false,
   acknowledged = false,
   acknowledgementReason = "",
+  decisionLocked = false,
   pending,
   error,
   onAcknowledged,
@@ -35,6 +37,7 @@ export function EmissionReviewDialog({
   blocked?: boolean;
   acknowledged?: boolean;
   acknowledgementReason?: string;
+  decisionLocked?: boolean;
   pending: boolean;
   error: Error | null;
   onAcknowledged?: (checked: boolean) => void;
@@ -43,6 +46,18 @@ export function EmissionReviewDialog({
   onConfirm: () => void;
   confirmLabel: string;
 }) {
+  const guard = useChartCommitGuard();
+  const [reviewGuard] = useState(() => guard);
+  const [contextChanged, setContextChanged] = useState(false);
+  const confirm = () => {
+    try {
+      reviewGuard();
+    } catch {
+      setContextChanged(true);
+      return;
+    }
+    onConfirm();
+  };
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const needsOverride = warnings.length > 0;
@@ -109,6 +124,7 @@ export function EmissionReviewDialog({
               <label className="flex items-start gap-2 font-medium">
                 <input
                   checked={acknowledged}
+                  disabled={decisionLocked || pending}
                   className="mt-1 size-4"
                   type="checkbox"
                   onChange={(event) => onAcknowledged?.(event.target.checked)}
@@ -118,11 +134,17 @@ export function EmissionReviewDialog({
               <Field label="Motivo da decisão clínica">
                 <Textarea
                   value={acknowledgementReason}
+                  disabled={decisionLocked || pending}
                   onChange={(event) => onAcknowledgementReason?.(event.target.value)}
                 />
               </Field>
             </div>
           ) : null}
+          {contextChanged && (
+            <p role="alert" className="mt-4 text-sm text-clinical-danger-ink">
+              O atendimento mudou. Volte ao formulário e revise novamente.
+            </p>
+          )}
           {error ? (
             <p className="mt-4 text-sm text-clinical-danger-ink" role="alert">
               {error.message}
@@ -134,7 +156,7 @@ export function EmissionReviewDialog({
             Voltar e corrigir
           </Button>
           {blocked ? null : (
-            <Button disabled={!canConfirm || pending} onClick={onConfirm}>
+            <Button disabled={!canConfirm || pending || contextChanged} onClick={confirm}>
               {pending ? (
                 <>
                   <ActivityIcon kind="process" size={16} className="text-current" />

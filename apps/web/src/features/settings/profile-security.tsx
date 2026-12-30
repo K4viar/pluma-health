@@ -1,16 +1,28 @@
+import {
+  initialProfessionalDocumentProfileForm,
+  readProfessionalDocumentProfileForm,
+  professionalCrmUfs,
+} from "@pluma/contracts/clinical/document-identity";
 import type { UserSession } from "@pluma/contracts/auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, Field, Input, Panel } from "../../components/ui/primitives";
+import { Button, Field, Input, Panel, Select } from "../../components/ui/primitives";
 import { changePassword, queryKeys, removeMyPin, setMyPin, updateMyProfile } from "../../lib/api";
 import { nativeKeys } from "../../lib/native-private-state";
 import { useWebSocketStatus } from "../websocket";
+import { useToast } from "@pluma/ui";
+import { ErrorNotice } from "../ui-feedback";
+import { settingsRoles } from "./users-panel";
 
 export function MyProfilePanel({ user }: { user: UserSession }) {
   const client = useQueryClient();
+  const { toast } = useToast();
   const [name, setName] = useState(user.name);
   const [crm, setCrm] = useState(user.crm ?? "");
   const [specialty, setSpecialty] = useState(user.specialty ?? "");
+  const [documentProfile, setDocumentProfile] = useState(() =>
+    initialProfessionalDocumentProfileForm(user.professionalDocumentProfile),
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -18,8 +30,10 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
         name: name.trim(),
         crm: crm.trim() || null,
         specialty: specialty.trim() || null,
+        professionalDocumentProfile: readProfessionalDocumentProfileForm(documentProfile),
       }),
     onSuccess: async () => {
+      toast({ title: "Perfil atualizado.", tone: "success" });
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.session }),
         client.invalidateQueries({ queryKey: queryKeys.authProfiles }),
@@ -32,7 +46,8 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
     <Panel>
       <h2 className="text-lg font-semibold">Meu perfil clínico</h2>
       <p className="mt-1 text-sm text-clinical-muted">
-        Dados locais exibidos na seleção de perfil e no cabeçalho do sistema.
+        Perfil de acesso:{" "}
+        {settingsRoles.find((role) => role.value === user.role)?.label ?? user.role}
       </p>
       <form
         className="mt-4 grid gap-4"
@@ -54,28 +69,132 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
           <Field label="CRM / UF">
             <Input
               maxLength={120}
-              placeholder="CRM/SP 123456"
-              value={crm}
+              placeholder="Ex.: CRM/SP 000000"
+              value={
+                documentProfile.enabled
+                  ? [documentProfile.crmUf, documentProfile.crmNumber].filter(Boolean).join(" ")
+                  : crm
+              }
+              disabled={documentProfile.enabled}
               onChange={(event) => setCrm(event.target.value)}
             />
           </Field>
           <Field label="Especialidade">
             <Input
               maxLength={120}
-              placeholder="Clínica Médica"
+              placeholder="Ex.: Cardiologia"
               value={specialty}
               onChange={(event) => setSpecialty(event.target.value)}
             />
           </Field>
         </div>
-        {mutation.error ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
+        <fieldset className="grid gap-3 rounded border border-clinical-border p-3">
+          <legend className="text-sm font-semibold">Identificação para documentos médicos</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={documentProfile.enabled}
+              onChange={(event) =>
+                setDocumentProfile((p) => ({ ...p, enabled: event.target.checked }))
+              }
+            />
+            Informar e confirmar meu perfil profissional
+          </label>
+          <p className="text-xs text-clinical-muted">
+            Dados autodeclarados; o Pluma não verifica a inscrição no conselho. Sem esse perfil, o
+            registro clínico interno permanece disponível.
           </p>
-        ) : null}
-        {mutation.isSuccess ? (
-          <output className="block text-sm text-clinical-primary">Perfil atualizado.</output>
-        ) : null}
+          {documentProfile.enabled && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Número do CRM">
+                  <Input
+                    required
+                    value={documentProfile.crmNumber}
+                    inputMode="numeric"
+                    onChange={(event) =>
+                      setDocumentProfile((p) => ({ ...p, crmNumber: event.target.value }))
+                    }
+                  />
+                </Field>
+                <Field label="UF do CRM">
+                  <Select
+                    required
+                    value={documentProfile.crmUf}
+                    onChange={(event) =>
+                      setDocumentProfile((p) => ({ ...p, crmUf: event.target.value }))
+                    }
+                  >
+                    <option value="">Selecionar</option>
+                    {professionalCrmUfs.map((uf) => (
+                      <option key={uf} value={uf}>
+                        {uf}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <Field label="RQE">
+                <Select
+                  required
+                  value={documentProfile.rqeStatus}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "" || value === "number" || value === "none_declared")
+                      setDocumentProfile((p) => ({ ...p, rqeStatus: value }));
+                  }}
+                >
+                  <option value="">Conferir</option>
+                  <option value="number">Possuo RQE</option>
+                  <option value="none_declared">Não possuo RQE para informar</option>
+                </Select>
+              </Field>
+              {documentProfile.rqeStatus === "number" && (
+                <Field label="Número do RQE">
+                  <Input
+                    required
+                    inputMode="numeric"
+                    value={documentProfile.rqeNumber}
+                    onChange={(event) =>
+                      setDocumentProfile((p) => ({ ...p, rqeNumber: event.target.value }))
+                    }
+                  />
+                </Field>
+              )}
+              <Field label="Telefone profissional">
+                <Input
+                  type="tel"
+                  value={documentProfile.phone}
+                  onChange={(event) =>
+                    setDocumentProfile((p) => ({ ...p, phone: event.target.value }))
+                  }
+                />
+              </Field>
+              <Field label="E-mail profissional">
+                <Input
+                  type="email"
+                  value={documentProfile.email}
+                  onChange={(event) =>
+                    setDocumentProfile((p) => ({ ...p, email: event.target.value }))
+                  }
+                />
+              </Field>
+              <Field label="Endereço profissional">
+                <Input
+                  required
+                  value={documentProfile.address}
+                  onChange={(event) =>
+                    setDocumentProfile((p) => ({ ...p, address: event.target.value }))
+                  }
+                />
+              </Field>
+            </>
+          )}
+        </fieldset>
+        <ErrorNotice
+          error={mutation.error}
+          message="Não foi possível concluir a alteração. Confira os dados e tente novamente."
+        />
         <div>
           <Button type="submit" disabled={mutation.isPending || name.trim().length < 2}>
             Salvar perfil
@@ -88,6 +207,7 @@ export function MyProfilePanel({ user }: { user: UserSession }) {
 
 export function MyPinPanel({ user }: { user: UserSession }) {
   const client = useQueryClient();
+  const { toast } = useToast();
   const [currentPassword, setCurrentPassword] = useState("");
   const [pin, setPin] = useState("");
   const [removePassword, setRemovePassword] = useState("");
@@ -102,7 +222,10 @@ export function MyPinPanel({ user }: { user: UserSession }) {
   const setMutation = useMutation({
     gcTime: 0,
     mutationFn: () => setMyPin(currentPassword, pin),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      toast({ title: "PIN rápido atualizado.", tone: "success" });
+      await refresh();
+    },
     onSettled: () => {
       setCurrentPassword("");
       setPin("");
@@ -112,7 +235,10 @@ export function MyPinPanel({ user }: { user: UserSession }) {
   const removeMutation = useMutation({
     gcTime: 0,
     mutationFn: () => removeMyPin(removePassword),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      toast({ title: "PIN rápido removido.", tone: "success" });
+      await refresh();
+    },
     onSettled: () => setRemovePassword(""),
   });
 
@@ -199,23 +325,18 @@ export function MyPinPanel({ user }: { user: UserSession }) {
           </Button>
         </form>
       ) : null}
-      {setMutation.error || removeMutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-          {(setMutation.error ?? removeMutation.error)?.message}
-        </p>
-      ) : null}
-      {setMutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-clinical-primary">PIN rápido atualizado.</output>
-      ) : null}
-      {removeMutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-clinical-primary">PIN rápido removido.</output>
-      ) : null}
+      <ErrorNotice
+        error={setMutation.error ?? removeMutation.error}
+        message="Não foi possível alterar o PIN rápido. Confira a senha e tente novamente."
+        className="mt-3"
+      />
     </Panel>
   );
 }
 
 export function MyPasswordPanel() {
   const { renewSession } = useWebSocketStatus();
+  const { toast } = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -223,6 +344,7 @@ export function MyPasswordPanel() {
   const mutation = useMutation({
     gcTime: 0,
     mutationFn: () => renewSession(() => changePassword(current, next)),
+    onSuccess: () => toast({ title: "Senha do perfil alterada.", tone: "success" }),
     onSettled: () => {
       setCurrent("");
       setNext("");
@@ -253,7 +375,7 @@ export function MyPasswordPanel() {
             onChange={(event) => setCurrent(event.target.value)}
           />
         </Field>
-        <Field label="Nova senha">
+        <Field label="Nova senha (mínimo 8 caracteres)">
           <Input
             type="password"
             autoComplete="new-password"
@@ -279,16 +401,10 @@ export function MyPasswordPanel() {
           </Button>
         </div>
       </form>
-      {mutation.error ? (
-        <p role="alert" className="mt-3 text-sm text-clinical-danger-ink">
-          {mutation.error.message}
-        </p>
-      ) : null}
-      {mutation.isSuccess ? (
-        <output className="block mt-3 text-sm text-clinical-primary">
-          Senha do perfil alterada.
-        </output>
-      ) : null}
+      <ErrorNotice
+        error={mutation.error}
+        message="Não foi possível concluir a alteração. Confira os dados e tente novamente."
+      />
     </Panel>
   );
 }

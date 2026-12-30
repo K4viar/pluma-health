@@ -7,10 +7,26 @@ import type { Page } from "@playwright/test";
 import { readImageProof } from "../../packages/vault-store/src/image-proof";
 import { cloneStressClinic, sha256File } from "../seed/stress-files";
 import type { ChaoticClinicManifest } from "../seed/contract";
+import {
+  measureVaultStorageFootprint,
+  percentile,
+  unlockBudgetsMs,
+  type VaultStorageFootprint,
+} from "./budgets";
 import { click } from "./interactions";
 import { inspectPackagedClinic, launchPackagedClinic } from "./packaged-clinic";
+import { sampleProcessMemory } from "./ui";
 
-const budgetMs = 5_000;
+const budgetMs = unlockBudgetsMs.firstOpenMaxMs;
+
+function summarizeTimings(values: readonly number[]) {
+  const sorted = values.toSorted((a, b) => a - b);
+  return {
+    p50Ms: percentile(sorted, 0.5),
+    p95Ms: percentile(sorted, 0.95),
+    maxMs: sorted.at(-1) ?? null,
+  };
+}
 
 function publicationProof(vaultPath: string) {
   using sqlite = new Database(vaultPath, { readonly: true, strict: true });
@@ -20,7 +36,7 @@ function publicationProof(vaultPath: string) {
 }
 
 async function measureOpen(page: Page, manifest: ChaoticClinicManifest) {
-  const button = page.getByRole("button", { name: "Abrir cofre", exact: true });
+  const button = page.getByRole("button", { name: "Destrancar cofre", exact: true });
   const admin = manifest.accounts.admin;
   const group = '[role="radiogroup"][aria-label="Perfis locais"]';
   const times: number[] = [];
@@ -65,12 +81,12 @@ async function enterDashboard(page: Page, manifest: ChaoticClinicManifest) {
   await page.getByLabel("Senha do perfil", { exact: true }).fill(admin.password);
   const submittedAt = performance.now();
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  const searchTrigger = page.getByRole("button", { name: "Buscar", exact: true });
+  const searchTrigger = page.getByRole("button", { name: /^Buscar(?: Ctrl\+K)?$/u });
   await searchTrigger.waitFor();
   const patient = manifest.patients[0]!;
   await searchTrigger.click();
   const patientSearch = page.getByRole("combobox", {
-    name: "Buscar páginas, pacientes e ações",
+    name: "Buscar páginas, pacientes, calculadoras e ações",
   });
   await patientSearch.waitFor();
   await page.keyboard.insertText(patient.cpf);
@@ -117,6 +133,10 @@ async function run() {
   let electronVersion: string | undefined;
   let patients: number | undefined;
   const startedAt = new Date().toISOString();
+  const cpuStart = process.cpuUsage();
+  let peakRssBytes = process.memoryUsage.rss();
+  let rssScope: "runner-only" | "electron-and-server-plus-runner" = "runner-only";
+  let lastStorage: VaultStorageFootprint | null = null;
   const sameClinic = values["same-clinic"];
   const workspace = mkdtempSync(join(dirname(dirname(source)), ".pluma-unlock-"));
   let workingCopy: Awaited<ReturnType<typeof cloneStressClinic>> | undefined;
@@ -154,6 +174,10 @@ async function run() {
             closeMs: null as number | null,
           };
           samples.push(sample);
+          const runnerRss = process.memoryUsage.rss();
+          const processMem = await sampleProcessMemory(app).catch(() => null);
+          if (processMem) rssScope = "electron-and-server-plus-runner";
+          peakRssBytes = Math.max(peakRssBytes, runnerRss + (processMem?.totalRssBytes ?? 0));
           process.stderr.write(
             `Abertura ${index}/${count}: ${Math.round(sample.clickToProfileMs)} ms\n`,
           );
@@ -179,6 +203,7 @@ async function run() {
         const closing = performance.now();
         await app.close();
         if (samples.length === index) samples[index - 1]!.closeMs = performance.now() - closing;
+        lastStorage = measureVaultStorageFootprint(vaultPath);
       }
       if (existsSync(vaultPath + ".verified"))
         throw new Error("O fechamento criou um selo externo .verified.");
@@ -207,23 +232,36 @@ async function run() {
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
-  const maxMs = samples.length
-    ? Math.max(...samples.map((sample) => sample.clickToProfileMs))
-    : null;
-  const maxLaunchToProfileMs = samples.length
-    ? Math.max(...samples.map((sample) => sample.launchToProfileMs))
-    : null;
+  const cpuDelta = process.cpuUsage(cpuStart);
+  const clickStats = summarizeTimings(samples.map((sample) => sample.clickToProfileMs));
+  const launchStats = summarizeTimings(samples.map((sample) => sample.launchToProfileMs));
+  const dashboardStats = summarizeTimings(
+    samples
+      .map((sample) => sample.signInToUsableDashboardMs)
+      .filter((value): value is number => value !== null),
+  );
+  const maxMs = clickStats.maxMs;
+  const maxLaunchToProfileMs = launchStats.maxMs;
   const passed =
     samples.length === count &&
     errors.length === 0 &&
     maxMs !== null &&
     maxMs <= budgetMs &&
+    (clickStats.p95Ms === null || clickStats.p95Ms <= unlockBudgetsMs.p95Ms) &&
     (!values["first-open"] || (maxLaunchToProfileMs !== null && maxLaunchToProfileMs <= budgetMs));
   const report = {
     startedAt,
     platform: process.platform,
     arch: process.arch,
-    cpu: cpus()[0]?.model,
+    cpuModel: cpus()[0]?.model,
+    cpu: {
+      userMs: cpuDelta.user / 1_000,
+      systemMs: cpuDelta.system / 1_000,
+    },
+    peakRssBytes,
+    rssScope,
+    storage: lastStorage,
+    runMode: values["first-open"] ? "cold" : "warm",
     buildVersion,
     electronVersion,
     serverSha256,
@@ -236,7 +274,12 @@ async function run() {
     requestedSamples: count,
     budgetMs,
     maxMs,
+    p50Ms: clickStats.p50Ms,
+    p95Ms: clickStats.p95Ms,
     maxLaunchToProfileMs,
+    clickToProfile: clickStats,
+    launchToProfile: launchStats,
+    signInToUsableDashboard: dashboardStats,
     passed,
     samples,
     errors,

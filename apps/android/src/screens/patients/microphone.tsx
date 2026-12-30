@@ -13,6 +13,7 @@ import { Row } from "../controls";
 import { useEncounterLink, useNeedsTranscription } from "./capture";
 import { formatDuration, useSyncedDuration } from "./remote-mic-bar";
 import { VoiceLevelMeter } from "./voice-meter";
+import { Skeleton } from "../../skeleton";
 
 export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   const { colors } = useTheme();
@@ -104,11 +105,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
   if (!canWrite) {
     return (
-      <Screen
-        title="Função Microfone"
-        icon="mic"
-        subtitle="Use o celular como microfone da consulta aberta."
-      >
+      <Screen title="Microfone" hideTitle icon="mic">
         <Banner tone="warning">
           Somente perfis com permissão de atendimento clínico podem gravar áudio da consulta.
         </Banner>
@@ -179,12 +176,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
         : colors.primary;
 
   return (
-    <Screen
-      title="Função Microfone"
-      hideHeader={inProgress.length > 0 || Boolean(boundEncounter)}
-      icon="mic"
-      subtitle="Abra uma consulta no computador para começar a gravar."
-    >
+    <Screen title="Microfone" hideTitle icon="mic">
       {activeQuery.error ? (
         <Section>
           <Banner tone="danger">{activeQuery.error.message}</Banner>
@@ -218,9 +210,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
       {activeQuery.isPending && !boundEncounter ? (
         <Section>
-          <Message muted activity="ping">
-            Verificando consultas abertas…
-          </Message>
+          <Skeleton format="detail" />
         </Section>
       ) : null}
 
@@ -228,17 +218,24 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
         <>
           <Section title={boundEncounter.patientName} icon="clipboard-list">
             <View style={styles.badgeRow}>
-              <Badge
-                dot
-                activity={link.connection === "connected" ? undefined : "ping"}
-                tone={link.connection === "connected" ? "green" : "amber"}
-              >
-                {link.connection === "connected" ? "Sincronizado" : "Conectando…"}
-              </Badge>
-              <Badge tone={isFollowingFocused ? "green" : "blue"}>{sourceLabel}</Badge>
-              <Badge tone="slate">
-                {boundEncounter.modality === "telemedicine" ? "Telemedicina" : "Presencial"}
-              </Badge>
+              {link.connection === "connected" ? (
+                <Message muted>
+                  {`Sincronizado · ${sourceLabel} · ${
+                    boundEncounter.modality === "telemedicine" ? "Telemedicina" : "Presencial"
+                  }`}
+                </Message>
+              ) : (
+                <>
+                  <Badge dot activity="ping" tone="amber">
+                    Conectando…
+                  </Badge>
+                  <Message muted>
+                    {`${sourceLabel} · ${
+                      boundEncounter.modality === "telemedicine" ? "Telemedicina" : "Presencial"
+                    }`}
+                  </Message>
+                </>
+              )}
             </View>
             {boundEncounter.encounterTitle && boundEncounter.encounterTitle !== "Atendimento" && (
               <Message muted>{boundEncounter.encounterTitle}</Message>
@@ -302,11 +299,13 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                   onPress={() => open({ name: "settings", section: "ai" })}
                 />
               )}
-              {localBusy ? (
-                <Text style={[styles.frameMeta, { color: colors.muted }]}>
-                  {`${voiceState.acked} quadros confirmados · ${voiceState.queued} na fila`}
-                </Text>
-              ) : null}
+              <Text style={[styles.frameMeta, { color: colors.muted }]}>
+                {localBusy
+                  ? voiceState.queued > 20
+                    ? "Envio do áudio atrasado — verifique a conexão"
+                    : "Áudio conectado"
+                  : " "}
+              </Text>
               <VoiceLevelMeter
                 active={voiceState.phase === "recording" || remoteActive}
                 level={
@@ -378,7 +377,6 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
 
           <Section
             title="Últimas falas transcritas"
-            description="Prévia compacta sincronizada com o prontuário."
             icon="file-text"
             action={
               allFinals.length > 3 ? (
@@ -415,7 +413,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
               <Message muted>
                 {voiceState.phase === "recording" || remoteActive
                   ? "Aguardando as primeiras falas da consulta…"
-                  : "As últimas falas transcritas aparecerão aqui em prévia compacta e no prontuário ao mesmo tempo."}
+                  : "As últimas falas transcritas aparecerão aqui e no prontuário."}
               </Message>
             ) : null}
           </Section>
@@ -468,14 +466,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                 key={item.encounterId}
                 avatar={item.patientName}
                 title={item.patientName}
-                detail={focusHint}
-                badge={
-                  selected ? (
-                    <Badge tone="green">Conectada</Badge>
-                  ) : isFocused ? (
-                    <Badge tone="blue">Aberta</Badge>
-                  ) : undefined
-                }
+                detail={selected ? `${focusHint} · conectada` : focusHint}
                 last={index === inProgress.length - 1}
                 onPress={
                   selected || localBusy ? undefined : () => setPinnedEncounterId(item.encounterId)
@@ -509,7 +500,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  duration: { fontSize: 26, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  duration: {
+    fontSize: 26,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    minWidth: 76,
+    textAlign: "center",
+  },
   statusHeadline: { fontSize: 13, fontWeight: "600", textAlign: "center" },
-  frameMeta: { fontSize: 11, fontVariant: ["tabular-nums"] },
+  frameMeta: { fontSize: 11, fontVariant: ["tabular-nums"], minHeight: 14, textAlign: "center" },
 });

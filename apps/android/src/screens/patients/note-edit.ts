@@ -1,3 +1,4 @@
+import { yjsChildren } from "@pluma/client-runtime/realtime";
 import { plainTextRun, readClinicalTemplateField } from "@pluma/shared/rich-text";
 import {
   createRelativePositionFromTypeIndex,
@@ -276,6 +277,13 @@ function formattedBlock(text: string, format: NoteFormat) {
     wrapper.insert(0, [item]);
   }
   return wrapper;
+}
+
+export function appendReviewedTemplate(fragment: XmlFragment, nodes: readonly JsonValue[]) {
+  const blocks = yjsChildren(nodes);
+  if (!blocks.length || blocks.some((n) => n instanceof XmlText))
+    throw new Error("Modelo sem blocos válidos.");
+  edit(fragment, () => fragment.push(blocks));
 }
 
 export function appendNoteBlock(fragment: XmlFragment, text: string, format: NoteFormat) {

@@ -30,7 +30,11 @@ test("system snapshots support chunking, CAS, verified copies, closed handles an
   };
   const next = vault.replaceSystemState(initial.revision, value);
   expect(next).toBe(initial.revision + 1);
-  expect(vault.readSystemState()).toEqual({ revision: next, value });
+  expect(vault.readSystemState()).toEqual({
+    revision: next,
+    snapshotId: expect.any(String),
+    value,
+  });
 
   const copy = vault.createVerifiedCopy(directory);
   const restored = await openVault(copy.path, passphrase, { readonly: true });

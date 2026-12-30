@@ -10,6 +10,7 @@ import {
   SimpleCalculatorApp,
   leanFormLoader,
   useLeanDescriptor,
+  CalculatorLoadingPanel,
 } from "../../../../../shared/components/calculator/index";
 
 import { evaluateNewBallard } from "@pluma/medcalc-core/apps/neonatal-pediatrics/capurro-gestational-age/modes/new-ballard-score/calculate";
@@ -112,7 +113,7 @@ export default function App({ meta }: CalculatorAppProps) {
           }
         />
       ) : !fields ? (
-        <CalculatorEmptyState title={calculatorEmptyStateTitle2} />
+        <CalculatorLoadingPanel label="Carregando as opções do New Ballard" />
       ) : (
         <>
           <IllustratedOptions fields={fields} />
@@ -133,4 +134,3 @@ export default function App({ meta }: CalculatorAppProps) {
 const calculatorEmptyStateTitle = (
   <span role="alert">Não foi possível carregar as opções do New Ballard.</span>
 );
-const calculatorEmptyStateTitle2 = <output>Carregando as opções do New Ballard…</output>;

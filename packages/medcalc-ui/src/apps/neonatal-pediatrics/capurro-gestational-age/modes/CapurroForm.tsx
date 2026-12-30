@@ -13,6 +13,7 @@ import {
   CalculatorEmptyState,
   SimpleCalculatorApp,
   useLeanDescriptor,
+  CalculatorLoadingPanel,
 } from "../../../../shared/components/calculator/index";
 import type { FormInputResult } from "@pluma/medcalc-presentation";
 
@@ -62,7 +63,7 @@ export function CapurroForm<TInput>({
           }
         />
       ) : !definition ? (
-        <CalculatorEmptyState title={calculatorEmptyStateTitle2} />
+        <CalculatorLoadingPanel label="Carregando as opções de Capurro" />
       ) : (
         <SimpleCalculatorApp
           meta={meta}
@@ -80,4 +81,3 @@ export function CapurroForm<TInput>({
 const calculatorEmptyStateTitle = (
   <span role="alert">Não foi possível carregar as opções de Capurro.</span>
 );
-const calculatorEmptyStateTitle2 = <output>Carregando as opções de Capurro…</output>;

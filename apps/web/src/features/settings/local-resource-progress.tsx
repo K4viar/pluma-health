@@ -32,36 +32,47 @@ export function LocalResourceProgress({
   cancelling: boolean;
   batch?: boolean;
 }) {
+  const cancellable =
+    ["preparing", "downloading", "verifying", "extracting", "installing"].includes(job.phase) ||
+    (batch && job.phase === "testing");
+  const determinate = job.phase === "downloading" && job.totalBytes > 0;
+  // Fixed structure in every phase (phase -> bar -> detail -> cancel) with
+  // reserved heights, so phase changes never move the controls below.
   return (
-    <div className="grid gap-1.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle/75 p-3 text-sm">
+    <div className="grid min-h-40 content-start gap-1.5 rounded-lg border border-clinical-border bg-clinical-surface-subtle/75 p-3 text-sm">
+      <div className="flex min-h-7 items-center">
+        {job.phase === "failed" ? (
+          <output className="font-medium text-clinical-danger-ink">{phases[job.phase]}</output>
+        ) : (
+          <LoadingNotice
+            kind={
+              job.phase === "downloading"
+                ? "download"
+                : job.phase === "installing" || job.phase === "removing"
+                  ? "process"
+                  : job.phase === "testing"
+                    ? "ping"
+                    : "load"
+            }
+            size={22}
+            className="font-medium text-clinical-text"
+          >
+            {phases[job.phase]}
+          </LoadingNotice>
+        )}
+      </div>
       {job.phase === "failed" ? (
-        <output className="font-medium text-clinical-danger-ink">{phases[job.phase]}</output>
+        <div aria-hidden="true" className="h-2" />
       ) : (
-        <LoadingNotice
-          kind={
-            job.phase === "downloading"
-              ? "download"
-              : job.phase === "installing" || job.phase === "removing"
-                ? "process"
-                : job.phase === "testing"
-                  ? "ping"
-                  : "load"
-          }
-          size={22}
-          className="font-medium text-clinical-text"
-        >
-          {phases[job.phase]}
-        </LoadingNotice>
+        <progress
+          aria-label={determinate ? "Progresso do download" : phases[job.phase]}
+          className="h-2 w-full accent-clinical-primary motion-safe:[&::-webkit-progress-value]:transition-[width] motion-safe:[&::-webkit-progress-value]:duration-200"
+          {...(determinate ? { max: job.totalBytes, value: job.completedBytes } : {})}
+        />
       )}
-      {job.phase === "downloading" && job.totalBytes > 0 && (
-        <>
-          <progress
-            aria-label="Progresso do download"
-            className="w-full accent-clinical-primary motion-safe:[&::-webkit-progress-value]:transition-[width] motion-safe:[&::-webkit-progress-value]:duration-200"
-            max={job.totalBytes}
-            value={job.completedBytes}
-          />
-          <div className="flex flex-wrap justify-between gap-x-3 text-xs text-clinical-muted tabular-nums">
+      <div className="flex min-h-5 flex-wrap justify-between gap-x-3 text-xs text-clinical-muted tabular-nums">
+        {determinate ? (
+          <>
             <span>
               {dataSize(job.completedBytes)} de {dataSize(job.totalBytes)} (
               {Math.floor((job.completedBytes / job.totalBytes) * 100)}%)
@@ -79,37 +90,28 @@ export function LocalResourceProgress({
                   : ""}
               </span>
             )}
-          </div>
-        </>
-      )}
-      {["preparing", "downloading", "verifying", "extracting", "installing"].includes(job.phase) ||
-      (batch && job.phase === "testing") ? (
-        <Button variant="secondary" disabled={cancelling} onClick={cancel}>
-          {cancelling
-            ? "Cancelando…"
-            : job.phase === "testing"
-              ? "Encerrar após este teste"
-              : job.phase === "downloading"
-                ? batch
-                  ? "Cancelar download e fila"
-                  : "Cancelar download"
-                : batch
-                  ? "Cancelar instalação e fila"
-                  : "Cancelar instalação"}
-        </Button>
-      ) : null}
-      {(job.phase === "verifying" || job.phase === "extracting") && (
-        <progress aria-label={phases[job.phase]} className="w-full accent-clinical-primary" />
-      )}
-      {job.phase === "installing" && (
-        <>
-          <progress
-            aria-label="Instalando dependências"
-            className="w-full accent-clinical-primary"
-          />
-          <p>O download de dependências pode variar em tamanho e duração.</p>
-        </>
-      )}
+          </>
+        ) : job.phase === "installing" ? (
+          <span>O download de dependências pode variar em tamanho e duração.</span>
+        ) : null}
+      </div>
+      <div className="flex min-h-11 items-center">
+        {cancellable ? (
+          <Button variant="secondary" disabled={cancelling} onClick={cancel}>
+            {cancelling
+              ? "Cancelando…"
+              : job.phase === "testing"
+                ? "Encerrar após este teste"
+                : job.phase === "downloading"
+                  ? batch
+                    ? "Cancelar download e fila"
+                    : "Cancelar download"
+                  : batch
+                    ? "Cancelar instalação e fila"
+                    : "Cancelar instalação"}
+          </Button>
+        ) : null}
+      </div>
       {job.message && (
         <p
           role={job.phase === "failed" ? "alert" : "status"}

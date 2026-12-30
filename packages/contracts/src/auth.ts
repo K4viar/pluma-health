@@ -1,3 +1,4 @@
+import { professionalDocumentProfileSchema } from "./clinical/document-identity";
 import { Struct, Schema } from "effect";
 import { ActorIdString, UrlString } from "./schema";
 import { isoDateTimeSchema } from "./shared";
@@ -13,6 +14,8 @@ const optionalEmailSchema = Schema.String.check(
 const optionalProfileText = Schema.NullOr(Schema.Trim.check(Schema.isMaxLength(120)));
 
 export const userSessionSchema = Schema.Struct({
+  professionalDocumentProfile: Schema.optionalKey(Schema.NullOr(professionalDocumentProfileSchema)),
+  documentProfileRevision: Schema.optionalKey(Schema.NonEmptyString),
   id: Schema.String,
   name: Schema.String,
   email: optionalEmailSchema,
@@ -81,6 +84,7 @@ export const updateUserRoleInputSchema = Schema.Struct({
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export const updateMyProfileInputSchema = Schema.Struct({
+  professionalDocumentProfile: Schema.optionalKey(Schema.NullOr(professionalDocumentProfileSchema)),
   name: Schema.optional(Schema.Trim.check(Schema.isMinLength(2), Schema.isMaxLength(120))),
   crm: Schema.optional(optionalProfileText),
   specialty: Schema.optional(optionalProfileText),

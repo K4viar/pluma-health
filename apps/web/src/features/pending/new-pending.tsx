@@ -1,9 +1,14 @@
 import type { PendingItem } from "@pluma/contracts/clinical/workspace-ops";
 import { Dialog, useToast } from "@pluma/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DiscardConfirmation } from "../../components/discard-confirmation";
+import { discardDecision } from "../../components/modal-discard";
+import { parseLocalDateTime } from "@pluma/medcalc-ui/shared/utils/dateInputMask";
+import { CalculatorDateTimeInput } from "@pluma/medcalc-ui/shared/components/calculator/CalculatorDateTimeInput.tsx";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import { workspaceApi, workspaceKey } from "../../lib/api/workspace-ops";
+import { ErrorNotice } from "../ui-feedback";
 
 export const areas = {
   clinical: "Clínico",
@@ -26,6 +31,24 @@ export function NewPending({
   const [area, setArea] = useState<PendingItem["area"]>("clinical");
   const [priority, setPriority] = useState<PendingItem["priority"]>("medium");
   const [dueAt, setDueAt] = useState("");
+  const deadline = parseLocalDateTime(dueAt);
+  const invalidDeadline = Boolean(dueAt && !deadline);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const returnFormFocus = useRef(false);
+  useEffect(() => {
+    if (!confirmingDiscard && returnFormFocus.current) {
+      returnFormFocus.current = false;
+      titleInputRef.current?.focus();
+    }
+  }, [confirmingDiscard]);
+  const continueEditing = () => {
+    returnFormFocus.current = true;
+    setConfirmingDiscard(false);
+  };
+  const dirty = Boolean(
+    title || description || dueAt || area !== "clinical" || priority !== "medium",
+  );
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: () =>
@@ -35,7 +58,7 @@ export function NewPending({
         description: description.trim(),
         area,
         priority,
-        dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+        dueAt: deadline?.toISOString() ?? null,
       }),
     onSuccess: () => {
       toast({ title: "Pendência criada.", tone: "success" });
@@ -48,31 +71,40 @@ export function NewPending({
       open
       title="Nova pendência"
       onClose={() => {
-        if (!save.isPending) onClose();
+        if (confirmingDiscard) continueEditing();
+        else if (discardDecision({ dirty, busy: save.isPending }) === "confirm-discard")
+          setConfirmingDiscard(true);
+        else if (!save.isPending) onClose();
       }}
     >
+      {confirmingDiscard ? (
+        <div className="p-5">
+          <DiscardConfirmation onContinue={continueEditing} onDiscard={onClose} />
+        </div>
+      ) : null}
       <form
-        className="grid gap-4 p-5"
+        className={confirmingDiscard ? "hidden" : "grid gap-4 p-5"}
         onSubmit={(event) => {
           event.preventDefault();
-          if (title.trim() && !save.isPending) save.mutate();
+          if (title.trim() && !invalidDeadline && !save.isPending) save.mutate();
         }}
       >
         <fieldset disabled={save.isPending} className="grid gap-4">
           {patient ? (
-            <p className="rounded-md border border-clinical-border p-2 text-sm">
-              <strong>Paciente:</strong> {patient.fullName}
+            <p className="text-sm text-clinical-muted">
+              Paciente: <span className="font-medium text-clinical-text">{patient.fullName}</span>
             </p>
           ) : null}
           <Field label="Título">
             <Input
+              ref={titleInputRef}
               required
               value={title}
               maxLength={200}
               onChange={(event) => setTitle(event.target.value)}
             />
           </Field>
-          <Field label="Motivo">
+          <Field label="Motivo (opcional)">
             <Textarea
               value={description}
               maxLength={2000}
@@ -117,17 +149,37 @@ export function NewPending({
               </Select>
             </Field>
           </div>
-          <Field label="Prazo">
-            <Input
-              type="datetime-local"
-              value={dueAt}
-              onChange={(event) => setDueAt(event.target.value)}
-            />
-          </Field>
-          {save.error && <p role="alert">{save.error.message}</p>}
-          <Button type="submit" disabled={!title.trim() || save.isPending}>
-            {save.isPending ? "Criando…" : "Criar pendência"}
-          </Button>
+          <CalculatorDateTimeInput
+            label="Prazo (opcional)"
+            value={dueAt}
+            onChange={setDueAt}
+            error={
+              invalidDeadline
+                ? "Informe uma data e hora válidas ou deixe o prazo em branco."
+                : undefined
+            }
+          />
+          <ErrorNotice
+            error={save.error}
+            message="Não foi possível criar a pendência. Confira os campos e tente novamente."
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={save.isPending}
+              onClick={() => {
+                if (discardDecision({ dirty, busy: save.isPending }) === "confirm-discard")
+                  setConfirmingDiscard(true);
+                else if (!save.isPending) onClose();
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={!title.trim() || invalidDeadline || save.isPending}>
+              {save.isPending ? "Criando…" : "Criar pendência"}
+            </Button>
+          </div>
         </fieldset>
       </form>
     </Dialog>

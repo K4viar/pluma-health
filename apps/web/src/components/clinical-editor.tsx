@@ -1,3 +1,4 @@
+import { useClinicalMacros } from "../lib/use-clinical-macros";
 import type { RichTextContent } from "@pluma/contracts/consultation";
 import {
   clinicalFontSizes,
@@ -6,7 +7,6 @@ import {
   clinicalHighlights,
   clinicalTypographyStyle,
   clinicalTemplatePolicyBlocks,
-  countClinicalTemplateFields,
   readClinicalTemplateField,
   richTextToPlainText,
 } from "@pluma/shared/rich-text";
@@ -14,7 +14,15 @@ import { Collaboration, isChangeOrigin } from "@tiptap/extension-collaboration";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
-import { EditorContent, Extension, Mark, Node, useEditor, useEditorState } from "@tiptap/react";
+import {
+  EditorContent,
+  Extension,
+  Mark,
+  Node,
+  inputRulesPlugin,
+  useEditor,
+  useEditorState,
+} from "@tiptap/react";
 import type { Editor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import {
@@ -57,15 +65,12 @@ import {
 import type { FormEvent, ReactNode } from "react";
 import type { Doc } from "yjs";
 import { structureClinicalNote } from "../lib/clinical-note-structuring";
-import {
-  normalizeMacroTrigger,
-  useClinicalMacros,
-  useEditorPreferences,
-} from "../lib/editor-preferences";
+import { useEditorPreferences } from "../lib/editor-preferences";
 import type { ClinicalMacro, EditorPreferences } from "../lib/editor-preferences";
 import { readRichText, toEditorContent } from "../lib/rich-text";
 import { useLocalDictation } from "../lib/use-local-dictation";
-import { ClinicalMacrosDialog } from "./clinical-editor-macros-dialog";
+import { ClinicalMacrosDialog, ClinicalMacrosPanel } from "./clinical-editor-macros-dialog";
+import { Tooltip } from "@pluma/ui";
 import { Button, Field, Input, LoadingNotice, Select } from "./ui/primitives";
 
 const alignments = [
@@ -146,6 +151,73 @@ const ClinicalTypography = Mark.create({
       },
       0,
     ];
+  },
+});
+
+type EditorPlugin = ReturnType<typeof inputRulesPlugin>;
+type AppendTransaction = NonNullable<EditorPlugin["spec"]["appendTransaction"]>;
+
+const stripEditedReceiptAttributes: AppendTransaction = (transactions, oldState, newState) => {
+  const localMaps = transactions.flatMap((transaction) =>
+    transaction.docChanged && !isChangeOrigin(transaction) ? transaction.mapping.maps : [],
+  );
+  if (!localMaps.length) return null;
+  const tr = newState.tr;
+  const stripped = new Set<number>();
+  oldState.doc.descendants((oldNode, oldPos) => {
+    if (
+      oldNode.type.name !== "paragraph" ||
+      (oldNode.attrs.scribeDecisionId === null && oldNode.attrs.scribeClaimId === null)
+    )
+      return;
+    let mappedPos = oldPos + 1;
+    for (const map of localMaps) mappedPos = map.map(mappedPos, -1);
+    const clamped = Math.max(0, Math.min(mappedPos, newState.doc.content.size));
+    const resolved = newState.doc.resolve(clamped);
+    if (resolved.depth < 1) return;
+    const candidatePos = resolved.before(resolved.depth);
+    const candidate = resolved.parent;
+    if (
+      stripped.has(candidatePos) ||
+      candidate.type.name !== "paragraph" ||
+      candidate.attrs.scribeDecisionId !== oldNode.attrs.scribeDecisionId ||
+      candidate.attrs.scribeClaimId !== oldNode.attrs.scribeClaimId ||
+      candidate.content.eq(oldNode.content)
+    )
+      return;
+    stripped.add(candidatePos);
+    tr.setNodeMarkup(candidatePos, undefined, {
+      ...candidate.attrs,
+      scribeDecisionId: null,
+      scribeClaimId: null,
+    });
+  });
+  return tr.docChanged ? tr : null;
+};
+
+const ReceiptParagraph = Extension.create({
+  name: "receiptParagraph",
+  addGlobalAttributes() {
+    const privateAttribute = {
+      default: null,
+      rendered: false,
+      keepOnSplit: false,
+      parseHTML: () => null,
+    };
+    return [
+      {
+        types: ["paragraph"],
+        attributes: { scribeDecisionId: privateAttribute, scribeClaimId: privateAttribute },
+      },
+    ];
+  },
+  addProseMirrorPlugins() {
+    const basePlugin = inputRulesPlugin({ editor: this.editor, rules: [] });
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- @tiptap/react exposes Plugin instances via inputRulesPlugin without re-exporting the Plugin constructor.
+    const plugin = Reflect.construct(basePlugin.constructor, [
+      { appendTransaction: stripEditedReceiptAttributes },
+    ]) as EditorPlugin;
+    return [plugin];
   },
 });
 
@@ -232,6 +304,7 @@ export interface ClinicalEditorVariable {
   key: string;
   label: string;
   value?: string;
+  source?: string;
 }
 
 export function createClinicalEditorExtensions(
@@ -245,6 +318,7 @@ export function createClinicalEditorExtensions(
       ...(yjsDoc && { undoRedo: false }),
     }),
     ClinicalAlignment,
+    ReceiptParagraph,
     ClinicalTypography,
     ClinicalTemplateFieldNode,
     ClinicalTemplatePolicy,
@@ -272,6 +346,7 @@ type EditorChoice = {
   id: string;
   label: string;
   detail?: string;
+  revision?: string;
   run: EditorCommand | "soap";
 };
 
@@ -375,17 +450,22 @@ function choicesFor(
       )
       .map((macro) => ({
         id: macro.id,
+        ...(macro.revision && { revision: macro.revision }),
         label: macro.trigger + " · " + macro.label,
         detail: macro.text,
         run: (chain) => chain.insertContent({ type: "text", text: macro.text + " " }),
       }));
   }
 
-  const variableChoices = (variables ?? []).map(({ key, label, value }): EditorChoice => ({
+  const variableChoices = (variables ?? []).map(({ key, label, value, source }): EditorChoice => ({
     id: "variable-" + key,
     label,
-    detail: "{{" + key + "}}",
-    run: (chain) => chain.insertContent({ type: "text", text: value ?? "{{" + key + "}}" }),
+    detail: source
+      ? value
+        ? source + ": " + value
+        : "Não informado · " + source
+      : "{{" + key + "}}",
+    run: (chain) => chain.insertContent({ type: "text", text: value || "{{" + key + "}}" }),
   }));
   return [...slashChoices, ...variableChoices].filter(({ label, detail }) =>
     searchable(label + " " + (detail ?? "")).includes(query),
@@ -424,14 +504,41 @@ function convertAiFieldsToText(editor: Editor) {
   if (transaction.docChanged) editor.view.dispatch(transaction);
 }
 
+// Serializing the whole document on every keystroke is O(document) per key.
+// Updates therefore signal dirtiness immediately through onEdit and coalesce
+// the serialized onChange; blur, unmount, pagehide and an explicit
+// flushClinicalEditor call (save/draft paths) emit synchronously, so no
+// revision is ever read from a stale snapshot.
+const pendingEditorFlushes = new WeakMap<Editor, () => RichTextContent | null>();
+
+export function flushClinicalEditor(editor: Editor | null | undefined): RichTextContent | null {
+  return editor ? (pendingEditorFlushes.get(editor)?.() ?? null) : null;
+}
+
+const templateFieldCounts = new WeakMap<object, number>();
+
+function countTemplateFields(editor: Editor): number {
+  const doc = editor.state.doc;
+  const cached = templateFieldCounts.get(doc);
+  if (cached !== undefined) return cached;
+  let count = 0;
+  doc.descendants((node) => {
+    if (node.type.name === "clinicalTemplateField") count += 1;
+  });
+  templateFieldCounts.set(doc, count);
+  return count;
+}
+
 export function ClinicalEditor({
   value,
   onChange,
+  onEdit,
   yjsDoc,
   yjsField = clinicalYjsField,
   onReady,
   editable = true,
   allowDictation = true,
+  clinicalShortcuts = false,
   placeholder,
   variables,
   ariaLabel = "Evolução detalhada",
@@ -439,11 +546,14 @@ export function ClinicalEditor({
 }: {
   value?: RichTextContent;
   onChange: (value: RichTextContent, remote?: boolean) => void;
+  /** Fires synchronously on every document update, before serialization. */
+  onEdit?: (remote?: boolean) => void;
   yjsDoc?: Doc;
   yjsField?: string;
   onReady?: (editor: Editor | null) => void;
   editable?: boolean;
   allowDictation?: boolean;
+  clinicalShortcuts?: boolean;
   placeholder?: string;
   variables?: readonly ClinicalEditorVariable[];
   ariaLabel?: string;
@@ -451,19 +561,49 @@ export function ClinicalEditor({
 }) {
   const { state: dictationState, toggle } = useLocalDictation(editable && allowDictation);
   const { preferences, updatePreferences, resetPreferences } = useEditorPreferences();
-  const { macros } = useClinicalMacros();
+  const { macros, verifyMacro } = useClinicalMacros(clinicalShortcuts);
   const [copyFeedback, setCopyFeedback] = useState("");
   const [panel, setPanel] = useState<EditorPanel | null>(null);
   const [macrosOpen, setMacrosOpen] = useState(false);
+  const [macrosInline, setMacrosInline] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [showTypography, setShowTypography] = useState(false);
   const [dismissedTrigger, setDismissedTrigger] = useState("");
   const [highlight, setHighlight] = useState({ trigger: "", index: 0 });
   const mountedRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  const onEditRef = useRef(onEdit);
+  const editorRef = useRef<Editor | null>(null);
+  const pendingContentRef = useRef(false);
+  const pendingRemoteRef = useRef<boolean | undefined>(undefined);
+  const pendingTimerRef = useRef<number | undefined>(undefined);
+  const lastEmittedRef = useRef<RichTextContent | undefined>(undefined);
+  const lastSyncedValueRef = useRef<RichTextContent | undefined>(value);
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange;
+    onEditRef.current = onEdit;
+  }, [onChange, onEdit]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const menuId = useId();
+
+  const flushPendingContent = useCallback((): RichTextContent | null => {
+    window.clearTimeout(pendingTimerRef.current);
+    pendingTimerRef.current = undefined;
+    if (!pendingContentRef.current) return null;
+    const current = editorRef.current;
+    if (!current || current.isDestroyed) return null;
+    // Serialize before clearing pending state so an unexpected error never
+    // silently discards the pending revision.
+    const content = readRichText(current.getJSON());
+    const remote = pendingRemoteRef.current;
+    pendingContentRef.current = false;
+    pendingRemoteRef.current = undefined;
+    lastEmittedRef.current = content;
+    onChangeRef.current(content, remote);
+    return content;
+  }, []);
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -477,7 +617,11 @@ export function ClinicalEditor({
       extensions: createClinicalEditorExtensions(
         yjsDoc,
         yjsField,
-        placeholder === undefined ? undefined : { placeholder },
+        placeholder !== undefined
+          ? { placeholder }
+          : clinicalShortcuts
+            ? undefined
+            : { placeholder: "Registre a evolução clínica... Digite / para comandos." },
       ),
       ...(!yjsDoc && { content: toEditorContent(value ?? emptyDoc) }),
       editable,
@@ -491,17 +635,45 @@ export function ClinicalEditor({
           "aria-multiline": "true",
         },
       },
-      onUpdate: ({ editor: updatedEditor, transaction }) => {
+      onUpdate: ({ transaction }) => {
         if (!mountedRef.current) return;
         setCopyFeedback("");
         setDismissedTrigger("");
-        const content = readRichText(updatedEditor.getJSON());
-        if (yjsDoc) onChange(content, isChangeOrigin(transaction));
-        else onChange(content);
+        const remote = yjsDoc ? isChangeOrigin(transaction) : undefined;
+        pendingContentRef.current = true;
+        pendingRemoteRef.current =
+          pendingRemoteRef.current === undefined ? remote : pendingRemoteRef.current && remote;
+        window.clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = window.setTimeout(flushPendingContent, 250);
+        onEditRef.current?.(remote);
       },
     },
-    [yjsDoc, yjsField, placeholder],
+    [yjsDoc, yjsField, placeholder, clinicalShortcuts],
   );
+
+  useLayoutEffect(() => {
+    editorRef.current = editor;
+    if (!editor) return undefined;
+    pendingEditorFlushes.set(editor, flushPendingContent);
+    const flush = () => {
+      try {
+        flushPendingContent();
+      } catch {
+        // Never allow lifecycle/pagehide cleanup to throw out of React unmount.
+      }
+    };
+    editor.on("blur", flush);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      editor.off("blur", flush);
+      // Layout cleanups run before the editor is destroyed on unmount, so a
+      // pending revision still reaches the parent instead of being dropped.
+      flush();
+      pendingEditorFlushes.delete(editor);
+      if (editorRef.current === editor) editorRef.current = null;
+    };
+  }, [editor, flushPendingContent]);
 
   const collaborativeHistory = useCollaborativeHistory(editor, yjsDoc);
   const formatting = useEditorState({
@@ -525,7 +697,7 @@ export function ClinicalEditor({
         canRedo: !yjsDoc && can.redo(),
         isLink: current.isActive("link"),
         isTable: current.isActive("table"),
-        aiFields: allowDictation ? 0 : countClinicalTemplateFields(current.getJSON()),
+        aiFields: allowDictation ? 0 : countTemplateFields(current),
         trigger: current.isFocused ? readTrigger(current.state) : null,
         words: preferences.showWordCount ? current.storage.characterCount.words() : 0,
         characters: preferences.showWordCount ? current.storage.characterCount.characters() : 0,
@@ -555,8 +727,29 @@ export function ClinicalEditor({
 
   useEffect(() => {
     if (!editor || yjsDoc) return;
+    // Our own coalesced emission comes back as the same object: record it as
+    // synced and skip reconciliation.
+    if (value !== undefined && value === lastEmittedRef.current) {
+      lastSyncedValueRef.current = value;
+      return;
+    }
+    // Parent re-renders with the previously synced value prop must not cancel
+    // un-flushed local keystrokes still in the debounce window.
+    if (value === lastSyncedValueRef.current) return;
+    lastSyncedValueRef.current = value;
     const nextContent = toEditorContent(value ?? emptyDoc);
-    if (JSON.stringify(editor.getJSON()) !== JSON.stringify(nextContent)) {
+    let unchanged: boolean;
+    try {
+      unchanged = editor.schema.nodeFromJSON(nextContent).eq(editor.state.doc);
+    } catch {
+      unchanged = false;
+    }
+    if (!unchanged) {
+      window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = undefined;
+      pendingContentRef.current = false;
+      pendingRemoteRef.current = undefined;
+      lastEmittedRef.current = undefined;
       editor.commands.setContent(nextContent, { emitUpdate: false });
     }
   }, [editor, value, yjsDoc]);
@@ -572,9 +765,21 @@ export function ClinicalEditor({
     else setPanel("soap");
   }
 
-  function executeChoice(current: Editor, choice: EditorChoice) {
+  async function executeChoice(current: Editor, choice: EditorChoice) {
     const currentTrigger = readTrigger(current.state);
     if (!currentTrigger || triggerKey(currentTrigger) !== menuKey) return;
+    if (choice.revision) {
+      const checked = current.state.doc;
+      try {
+        await verifyMacro(choice.id, choice.revision);
+      } catch (e) {
+        setCopyFeedback(e instanceof Error ? e.message : "Não foi possível conferir a frase.");
+        return;
+      }
+      if (current.isDestroyed || !current.isEditable || checked !== current.state.doc) return;
+      const active = readTrigger(current.state);
+      if (!active || triggerKey(active) !== menuKey) return;
+    }
     const chain = current.chain().focus().deleteRange(currentTrigger);
     if (choice.run === "soap") {
       chain.run();
@@ -628,16 +833,8 @@ export function ClinicalEditor({
 
     const choice = choices[selectedIndex];
     if (!choice) return false;
-    executeChoice(editor, choice);
+    void executeChoice(editor, choice);
     return true;
-  });
-
-  const expandMacro = useEffectEvent((state: Editor["state"], from: number) => {
-    const token = readTrigger(state, from);
-    if (token?.marker !== ";") return null;
-    const shortcut = normalizeMacroTrigger(";" + token.query);
-    const macro = macros.find((item) => item.trigger === shortcut);
-    return macro ? { from: token.from, text: macro.text + " " } : null;
   });
 
   useEffect(() => {
@@ -646,13 +843,6 @@ export function ClinicalEditor({
       editorProps: {
         ...editor.options.editorProps,
         handleKeyDown: (_view, event) => handleEditorKey(event),
-        handleTextInput(view, from, to, text) {
-          if (text !== " " || from !== to || view.composing) return false;
-          const expansion = expandMacro(view.state, from);
-          if (!expansion) return false;
-          view.dispatch(view.state.tr.insertText(expansion.text, expansion.from, to));
-          return true;
-        },
       },
     });
   }, [editor]);
@@ -728,12 +918,14 @@ export function ClinicalEditor({
   }, [activeOptionId]);
   useEffect(() => {
     if (!panel && !focusMode) return undefined;
+    const macrosDialogOpen = macrosOpen && !macrosInline;
     function handleOverlayKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || macrosOpen) return;
-      if (event.key === "Escape" && closeOverlay()) {
+      if (event.defaultPrevented || macrosDialogOpen) return;
+      if (event.key === "Escape" && !macrosOpen && closeOverlay()) {
         event.preventDefault();
       } else if (event.key === "Tab" && focusMode) {
-        const selector = 'button:enabled, select:enabled, input:enabled, [contenteditable="true"]';
+        const selector =
+          'button:enabled, select:enabled, input:enabled, textarea:enabled, [contenteditable="true"]';
         const controls = [
           ...(wrapperRef.current?.querySelectorAll<HTMLElement>(selector) ?? []),
         ].filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
@@ -750,7 +942,7 @@ export function ClinicalEditor({
     }
     document.addEventListener("keydown", handleOverlayKey);
     return () => document.removeEventListener("keydown", handleOverlayKey);
-  }, [focusMode, macrosOpen, panel]);
+  }, [focusMode, macrosInline, macrosOpen, panel]);
 
   if (!editor || !formatting) {
     return (
@@ -793,35 +985,33 @@ export function ClinicalEditor({
             aria-label="Formatação da evolução"
             className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-t-md border border-b-0 border-clinical-border bg-clinical-surface-subtle/80 px-1.5 py-1 backdrop-blur-sm"
           >
-            {yjsDoc && !focusMode && (
-              <Button
-                type="button"
-                size="sm"
-                variant={showTypography ? "secondary" : "ghost"}
-                aria-expanded={showTypography}
-                onClick={() => setShowTypography(!showTypography)}
+            <Button
+              type="button"
+              size="sm"
+              variant={showTypography ? "secondary" : "ghost"}
+              aria-expanded={showTypography}
+              onClick={() => setShowTypography(!showTypography)}
+            >
+              Mais formatação
+            </Button>
+            <>
+              <Select
+                aria-label="Título"
+                className="w-auto min-w-28 text-xs!"
+                value={formatting.level}
+                onChange={(event) => {
+                  const level = levels.find((item) => String(item) === event.target.value);
+                  run((chain) => (level ? chain.setHeading({ level }) : chain.setParagraph()));
+                }}
               >
-                Estilos
-              </Button>
-            )}
-            {(!yjsDoc || focusMode || showTypography) && (
-              <>
-                <Select
-                  aria-label="Título"
-                  className="w-auto min-w-28 text-xs!"
-                  value={formatting.level}
-                  onChange={(event) => {
-                    const level = levels.find((item) => String(item) === event.target.value);
-                    run((chain) => (level ? chain.setHeading({ level }) : chain.setParagraph()));
-                  }}
-                >
-                  <option value="0">Texto normal</option>
-                  {levels.map((level) => (
-                    <option key={level} value={level}>
-                      Título {level}
-                    </option>
-                  ))}
-                </Select>
+                <option value="0">Texto normal</option>
+                {levels.map((level) => (
+                  <option key={level} value={level}>
+                    Título {level}
+                  </option>
+                ))}
+              </Select>
+              {showTypography && (
                 <div className="flex flex-wrap items-center gap-1">
                   <Select
                     aria-label="Fonte"
@@ -906,9 +1096,12 @@ export function ClinicalEditor({
                     Limpar estilo
                   </Button>
                 </div>
-              </>
-            )}
-            {[inlineTools, blockTools].map((group, index) => (
+              )}
+            </>
+            {[
+              showTypography ? inlineTools : inlineTools.filter(({ name }) => name === "bold"),
+              showTypography ? blockTools : blockTools.filter(({ name }) => name === "bulletList"),
+            ].map((group, index) => (
               <div key={index === 0 ? "inline" : "block"} className="flex items-center gap-0.5">
                 <ToolbarDivider />
                 {group.map(({ name, label, Icon, run: command }) => (
@@ -921,7 +1114,7 @@ export function ClinicalEditor({
                     <Icon size={15} />
                   </ToolbarButton>
                 ))}
-                {index === 1 ? (
+                {index === 1 && showTypography ? (
                   <>
                     <ToolbarButton
                       label="Subir hierarquia"
@@ -941,66 +1134,74 @@ export function ClinicalEditor({
                 ) : null}
               </div>
             ))}
-            <div className="flex items-center gap-0.5">
-              <ToolbarDivider />
-              {alignments.map(({ value: align, label, Icon }) => (
-                <ToolbarButton
-                  key={align}
-                  label={label}
-                  active={formatting.align === align}
-                  onClick={() =>
-                    run((chain) =>
-                      chain.updateAttributes(formatting.level ? "heading" : "paragraph", {
-                        textAlign: align,
-                      }),
-                    )
-                  }
-                >
-                  <Icon size={15} />
-                </ToolbarButton>
-              ))}
-            </div>
+            {showTypography && (
+              <div className="flex items-center gap-0.5">
+                <ToolbarDivider />
+                {alignments.map(({ value: align, label, Icon }) => (
+                  <ToolbarButton
+                    key={align}
+                    label={label}
+                    active={formatting.align === align}
+                    onClick={() =>
+                      run((chain) =>
+                        chain.updateAttributes(formatting.level ? "heading" : "paragraph", {
+                          textAlign: align,
+                        }),
+                      )
+                    }
+                  >
+                    <Icon size={15} />
+                  </ToolbarButton>
+                ))}
+              </div>
+            )}
             <div className="flex items-center gap-0.5">
               <ToolbarDivider />
               <ToolbarButton label="Inserir tabela" onClick={() => run(insertTable)}>
                 <Table2 size={15} />
               </ToolbarButton>
-              <ToolbarButton
-                label="Inserir link"
-                active={formatting.isLink}
-                expanded={panel === "link"}
-                controls={panel === "link" ? panelId : undefined}
-                onClick={() => {
-                  if (panel === "link") closePanel();
-                  else setPanel("link");
-                }}
-              >
-                <Link2 size={15} />
-              </ToolbarButton>
-              <ToolbarButton
-                label="Linha divisória"
-                onClick={() => run((chain) => chain.setHorizontalRule())}
-              >
-                <Minus size={15} />
-              </ToolbarButton>
+              {showTypography && (
+                <>
+                  <ToolbarButton
+                    label="Inserir link"
+                    active={formatting.isLink}
+                    expanded={panel === "link"}
+                    controls={panel === "link" ? panelId : undefined}
+                    onClick={() => {
+                      if (panel === "link") closePanel();
+                      else setPanel("link");
+                    }}
+                  >
+                    <Link2 size={15} />
+                  </ToolbarButton>
+                  <ToolbarButton
+                    label="Linha divisória"
+                    onClick={() => run((chain) => chain.setHorizontalRule())}
+                  >
+                    <Minus size={15} />
+                  </ToolbarButton>
+                </>
+              )}
             </div>
-            <div className="flex items-center gap-0.5">
-              <ToolbarDivider />
-              <ToolbarButton
-                label="Desfazer (Ctrl+Z)"
-                disabled={!(yjsDoc ? collaborativeHistory.canUndo : formatting.canUndo)}
-                onClick={() => run((chain) => chain.undo())}
-              >
-                <Undo2 size={15} />
-              </ToolbarButton>
-              <ToolbarButton
-                label="Refazer (Ctrl+Y)"
-                disabled={!(yjsDoc ? collaborativeHistory.canRedo : formatting.canRedo)}
-                onClick={() => run((chain) => chain.redo())}
-              >
-                <Redo2 size={15} />
-              </ToolbarButton>
-            </div>
+            {showTypography && (
+              <div className="flex items-center gap-0.5">
+                <ToolbarDivider />
+                <ToolbarButton
+                  label="Desfazer (Ctrl+Z)"
+                  disabled={!(yjsDoc ? collaborativeHistory.canUndo : formatting.canUndo)}
+                  onClick={() => run((chain) => chain.undo())}
+                >
+                  <Undo2 size={15} />
+                </ToolbarButton>
+                <ToolbarButton
+                  label="Refazer (Ctrl+Y)"
+                  disabled={!(yjsDoc ? collaborativeHistory.canRedo : formatting.canRedo)}
+                  onClick={() => run((chain) => chain.redo())}
+                >
+                  <Redo2 size={15} />
+                </ToolbarButton>
+              </div>
+            )}
             <div className="flex items-center gap-0.5">
               <ToolbarDivider />
               {allowDictation && (
@@ -1192,16 +1393,38 @@ export function ClinicalEditor({
             Copiar
           </Button>
           {copyFeedback ? <output>{copyFeedback}</output> : null}
-          <Button type="button" variant="ghost" size="sm" onClick={() => setMacrosOpen(true)}>
-            Macros (;)
-          </Button>
+          {editable && clinicalShortcuts ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={macrosOpen}
+              onClick={() => {
+                // Inside a modal or focus mode, macros are a panel of that
+                // same modal, never a second dialog stacked on top of it.
+                setMacrosInline(
+                  Boolean(
+                    focusMode ||
+                    wrapperRef.current?.closest('dialog[open], [role="dialog"][aria-modal="true"]'),
+                  ),
+                );
+                setMacrosOpen((open) => !open);
+              }}
+            >
+              Macros (;)
+            </Button>
+          ) : null}
           {preferences.showWordCount ? (
             <span className="tabular-nums">
               {formatting.words} {formatting.words === 1 ? "palavra" : "palavras"} ·{" "}
               {formatting.characters} {formatting.characters === 1 ? "caractere" : "caracteres"}
             </span>
           ) : null}
-          {editable ? <span className="ml-auto">/ comandos · ; macros</span> : null}
+          {editable ? (
+            <span className="ml-auto">
+              {clinicalShortcuts ? "/ comandos · ; macros" : "/ comandos"}
+            </span>
+          ) : null}
         </div>
 
         {!allowDictation && editable && formatting.aiFields > 0 && (
@@ -1221,7 +1444,15 @@ export function ClinicalEditor({
           </p>
         ) : null}
       </div>
-      <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
+      {editable && clinicalShortcuts ? (
+        macrosInline ? (
+          macrosOpen ? (
+            <ClinicalMacrosPanel onClose={() => setMacrosOpen(false)} />
+          ) : null
+        ) : (
+          <ClinicalMacrosDialog open={macrosOpen} onClose={() => setMacrosOpen(false)} />
+        )
+      ) : null}
     </div>
   );
 }
@@ -1248,27 +1479,28 @@ function ToolbarButton({
   label: string;
 }) {
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className={
-        "min-h-9 min-w-9 md:min-h-8 md:min-w-8 " +
-        (active
-          ? "bg-clinical-primary/15 text-clinical-primary! hover:bg-clinical-primary/20!"
-          : "")
-      }
-      disabled={disabled}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      aria-controls={controls}
-      aria-expanded={expanded}
-      aria-pressed={active}
-    >
-      {children}
-    </Button>
+    <Tooltip label={label}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className={
+          "min-h-9 min-w-9 md:min-h-8 md:min-w-8 " +
+          (active
+            ? "bg-clinical-primary/15 text-clinical-primary! hover:bg-clinical-primary/20!"
+            : "")
+        }
+        disabled={disabled}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+        aria-label={label}
+        aria-controls={controls}
+        aria-expanded={expanded}
+        aria-pressed={active}
+      >
+        {children}
+      </Button>
+    </Tooltip>
   );
 }
 

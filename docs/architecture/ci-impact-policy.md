@@ -17,7 +17,7 @@ The protected `release-gate` context remains mandatory. The planner reads the ch
 | Unknown global files, package manifests, root lock/config, CI selection policy | Full validation. |
 | `release/*` PR, `v*` tag or `workflow_dispatch` | Full shared CI suite plus the applicable Windows x64 smoke workflow. |
 
-Workspace-level selection is intentionally conservative, not a claim of perfect file-level call-graph coverage. The small explicit journey map in `tooling/ci-impact.py` is part of the review contract: when a feature gains a new integration, update the map and its tests. Do not weaken the global lint, compiler, typecheck, boundary, parity, hygiene or dependency audit gates for code PRs. Do not mock or reduce Argon2id parameters just to improve test duration.
+Workspace-level selection is intentionally conservative, not a claim of perfect file-level call-graph coverage. When you add a Playwright journey, add a tracked source file that should select it to the planner tests. Exercise a source-only change in both profiles: changing the spec itself already selects it and does not prove that the feature is covered. Update the feature map in `tooling/ci-impact.py` for cross-feature dependencies too, such as the registration drawer used by the agenda. Shared clinical fixtures under `quality/seed/` keep full validation because Android, API and web tests can all consume them. Do not weaken the global lint, compiler, typecheck, boundary, parity, hygiene or dependency audit gates for code PRs. Do not mock or reduce Argon2id parameters just to improve test duration.
 
 ## Execution stages and resource isolation
 
@@ -56,3 +56,8 @@ On the same desktop, on base `88f4138`, a temporary instrumented copy of the ori
 The paired median was ~32% slower, mainly during encrypted fixture setup. This confirms resource contention can materially inflate this test's duration; it does not reproduce the exact remote 5.3 s event or establish whether runner CPU throttling, host load or another factor accounted for the remainder. No production security change is justified. The CI redesign removes that specific mixed browser/native workload; evaluate the already-increased timeout in PR #18 only after observing multiple stable isolated CI runs. The benchmark is not a latency SLO.
 
 At this baseline the release inventory contains 183 Bun test files (181 ordinary files plus two compiled-binary suites) and 19 Playwright spec files including setup. Illustrative affected plans select 18 Bun files and four journeys for a Web agenda edit, one Bun file for the library test edit, six Bun files and no browser journeys for an Android-only edit, and no Bun/E2E jobs for a plain README or Cloudflare-only edit. These are planner counts, not measured remote runtime savings. Shared safety-critical changes intentionally retain broader coverage.
+The planning job validates the Brazilian regulatory control inventory on every checkout.
+An edit to `docs/compliance/brazil.json` selects static verification even without a code
+change. Static verification executes the named synthetic behavioral evidence and rejects
+missing, skipped or failing cases. The matrix reports scope and limitations, not certification.
+An explanatory README-only change still does not select expensive application jobs.

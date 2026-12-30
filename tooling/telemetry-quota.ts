@@ -5,7 +5,7 @@ export { defaultRelayLimits, type RelayLimits } from "./telemetry-quota-core";
 // Only keyed hashes and quota counters are stored; no event data, raw addresses, or clinical records.
 export function makeRelayQuota(db: Database, key: string, limits: RelayLimits) {
   db.exec(
-    "PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS telemetry_quota (period TEXT NOT NULL, scope TEXT NOT NULL, subject TEXT NOT NULL, used INTEGER NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(period,scope,subject)) STRICT;",
+    "PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS telemetry_quota (period TEXT NOT NULL, scope TEXT NOT NULL, subject TEXT NOT NULL, used INTEGER NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(period,scope,subject)) STRICT; CREATE INDEX IF NOT EXISTS telemetry_quota_expires_idx ON telemetry_quota(expires);",
   );
   const read = db.query<{ used: number }, [string, string, string]>(
     "SELECT used FROM telemetry_quota WHERE period=? AND scope=? AND subject=?",

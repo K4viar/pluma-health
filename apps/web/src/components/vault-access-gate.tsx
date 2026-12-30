@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { authorizationIdentity, serverConnectionAtom } from "@pluma/client-runtime";
+import {
+  cleanDisconnectOfflineMessage,
+  cleanDisconnectServerMessage,
+  unconfirmedWriteDisconnectMessage,
+  unconfirmedWriteDisconnectTitle,
+} from "@pluma/client-runtime/connection";
 import { ArcRings } from "@pluma/ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -17,11 +23,14 @@ import {
   setAccessVault,
   useAccessScope,
 } from "../lib/access-scope";
+import { clearVaultLockError } from "../lib/vault-lock-feedback";
+import { webPendingWrites } from "../lib/pending-writes";
 import {
   Gate,
   RecoveryKeyReceiptPanel,
   VaultAccessForm,
 } from "../features/native-vault/access-form";
+import { resolveLoadState } from "../lib/load-state";
 import { Button } from "./ui/primitives";
 
 function subscribeOnline(notify: () => void) {
@@ -31,6 +40,10 @@ function subscribeOnline(notify: () => void) {
     window.removeEventListener("online", notify);
     window.removeEventListener("offline", notify);
   };
+}
+
+function isTrackedClinicalMutation(mutationKey: readonly unknown[] | undefined): boolean {
+  return !(mutationKey?.[0] === "nativeVault" && mutationKey[1] !== "private");
 }
 
 function errorStatus(error: unknown): number | null {
@@ -47,10 +60,17 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
     () => navigator.onLine,
     () => false,
   );
+  const unconfirmedWrite = useSyncExternalStore(
+    webPendingWrites.subscribe,
+    webPendingWrites.current,
+    () => null,
+  );
   const [frozen, setFrozen] = useState(false);
   const [pendingRecoveryKey, setPendingRecoveryKey] = useState<string | null>(null);
   const connection = useAtomValue(serverConnectionAtom);
   const wasConnectedRef = useRef(false);
+  const recordedMutationsRef = useRef(new WeakSet<object>());
+  const lastIdentityRef = useRef<string | null>(null);
 
   const environment = useQuery({
     queryKey: queryKeys.environment,
@@ -68,13 +88,17 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
   }, [online, frozen, access.blocked, environment.isSuccess, descriptor]);
 
   const opening = useIsMutating({ mutationKey: nativeKeys.unlock }) > 0;
+  const wsConnected = connection.status === "connected";
   const status = useQuery({
     queryKey: vaultStatusKey(access),
     queryFn: ({ signal }) => nativeVault.status(signal),
     enabled: environmentReady && online && !frozen && !opening,
     retry: false,
     staleTime: 0,
-    refetchInterval: 1500,
+    // When the live WebSocket is connected, lock/revocation/disconnect events
+    // push immediately and disconnect triggers refetchStatus below; keep a
+    // low-frequency safety poll instead of hitting /api/vault/status every 1.5 s.
+    refetchInterval: wsConnected ? 30_000 : 1500,
   });
 
   const open =
@@ -115,7 +139,7 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
     enabled: open && status.data?.state === "unlocked" && access.vaultId === status.data.vaultId,
     retry: false,
     staleTime: 0,
-    refetchInterval: open ? 5000 : false,
+    refetchInterval: open ? (wsConnected ? 60_000 : 5000) : false,
   });
 
   const identity =
@@ -127,6 +151,8 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       ? authorizationIdentity(access, session.data)
       : null;
 
+  const signedOut = session.isSuccess && session.isFetchedAfterMount && !session.data.authenticated;
+
   useEffect(() => {
     const unavailable =
       !online ||
@@ -136,7 +162,22 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       status.data?.state === "uninitialized" ||
       status.data?.state === "locked" ||
       status.data?.state === "restoring";
-    if (unavailable) client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+    if (status.data?.state === "locked" || status.data?.state === "uninitialized") {
+      clearVaultLockError();
+      webPendingWrites.clear();
+      lastIdentityRef.current = null;
+    }
+    if (identity !== null) {
+      lastIdentityRef.current = identity;
+      const pendingNotice = webPendingWrites.current();
+      if (pendingNotice?.identity && pendingNotice.identity !== identity) {
+        webPendingWrites.clear();
+      }
+    } else if (signedOut && !frozen && online) {
+      webPendingWrites.clear();
+      lastIdentityRef.current = null;
+    }
+    if (unavailable) client.removeQueries({ queryKey: ["session"] });
     const vaultId = open && status.data?.state === "unlocked" ? status.data.vaultId : null;
     const changed = access.vaultId !== vaultId || access.identity !== identity;
     if (access.vaultId !== vaultId) setAccessVault(vaultId);
@@ -146,6 +187,7 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
   }, [
     open,
     identity,
+    signedOut,
     access.identity,
     access.vaultId,
     online,
@@ -158,18 +200,51 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let revoking = false;
-    const failure = (cause: unknown) => {
+    const recordPendingMutations = (extra?: object) => {
+      const pending = client
+        .getMutationCache()
+        .getAll()
+        .filter(
+          (mutation) =>
+            isTrackedClinicalMutation(mutation.options.mutationKey) &&
+            (mutation.state.status === "pending" || mutation === extra) &&
+            !recordedMutationsRef.current.has(mutation),
+        );
+      for (const mutation of pending) recordedMutationsRef.current.add(mutation);
+      const total = pending.length + webPendingWrites.inFlightCount();
+      if (total > 0) {
+        webPendingWrites.markInterrupted(total, lastIdentityRef.current);
+      }
+    };
+    const onOffline = () => {
+      recordPendingMutations();
+    };
+    const failure = (cause: unknown, interruptedMutation?: object) => {
       const code = errorStatus(cause);
+      if (code === 0) recordPendingMutations(interruptedMutation);
       if (revoking || (code !== 0 && code !== 401 && code !== 423)) return;
       revoking = true;
       if (code === 0) setFrozen(true);
-      client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+      if (code === 401 || code === 423) {
+        webPendingWrites.clear();
+        lastIdentityRef.current = null;
+      }
+      if (code === 401) {
+        client.setQueryData(queryKeys.session, { authenticated: false, user: null });
+      } else {
+        client.removeQueries({ queryKey: ["session"] });
+      }
       setAccessIdentity(null);
-      if (code === 423) void client.invalidateQueries({ queryKey: nativeKeys.status });
+      if (code === 423) {
+        void client
+          .cancelQueries({ queryKey: nativeKeys.status })
+          .then(() => client.invalidateQueries({ queryKey: nativeKeys.status }));
+      }
       void clearPrivateClientState(client).finally(() => {
         revoking = false;
       });
     };
+    window.addEventListener("offline", onOffline);
     const queries = client.getQueryCache().subscribe((event) => {
       if (
         event.type === "updated" &&
@@ -183,11 +258,12 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       if (
         event.type === "updated" &&
         event.action.type === "error" &&
-        event.mutation.options.mutationKey?.[0] !== "nativeVault"
+        isTrackedClinicalMutation(event.mutation.options.mutationKey)
       )
-        failure(event.mutation.state.error);
+        failure(event.mutation.state.error, event.mutation);
     });
     return () => {
+      window.removeEventListener("offline", onOffline);
       queries();
       mutations();
     };
@@ -208,8 +284,8 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
         onConfirmed={() => {
           setPendingRecoveryKey(null);
           void client.invalidateQueries({ queryKey: nativeKeys.status });
-          void client.invalidateQueries({ queryKey: queryKeys.session });
-          void client.invalidateQueries({ queryKey: queryKeys.authProfiles });
+          client.removeQueries({ queryKey: ["session"] });
+          void client.invalidateQueries({ queryKey: ["authProfiles"] });
         }}
       />
     );
@@ -225,31 +301,59 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
       </Gate>
     );
 
-  if (!online || frozen || environment.isError || status.isError)
+  if (!online || frozen || environment.isError || status.isError) {
+    // Copy per cause: offline cannot be fixed by the button, a dropped
+    // server connection can. The button stays disabled until the network
+    // is back (the online listener above re-renders this gate).
+    const cleanCause = !online
+      ? cleanDisconnectOfflineMessage
+      : frozen
+        ? cleanDisconnectServerMessage
+        : "Não foi possível falar com o servidor local. Nenhum envio estava pendente; os dados privados foram removidos desta tela. Tente reconectar.";
     return (
-      <Gate title="Conexão protegida interrompida">
-        <p role="alert" className="mb-4 text-sm text-clinical-muted">
-          Os dados privados foram removidos desta tela. Reconecte ao servidor para continuar.
-        </p>
+      <Gate
+        title={
+          unconfirmedWrite ? unconfirmedWriteDisconnectTitle : "Conexão protegida interrompida"
+        }
+      >
+        {unconfirmedWrite ? (
+          <div
+            role="alert"
+            className="mb-4 grid gap-2 rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface p-3 text-sm text-clinical-warning-ink"
+          >
+            <span className="inline-flex w-fit items-center rounded border border-clinical-warning/40 px-2 py-0.5 text-xs font-semibold">
+              Envio pendente — não confirmado
+            </span>
+            <p>{unconfirmedWriteDisconnectMessage}</p>
+          </div>
+        ) : (
+          <p role="alert" className="mb-4 text-sm text-clinical-muted">
+            {cleanCause}
+          </p>
+        )}
         <Button
+          disabled={!online}
           onClick={() => {
             setFrozen(false);
             if (!environmentReady) void environment.refetch();
             else void status.refetch();
-            void client.invalidateQueries({ queryKey: queryKeys.session });
+            client.removeQueries({ queryKey: ["session"] });
           }}
         >
-          Reconectar
+          {online ? "Reconectar" : "Aguardando conexão…"}
         </Button>
       </Gate>
     );
+  }
 
+  // One opening state from gate to session: same title, indicator and
+  // reserved height, only the step text changes (vault, then session).
   if (!environmentReady || status.isPending || !status.isFetchedAfterMount)
     return (
-      <Gate title="Verificando cofre">
-        <output className="flex items-center gap-3">
+      <Gate title="Abrindo o Pluma Health">
+        <output className="flex min-h-10 items-center gap-3">
           <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
-          <span>Conferindo o estado do armazenamento local...</span>
+          <span>Conferindo o cofre local...</span>
         </output>
       </Gate>
     );
@@ -276,11 +380,28 @@ export function VaultAccessGate({ children }: { children: ReactNode }) {
     );
   }
 
+  if (
+    resolveLoadState({
+      // 0/401/423 já são tratados pelo listener de falhas acima.
+      isError: session.isError && ![0, 401, 423].includes(errorStatus(session.error) ?? -1),
+      isPending: !ready,
+    }) === "error"
+  )
+    return (
+      <Gate title="Não foi possível verificar o acesso">
+        <p role="alert" className="mb-4 text-sm text-clinical-muted">
+          O servidor não respondeu à verificação da sessão. Você não foi desconectado — tente
+          reconectar.
+        </p>
+        <Button onClick={() => void session.refetch()}>Reconectar</Button>
+      </Gate>
+    );
+
   if (!ready)
     return (
-      <Gate title="Verificando acesso">
-        <output className="flex items-center gap-3">
-          <ArcRings animation="load" size={28} decorative className="text-clinical-primary" />
+      <Gate title="Abrindo o Pluma Health">
+        <output className="flex min-h-10 items-center gap-3">
+          <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
           <span>Conferindo sessão e permissões...</span>
         </output>
       </Gate>

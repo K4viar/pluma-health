@@ -1,7 +1,20 @@
+import {
+  normalizeLabAnalyte,
+  disputedLabAnalytes,
+  normalizeLabUnit,
+  numericLabValue,
+  labAnalyteDefinition,
+  labUnitCompatible,
+} from "@pluma/contracts/clinical/lab-measurement";
 import type { VitalSigns } from "@pluma/contracts/clinical-summary";
 import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
-import { labAnalyteLabel, labCollectionDateLabel, labValueLabel } from "./lab-review";
+import {
+  labAnalyteLabel,
+  labCollectionDateLabel,
+  labValueLabel,
+  parseLabReferenceBounds,
+} from "./lab-review";
 
 export type TrendLabRecord = PatientLongitudinalContext["labs"][number];
 
@@ -22,6 +35,7 @@ export type TrendPoint = {
   readonly value: number;
   readonly referenceText?: string | null;
   readonly consultationId?: string | null;
+  readonly correctedRevision?: number;
 };
 
 export type TrendSeries = {
@@ -91,6 +105,9 @@ const dayOf = (value: string) => (value.length === 10 ? value : localCalendarDay
 export const trendDayTime = (day: string) => Date.parse(day + "T00:00:00Z");
 
 const isDateOnly = (value: string) => value.length === 10;
+function compareMeasurementTimes(a: string, b: string) {
+  return isDateOnly(a) || isDateOnly(b) ? a.localeCompare(b) : Date.parse(a) - Date.parse(b);
+}
 
 export function formatTrendNumber(value: number, maximumFractionDigits = 2): string {
   return value.toLocaleString("pt-BR", { maximumFractionDigits });
@@ -139,52 +156,64 @@ export function adultVitalReferenceBand(
   return adultVitalBands[metricId] ?? null;
 }
 
-function parseLocaleDecimal(raw: string): number {
-  const value = Number(raw.replace(",", "."));
-  return Number.isFinite(value) ? value : Number.NaN;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 export function parseReferenceRange(
   text: string | null | undefined,
   unit?: string | null,
 ): TrendReferenceBand | null {
   const raw = text?.trim();
-  if (!raw || /[;:\n]/u.test(raw)) return null;
-  let cleaned = raw;
-  const trimmedUnit = unit?.trim();
-  if (trimmedUnit) {
-    cleaned = cleaned.replace(new RegExp(`\\s*${escapeRegExp(trimmedUnit)}$`, "iu"), "").trim();
-  }
-  const between = /^(\d+(?:[.,]\d+)?)\s*(?:a|ate|até|-|–)\s*(\d+(?:[.,]\d+)?)$/iu.exec(cleaned);
-  if (between?.[1] && between[2]) {
-    const low = parseLocaleDecimal(between[1]);
-    const high = parseLocaleDecimal(between[2]);
-    if (Number.isFinite(low) && Number.isFinite(high) && low < high) {
-      return { low, high, label: raw, note: "Referência registrada no laudo importado." };
-    }
+  if (!raw) return null;
+  const bounds = parseLabReferenceBounds(raw, unit, { allowRelativeWords: true });
+  if (!bounds) return null;
+  if (bounds.low !== null && bounds.high !== null && bounds.low >= bounds.high) return null;
+  return {
+    low: bounds.low,
+    high: bounds.high,
+    label: raw,
+    note: "Referência registrada no laudo importado.",
+  };
+}
+
+function chartableValue(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function spansDays(firstBySeries: Map<string, string>, key: string, day: string) {
+  const first = firstBySeries.get(key);
+  if (first !== undefined) return first !== day;
+  firstBySeries.set(key, day);
+  return false;
+}
+
+function chartableLab(lab: TrendLabRecord) {
+  const value = numericLabValue(lab.value);
+  if (value === undefined || !Number.isFinite(Date.parse(lab.measuredAt))) return null;
+  const label = normalizeLabAnalyte(lab.analyte);
+  const unit = normalizeLabUnit(lab.unit);
+  if (!labUnitCompatible(label, value, unit) || (!unit && !labAnalyteDefinition(label)?.unitless))
     return null;
-  }
-  const upper = /^(?:<=|≤|<|inferior a|menor que|ate|até)\s*(\d+(?:[.,]\d+)?)$/iu.exec(cleaned);
-  if (upper?.[1]) {
-    const high = parseLocaleDecimal(upper[1]);
-    if (Number.isFinite(high)) {
-      return { low: null, high, label: raw, note: "Referência registrada no laudo importado." };
-    }
-    return null;
-  }
-  const lower = /^(?:>=|≥|>|superior a|maior que|acima de)\s*(\d+(?:[.,]\d+)?)$/iu.exec(cleaned);
-  if (lower?.[1]) {
-    const low = parseLocaleDecimal(lower[1]);
-    if (Number.isFinite(low)) {
-      return { low, high: null, label: raw, note: "Referência registrada no laudo importado." };
-    }
-    return null;
-  }
-  return null;
+  return { label, unit, value, id: JSON.stringify([label, unit]) };
+}
+
+// Only test availability while the chart is collapsed; no points, sorting or bands are needed.
+export function hasLabTrend(records: readonly TrendLabRecord[]) {
+  const days = new Map<string, string>();
+  const disputed = disputedLabAnalytes(records);
+  return records.some((lab) => {
+    if (disputed.has(normalizeLabAnalyte(lab.analyte))) return false;
+    const series = chartableLab(lab);
+    return series !== null && spansDays(days, series.id, dayOf(lab.measuredAt));
+  });
+}
+
+export function hasVitalTrend(records: readonly VitalSigns[]) {
+  const days = new Map<string, string>();
+  return records.some((vital) => {
+    if (!Number.isFinite(Date.parse(vital.takenAt))) return false;
+    const day = dayOf(vital.takenAt);
+    return vitalTrendFields(vital).some(
+      ([key, , value]) => chartableValue(value) && spansDays(days, key, day),
+    );
+  });
 }
 
 function addTrendPoint(
@@ -195,9 +224,13 @@ function addTrendPoint(
   recordId: string,
   date: string,
   value: number | null | undefined,
-  extra?: { referenceText?: string | null; consultationId?: string | null },
+  extra?: {
+    referenceText?: string | null;
+    consultationId?: string | null;
+    correctedRevision?: number;
+  },
 ) {
-  if (value == null || !Number.isFinite(value) || !Number.isFinite(Date.parse(date))) return;
+  if (!chartableValue(value) || !Number.isFinite(Date.parse(date))) return;
   let entry = series.get(id);
   if (!entry) {
     entry = { id, label, unit, points: [] };
@@ -209,6 +242,7 @@ function addTrendPoint(
     date,
     day: dayOf(date),
     value,
+    ...(extra?.correctedRevision !== undefined && { correctedRevision: extra.correctedRevision }),
     ...(extra?.referenceText !== undefined ? { referenceText: extra.referenceText } : {}),
     ...(extra?.consultationId !== undefined ? { consultationId: extra.consultationId } : {}),
   });
@@ -222,7 +256,9 @@ function availableTrends(
     .map((entry) => {
       const points = entry.points.toSorted(
         (a, b) =>
-          a.day.localeCompare(b.day) || a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+          a.day.localeCompare(b.day) ||
+          compareMeasurementTimes(a.date, b.date) ||
+          a.id.localeCompare(b.id),
       );
       const references = points
         .map((point) => point.referenceText?.trim() ?? "")
@@ -247,49 +283,52 @@ export function labTrends(records: readonly TrendLabRecord[]): TrendSeries[] {
     string,
     { id: string; label: string; unit: string | null; points: TrendPoint[] }
   >();
+  const disputed = disputedLabAnalytes(records);
   for (const lab of records) {
-    if (typeof lab.value !== "number" || !lab.unit?.trim()) continue;
-    addTrendPoint(
-      series,
-      JSON.stringify([lab.analyte, lab.unit]),
-      lab.analyte,
-      lab.unit,
-      lab.id,
-      lab.measuredAt,
-      lab.value,
-      {
-        referenceText: lab.ocrSource?.referenceRange ?? null,
-        consultationId: lab.consultationId,
-      },
-    );
+    if (disputed.has(normalizeLabAnalyte(lab.analyte))) continue;
+    const data = chartableLab(lab);
+    if (!data) continue;
+    addTrendPoint(series, data.id, data.label, data.unit, lab.id, lab.measuredAt, data.value, {
+      referenceText: lab.ocrSource?.referenceRange ?? null,
+      consultationId: lab.consultationId,
+    });
   }
   return availableTrends(series);
 }
 
-export function vitalTrends(records: readonly VitalSigns[]): TrendSeries[] {
+function vitalTrendFields(
+  vital: VitalSigns,
+): readonly [string, string, number | null | undefined][] {
+  const pressure =
+    /^(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:[/x]|por)\s*(\d{1,3}(?:[.,]\d{1,2})?)(?:\s*mmHg)?$/iu.exec(
+      vital.bloodPressure.trim(),
+    );
+  return [
+    ["PAS", "mmHg", pressure?.[1] ? Number(pressure[1].replace(",", ".")) : null],
+    ["PAD", "mmHg", pressure?.[2] ? Number(pressure[2].replace(",", ".")) : null],
+    ["FC", "bpm", vital.heartRateBpm],
+    ["FR", "irpm", vital.respiratoryRateBpm],
+    ["SpO₂", "%", vital.oxygenSaturationPercent],
+    ["Peso", "kg", vital.weightKg],
+    ["Altura", "cm", vital.heightCm],
+    ["IMC", "kg/m²", vital.bmi],
+    ["Temperatura", "°C", vital.temperatureC],
+  ];
+}
+
+type VitalView = VitalSigns & { readonly revision?: number };
+
+export function vitalTrends(records: readonly VitalView[]): TrendSeries[] {
   const series = new Map<
     string,
     { id: string; label: string; unit: string | null; points: TrendPoint[] }
   >();
   for (const vital of records) {
-    const pressure =
-      /^(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:[/x]|por)\s*(\d{1,3}(?:[.,]\d{1,2})?)(?:\s*mmHg)?$/iu.exec(
-        vital.bloodPressure.trim(),
-      );
-    const fields: readonly [string, string, number | null | undefined][] = [
-      ["PAS", "mmHg", pressure?.[1] ? Number(pressure[1].replace(",", ".")) : null],
-      ["PAD", "mmHg", pressure?.[2] ? Number(pressure[2].replace(",", ".")) : null],
-      ["FC", "bpm", vital.heartRateBpm],
-      ["FR", "irpm", vital.respiratoryRateBpm],
-      ["SpO₂", "%", vital.oxygenSaturationPercent],
-      ["Peso", "kg", vital.weightKg],
-      ["Altura", "cm", vital.heightCm],
-      ["IMC", "kg/m²", vital.bmi],
-      ["Temperatura", "°C", vital.temperatureC],
-    ];
-    for (const [label, unit, value] of fields) {
+    for (const [label, unit, value] of vitalTrendFields(vital)) {
       addTrendPoint(series, label, label, unit, vital.id, vital.takenAt, value, {
         consultationId: vital.consultationId,
+        ...(vital.revision !== undefined &&
+          vital.revision > 1 && { correctedRevision: vital.revision }),
       });
     }
   }
@@ -311,7 +350,7 @@ const vitalMeta: Readonly<
 };
 
 export function buildVitalChartGroups(
-  records: readonly VitalSigns[],
+  records: readonly VitalView[],
   options?: { readonly birthDate?: string | null; readonly referenceDate?: Date },
 ): TrendChartGroup[] {
   const adult = isAdultAt(options?.birthDate, options?.referenceDate);
@@ -436,7 +475,7 @@ export function buildLabChartGroups(
       series: [labeled],
     });
     if (lipid && unit) {
-      const unitKey = unit.trim().toLowerCase();
+      const unitKey = unit;
       const bucket = lipidsByUnit.get(unitKey) ?? [];
       bucket.push({ slot: lipid.slot, series: labeled });
       lipidsByUnit.set(unitKey, bucket);
@@ -535,7 +574,7 @@ export function buildTrendSlots(group: TrendChartGroup, limit?: number): TrendSl
     .toSorted(
       (a, b) =>
         a.day.localeCompare(b.day) ||
-        a.date.localeCompare(b.date) ||
+        compareMeasurementTimes(a.date, b.date) ||
         a.recordId.localeCompare(b.recordId),
     )
     .map((slot) => ({
@@ -546,6 +585,13 @@ export function buildTrendSlots(group: TrendChartGroup, limit?: number): TrendSl
 }
 
 export function formatSlotValueSummary(group: TrendChartGroup, slot: TrendSlot): string {
+  const revision = Object.values(slot.values).find(
+    (point) => point.correctedRevision,
+  )?.correctedRevision;
+  const summary = slotValueSummary(group, slot);
+  return revision ? summary + " · retificado (v" + revision + ")" : summary;
+}
+function slotValueSummary(group: TrendChartGroup, slot: TrendSlot): string {
   if (group.pairedRange) {
     const pas = slot.values["PAS"]?.value;
     const pad = slot.values["PAD"]?.value;
@@ -582,6 +628,11 @@ export function computeTrendComparison(
   to: TrendSlot | undefined,
 ): TrendComparison | null {
   if (!from || !to) return null;
+  if (
+    from.day === to.day &&
+    (isDateOnly(from.date) || isDateOnly(to.date) || Date.parse(from.date) === Date.parse(to.date))
+  )
+    return null;
   const entries: TrendDelta[] = [];
   for (const series of group.series) {
     const first = from.values[series.id];
@@ -626,13 +677,23 @@ export function computeYDomain(
   }
   const span = max - min;
   const padding = span === 0 ? Math.max(Math.abs(min) * 0.08, 0.5) : span * 0.12;
-  const low = min >= 0 && min - padding < 0 ? 0 : min - padding;
-  const high = max + padding;
-  return {
-    low,
-    high,
-    ticks: [high, low + (high - low) * 0.75, (high + low) / 2, low + (high - low) * 0.25, low],
-  };
+  const rawLow = min >= 0 && min - padding < 0 ? 0 : min - padding;
+  const rawHigh = max + padding;
+  // Snap the domain to a 1/2/5 step so axis labels are round numbers
+  // (120, 100, 80…) instead of padded fractions (163,04).
+  const roughStep = (rawHigh - rawLow) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const step =
+    [1, 2, 2.5, 5, 10]
+      .map((factor) => factor * magnitude)
+      .find((candidate) => candidate >= roughStep) ?? 10 * magnitude;
+  const low = Math.floor(rawLow / step) * step;
+  const high = Math.ceil(rawHigh / step) * step;
+  const ticks: number[] = [];
+  for (let tick = high; tick >= low - step / 2; tick -= step) {
+    ticks.push(Math.round(tick / step) * step);
+  }
+  return { low, high, ticks };
 }
 
 export function buildEncounterLookup(

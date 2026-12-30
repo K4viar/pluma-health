@@ -42,13 +42,27 @@ for (const theme of ["light", "dark"] as const) {
     const assessment = page.getByRole("textbox", { name: "Avaliação", exact: true });
     const plan = page.getByRole("textbox", { name: "Conduta", exact: true });
     await expect(reason).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("link", { name: "Configurar transcrição" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Etapas do atendimento" })).toHaveCount(0);
+    const steps = page.getByLabel("Ferramentas do atendimento");
+    const transcription = page.getByRole("link", { name: "Configurar transcrição" });
+    await expect(transcription).toHaveCount(0);
+    await expect(steps.getByRole("button", { name: "Revisar propostas" })).toHaveCount(0);
+    await expect(steps.getByRole("button", { name: "Condutas" })).toBeVisible();
+    await page.getByText("Uso de IA · Escolha não registrada", { exact: true }).click();
+    await page.getByLabel("Escolha sobre IA neste atendimento").selectOption("informed");
+    const informed = page.getByText("Uso de IA · Paciente informado sobre o uso de IA", {
+      exact: true,
+    });
+    await expect(informed).toBeVisible();
+    await informed.click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expect(transcription).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 500));
-    const steps = page.getByRole("navigation", { name: "Etapas do atendimento" });
     await expect(steps.getByRole("button", { name: "Revisar propostas" })).toBeInViewport();
     await steps.getByRole("button", { name: "Revisar propostas" }).click();
     await expect(page.getByTestId("scribe-merge-button")).toBeInViewport({ ratio: 1 });
-    await steps.getByRole("button", { name: "Evolução", exact: true }).click();
+    await page.getByRole("tab", { name: /Evolução/u }).click();
     await reason.fill("Consulta sintética");
     await reason.press("Tab");
     await expect(assessment).toBeFocused();
@@ -85,7 +99,7 @@ for (const theme of ["light", "dark"] as const) {
     await conduct("Atestados");
     const type = tools.getByRole("combobox", { name: "Tipo", exact: true });
     await type.selectOption("medical_leave");
-    await tools.getByRole("textbox", { name: "Texto", exact: true }).fill("Atestado sintético.");
+    await tools.getByLabel("Data inicial", { exact: true }).fill("2025-01-10");
     await expect(tools.getByText("Afastamento exige data inicial e período.")).toBeVisible();
     await expect(tools.getByRole("button", { name: "Revisar atestado" })).toBeDisabled();
     await capture("certificate-validation");
@@ -142,3 +156,23 @@ for (const theme of ["light", "dark"] as const) {
     expect(respiratoryError).toBe(true);
   });
 }
+
+test("outside-encounter form requires deliberate discard before navigating away", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  await createPatientAndOpen(page, {
+    name: "Paciente sintético sem consulta",
+    cpf: syntheticCpf(),
+  });
+  await page.getByRole("tab", { name: "Atestados", exact: true }).click();
+  const date = page.getByLabel("Data de comparecimento", { exact: true });
+  await date.fill("2025-01-10");
+  const leave = page.getByRole("tab", { name: "Receitas", exact: true });
+  await leave.click();
+  await page.getByRole("button", { name: "Continuar editando" }).click();
+  await expect(date).toHaveValue("2025-01-10");
+  await leave.click();
+  await page.getByRole("button", { name: "Descartar e sair" }).click();
+  await expect(leave).toHaveAttribute("aria-selected", "true");
+});

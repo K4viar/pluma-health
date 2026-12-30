@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { ManagedRuntime } from "effect";
 import { TestClock } from "effect/testing";
+import { createAgendaOperations } from "../src/operations/agenda";
 import { createRpcClient, readJson } from "../src/rpc/index";
 import { createNativeVaultClient } from "../src/rpc/native-vault";
 
@@ -71,6 +72,57 @@ describe("RPC client", () => {
     expect(requests[0]?.init.method).toBe("PATCH");
     expect(requests[1]?.url).toBe("http://pluma.local:8787/api/settings");
     expect(requests[1]?.init.method).toBe("PUT");
+  });
+
+  it("reads bounded calendar pages on old and new hubs, without returning mixed access or duplicate rows", async () => {
+    const baseUrl = "http://127.0.0.1";
+    const startsFrom = "2026-11-01T00:00:00Z";
+    const startsBefore = "2026-12-01T00:00:00Z";
+    const rows = Array.from({ length: 449 }, () => ({
+      id: crypto.randomUUID(),
+      patientId: null,
+      patientName: "Sintético",
+      startsAt: startsFrom,
+      durationMinutes: 30,
+      reason: "",
+      status: "scheduled",
+      statusReason: "",
+      notes: "",
+      createdAt: startsFrom,
+      updatedAt: startsFrom,
+    }));
+    let modern = true;
+    let epoch = 1;
+    let rotateAtPageTwo = false;
+    const offsets: number[] = [];
+    const rpc = createRpcClient(baseUrl, {
+      fetch: (url) => {
+        const params = new URL(typeof url === "string" || url instanceof URL ? url : url.url)
+          .searchParams;
+        const offset = Number(params.get("offset"));
+        offsets.push(offset);
+        if (offset && rotateAtPageTwo) epoch++;
+        const limit = Number(params.get(modern ? "windowLimit" : "limit"));
+        return Promise.resolve(
+          Response.json({ appointments: rows.slice(offset, offset + limit), total: rows.length }),
+        );
+      },
+    });
+    const agenda = createAgendaOperations(rpc, { baseUrl, accessEpoch: () => epoch });
+    const load = () => agenda.listCalendarAppointments({ startsFrom, startsBefore });
+    await expect(agenda.listCalendarAppointments({ startsFrom })).rejects.toThrow();
+    expect(offsets).toEqual([]);
+    expect((await load()).map((r) => r.id)).toEqual(rows.map((r) => r.id));
+    expect(offsets.splice(0)).toEqual([0]);
+
+    modern = false;
+    rows[100] = rows[99]!;
+    expect((await load()).map((r) => r.id)).toEqual(Array.from(new Set(rows.map((r) => r.id))));
+    expect(offsets.splice(0)).toEqual([0, 100, 200, 300, 400]);
+
+    rotateAtPageTwo = true;
+    await expect(load()).rejects.toMatchObject({ status: 409 });
+    expect(offsets).toEqual([0, 100]);
   });
 
   it("normalizes HTTP and malformed-response errors", async () => {

@@ -32,7 +32,15 @@ const DevicePublicKey = Schema.String.check(
 );
 export const DeviceSignature = NativeCheckpointSchema.fields.signature;
 const Namespace = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9._/-]{0,127}$/u));
+let canonicalDecodeMaxBytes: number | null = null;
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+const schemaDecoders = new WeakMap<object, (input: unknown) => unknown>();
+
 const Json = Schema.declare<JsonValue>((value): value is JsonValue => {
+  // When validating a parsed tree already proven canonical by decodeCanonical
+  // within the 1 MiB payload ceiling, every subtree is guaranteed valid JSON
+  // within bounds without re-canonicalizing it a second time.
+  if (canonicalDecodeMaxBytes !== null && canonicalDecodeMaxBytes <= 1048576) return true;
   try {
     canonicalBytes(value, 1048576);
     return true;
@@ -188,7 +196,13 @@ export type SignedCheckpoint = (typeof CheckpointSchema)["Type"];
 
 export function decode<A, I>(schema: Schema.Codec<A, I>, value: unknown): A {
   try {
-    return Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(value);
+    let cached = schemaDecoders.get(schema);
+    if (!cached) {
+      cached = Schema.decodeUnknownSync(schema, { onExcessProperty: "error" });
+      schemaDecoders.set(schema, cached);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- WeakMap erases schema type parameters, but each entry is populated by Schema.decodeUnknownSync(schema).
+    return cached(value) as A;
   } catch {
     throw new VaultError("integrity");
   }
@@ -198,9 +212,16 @@ export function decodeCanonical<A, I>(schema: Schema.Codec<A, I>, bytes: Uint8Ar
   try {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength > 2097152)
       throw new VaultError("integrity");
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!canonicalBytes(value).equals(Buffer.from(bytes))) throw new VaultError("integrity");
-    return decode(schema, value);
+    const value: unknown = JSON.parse(utf8Decoder.decode(bytes));
+    const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (!canonicalBytes(value).equals(view)) throw new VaultError("integrity");
+    const previous = canonicalDecodeMaxBytes;
+    canonicalDecodeMaxBytes = bytes.byteLength;
+    try {
+      return decode(schema, value);
+    } finally {
+      canonicalDecodeMaxBytes = previous;
+    }
   } catch {
     throw new VaultError("integrity");
   }

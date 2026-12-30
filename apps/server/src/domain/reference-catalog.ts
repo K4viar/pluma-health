@@ -9,57 +9,6 @@ export const cidReferences = [
   { code: "F41.1", description: "Ansiedade generalizada" },
   { code: "K21.9", description: "Doença de refluxo gastroesofágico sem esofagite" },
 ] as const;
-export const medicationReferences = [
-  {
-    name: "Losartana",
-    commonDose: "50 mg",
-    route: "VO",
-    frequency: "1x ao dia",
-    notes: "Monitorar pressão, potássio e função renal.",
-  },
-  {
-    name: "Metformina",
-    commonDose: "850 mg",
-    route: "VO",
-    frequency: "1-2x ao dia",
-    notes: "Usar com refeições; revisar função renal.",
-  },
-  {
-    name: "Sinvastatina",
-    commonDose: "20 mg",
-    route: "VO",
-    frequency: "à noite",
-    notes: "Revisar interações e sintomas musculares.",
-  },
-  {
-    name: "Omeprazol",
-    commonDose: "20 mg",
-    route: "VO",
-    frequency: "1x ao dia",
-    notes: "Preferir antes do café da manhã.",
-  },
-  {
-    name: "Amoxicilina",
-    commonDose: "500 mg",
-    route: "VO",
-    frequency: "8/8h",
-    notes: "Confirmar alergias antes de prescrever.",
-  },
-  {
-    name: "AAS",
-    commonDose: "100 mg",
-    route: "VO",
-    frequency: "1x ao dia",
-    notes: "Atenção a sangramento e uso concomitante de anticoagulantes.",
-  },
-  {
-    name: "Varfarina",
-    commonDose: "5 mg",
-    route: "VO",
-    frequency: "conforme INR",
-    notes: "Exige monitoramento de INR e revisão de interações.",
-  },
-] as const;
 export function filterReferences<T extends Record<string, string>>(
   items: readonly T[],
   search: string,

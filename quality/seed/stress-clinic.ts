@@ -1,4 +1,8 @@
 import {
+  createSessionForUser,
+  revokeLocalSessionById,
+} from "../../packages/server-runtime/src/auth/local-auth";
+import {
   existsSync,
   mkdirSync,
   readFileSync,
@@ -78,13 +82,37 @@ async function generate(output: string, seed: number) {
     try {
       validateNativeVaultOnOpen(vault);
       vault.transaction(() => seedStressWorkspace(vault, manifest));
-      for (let index = 0; index < manifest.patients.length; index++) {
-        vault.transaction(() => {
-          seedStressChart(vault, manifest, index);
-          media(vault, manifest, index);
-        });
-        if ((index + 1) % 100 === 0)
-          process.stderr.write(`Prontuários concluídos: ${index + 1}/${stressPatients}\n`);
+      // Use actual short-lived local sessions for all reviewed synthetic documents.
+      const clinicianSessions = new Map<string, string>();
+      for (const clinician of manifest.accounts.clinicians) {
+        const { sessionId } = vault.transaction(() => createSessionForUser(vault, clinician.id));
+        clinicianSessions.set(clinician.id, sessionId);
+      }
+      try {
+        for (let index = 0; index < manifest.patients.length; index++) {
+          vault.transaction(() => {
+            seedStressChart(vault, manifest, index, clinicianSessions);
+            media(vault, manifest, index);
+          });
+          if ((index + 1) % 100 === 0)
+            process.stderr.write(`Prontuários concluídos: ${index + 1}/${stressPatients}\n`);
+        }
+      } finally {
+        for (const clinician of manifest.accounts.clinicians) {
+          const sessionId = clinicianSessions.get(clinician.id);
+          if (sessionId)
+            vault.transaction(() =>
+              revokeLocalSessionById(
+                vault,
+                {
+                  id: clinician.id,
+                  name: clinician.name,
+                  role: "clinician",
+                },
+                sessionId,
+              ),
+            );
+        }
       }
       writeFileSync(join(directory, pendingFile), JSON.stringify(pending), {
         flag: "wx",

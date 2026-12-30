@@ -21,7 +21,7 @@ O Pluma Health é mantido com foco em segurança clínica, isolamento criptográ
    - Alertas bloqueantes de prescrição (`severity: "blocking"`) devem impedir emissão.
    - Fórmulas, pontos de corte e classificações do MedCalc vivem em `formal/medcalc-lean/` e não podem ser duplicados na UI.
 3. **Verificação real.** Informe no PR exatamente quais comandos/testes executou e o que observou. Antes de enviar, rode localmente os portões relevantes:
-   - `bun run fmt:check`
+   - `bun fmt --no-script --check`
    - `bun run lint`
    - `bun run check:boundaries`
    - `bun run typecheck` e `bun run tools:typecheck`

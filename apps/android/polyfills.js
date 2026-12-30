@@ -5,11 +5,11 @@ import findLastIndex from "core-js-pure/actual/array/virtual/find-last-index";
 import "react-native-get-random-values";
 import "react-native-url-polyfill/auto";
 import { decode, encode } from "base-64";
-import { TextEncoder, TextDecoder } from "text-encoding";
+import { Utf8TextDecoder, Utf8TextEncoder } from "./src/utf8-polyfill";
 import { NativeModules } from "react-native";
 
-globalThis.TextEncoder ??= TextEncoder;
-globalThis.TextDecoder ??= TextDecoder;
+globalThis.TextEncoder ??= Utf8TextEncoder;
+globalThis.TextDecoder ??= Utf8TextDecoder;
 globalThis.btoa ??= encode;
 RegExp.escape ??= escapeRegExp;
 globalThis.atob ??= decode;

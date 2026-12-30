@@ -320,8 +320,8 @@ export function makeDeltaOperations(
           const { commonAncestor, alternatives } = pendingReview(vault, streamId);
           return Schema.encodeSync(DeltaConflictReviewSchema)({
             streamId,
-            commonAncestor: reviewRevision(commonAncestor, actor),
-            alternatives: alternatives.map((branch) => reviewRevision(branch, actor)),
+            commonAncestor: reviewRevision(commonAncestor, actor, vault),
+            alternatives: alternatives.map((branch) => reviewRevision(branch, actor, vault)),
           });
         },
         "records:read",

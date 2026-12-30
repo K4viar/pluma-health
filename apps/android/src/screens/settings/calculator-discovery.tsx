@@ -25,9 +25,7 @@ export function CalculatorDiscoverySettings({ hub, userId }: { hub: Hub; userId:
   const [limit, setLimit] = useState(20);
   return (
     <Section title="Descoberta automática de calculadoras">
-      <Message>
-        Preferências pessoais. Calculadoras desativadas continuam disponíveis sob demanda.
-      </Message>
+      <Message muted>Calculadoras desativadas continuam disponíveis sob demanda.</Message>
       <Load query={preferences}>
         {(data) => {
           const normalized = search.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -47,6 +45,7 @@ export function CalculatorDiscoverySettings({ hub, userId }: { hub: Hub; userId:
                 label={
                   data.enabled ? "Desativar descoberta automática" : "Ativar descoberta automática"
                 }
+                loading={change.isPending}
                 disabled={change.isPending}
                 onPress={() => change.mutate({ enabled: !data.enabled })}
               />
@@ -62,7 +61,7 @@ export function CalculatorDiscoverySettings({ hub, userId }: { hub: Hub; userId:
                 secondary
                 label={
                   excludedOnly
-                    ? "Mostrar todas"
+                    ? "Mostrar todas as calculadoras"
                     : `Mostrar desativadas (${data.excludedIds.length})`
                 }
                 onPress={() => {
@@ -74,10 +73,8 @@ export function CalculatorDiscoverySettings({ hub, userId }: { hub: Hub; userId:
                 <Action
                   key={entry.id}
                   secondary
-                  label={
-                    entry.name +
-                    (data.excludedIds.includes(entry.id) ? " · Desativada" : " · Ativada")
-                  }
+                  checked={!data.excludedIds.includes(entry.id)}
+                  label={entry.name}
                   disabled={change.isPending}
                   onPress={() =>
                     change.mutate({
@@ -88,7 +85,11 @@ export function CalculatorDiscoverySettings({ hub, userId }: { hub: Hub; userId:
                 />
               ))}
               {matches.length > limit && (
-                <Action secondary label="Mostrar mais" onPress={() => setLimit(limit + 20)} />
+                <Action
+                  secondary
+                  label="Mostrar mais calculadoras"
+                  onPress={() => setLimit(limit + 20)}
+                />
               )}
               {!matches.length && <Message>Nenhuma calculadora encontrada.</Message>}
             </>

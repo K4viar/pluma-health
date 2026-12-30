@@ -1,15 +1,10 @@
 import type { WaitlistEntry } from "@pluma/contracts/clinical/schedule";
+import { DropdownMenu, DropdownMenuItem } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
-import {
-  Button,
-  EmptyState,
-  Field,
-  Input,
-  LoadingNotice,
-  Select,
-  Textarea,
-} from "../../components/ui/primitives";
+import { CardSkeleton } from "../../components/page-skeleton";
+import { Button, EmptyState, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import * as schedule from "../../lib/api/schedule";
 import { PatientPicker, ScheduleDialog, type PatientChoice } from "./schedule-controls";
 import { useScheduleCatalog } from "./schedule-queries";
@@ -142,9 +137,7 @@ export function WaitlistDrawer({
           {(entries.error ?? save.error ?? change.error)?.message}
         </p>
       ) : null}
-      {entries.isPending ? (
-        <LoadingNotice kind="load">Carregando lista de espera...</LoadingNotice>
-      ) : null}
+      {entries.isPending ? <CardSkeleton cards={3} /> : null}
       {entries.data?.length === 0 ? (
         <EmptyState>Nenhum paciente na lista de espera.</EmptyState>
       ) : null}
@@ -152,59 +145,67 @@ export function WaitlistDrawer({
         <article key={item.id} className="grid gap-2 rounded-lg border border-clinical-border p-3">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <h3 className="font-semibold">{item.patientName}</h3>
-            <span className="rounded bg-clinical-accent-surface px-2 py-1 text-xs text-clinical-text">
-              {waitlistLabels[item.status]}
-            </span>
+            {item.status === "offered" ? (
+              <span className="rounded bg-clinical-warning-surface px-2 py-1 text-xs font-medium text-clinical-warning-ink">
+                {waitlistLabels[item.status]}
+              </span>
+            ) : (
+              <span className="text-xs text-clinical-muted">{waitlistLabels[item.status]}</span>
+            )}
           </div>
           <p className="text-sm text-clinical-muted">{item.preferredPeriod}</p>
           {item.notes ? <p className="text-sm text-clinical-muted">{item.notes}</p> : null}
           {canWrite ? (
-            <div className="flex flex-wrap gap-1">
-              {item.status === "waiting" ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={change.isPending}
-                  onClick={() => change.mutate({ id: item.id, status: "offered" })}
-                >
-                  Marcar oferta
+            <div className="flex flex-wrap items-center gap-1">
+              {item.status === "waiting" || item.status === "offered" ? (
+                <Button type="button" onClick={() => onBook(item)}>
+                  Agendar
                 </Button>
               ) : null}
-              {item.status === "waiting" || item.status === "offered" ? (
-                <>
-                  <Button type="button" onClick={() => onBook(item)}>
-                    Agendar
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
+              <DropdownMenu
+                align="end"
+                label={`Mais ações para ${item.patientName}`}
+                triggerClassName="btn-tactile btn-surface-press inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-clinical-border-strong bg-clinical-surface px-2.5 text-xs font-medium text-clinical-text hover:bg-clinical-surface-subtle md:min-h-7"
+                trigger={
+                  <>
+                    <MoreHorizontal size={14} aria-hidden="true" />
+                    <span className="sr-only">Mais ações</span>
+                  </>
+                }
+              >
+                {item.status === "waiting" ? (
+                  <DropdownMenuItem
+                    disabled={change.isPending}
+                    onClick={() => change.mutate({ id: item.id, status: "offered" })}
+                  >
+                    Marcar oferta
+                  </DropdownMenuItem>
+                ) : null}
+                {item.status === "waiting" || item.status === "offered" ? (
+                  <DropdownMenuItem
                     disabled={change.isPending}
                     onClick={() => change.mutate({ id: item.id, status: "cancelled" })}
                   >
                     Cancelar espera
-                  </Button>
-                </>
-              ) : null}
-              {item.status !== "waiting" ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={change.isPending}
-                  onClick={() => change.mutate({ id: item.id, status: "waiting" })}
-                >
-                  Voltar à espera
-                </Button>
-              ) : null}
-              {item.status === "cancelled" ? (
-                <Button
-                  type="button"
-                  variant="danger"
-                  disabled={change.isPending}
-                  onClick={() => change.mutate({ id: item.id, status: "remove" })}
-                >
-                  Remover
-                </Button>
-              ) : null}
+                  </DropdownMenuItem>
+                ) : null}
+                {item.status !== "waiting" ? (
+                  <DropdownMenuItem
+                    disabled={change.isPending}
+                    onClick={() => change.mutate({ id: item.id, status: "waiting" })}
+                  >
+                    Voltar à espera
+                  </DropdownMenuItem>
+                ) : null}
+                {item.status === "cancelled" ? (
+                  <DropdownMenuItem
+                    disabled={change.isPending}
+                    onClick={() => change.mutate({ id: item.id, status: "remove" })}
+                  >
+                    Remover
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenu>
             </div>
           ) : null}
         </article>

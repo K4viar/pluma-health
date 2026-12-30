@@ -1,6 +1,17 @@
+import {
+  readActiveSyntheticEditorScope,
+  requireReviewableDocument,
+  syntheticReviewWarnings,
+} from "../../quality/fixtures/document-review";
+import {
+  documentReviewResultSchema,
+  confirmDocumentReviewResultSchema,
+  type ConfirmDocumentReview,
+} from "@pluma/contracts/clinical/document-review";
 import { LabExtractionProposal } from "@pluma/contracts/ai/ocr";
 import { createOcrSidecarFixture, ocrTestUpload } from "../../apps/server/bun-test/fixtures/ocr";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import { parseClinicalEntity } from "../../packages/clinical-facts/src/record";
 import { clinicalSummaryOutputSchema } from "@pluma/contracts/clinical-summary";
 import {
   consultationOutputSchema,
@@ -11,7 +22,6 @@ import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
 import { NativeUserSessionSchema } from "@pluma/contracts/native-auth";
 import {
   AcceptedEncounterScore,
-  ApprovedPrescription,
   VersionedEncounterLabResult,
 } from "@pluma/contracts/realtime/encounter-api";
 import { PrescriptionProposal } from "@pluma/contracts/rx/proposal";
@@ -67,21 +77,11 @@ async function signIn(api: Fixture, role: "clinician" | "viewer") {
     .join("; ");
 }
 
-function rxCommand({ proposalId, alerts }: typeof PrescriptionProposal.Type) {
-  const reviewedWarnings = alerts
-    .filter(({ severity }) => severity === "warning")
-    .map(({ message }) => message);
+function rxCommand({ proposalId }: typeof PrescriptionProposal.Type) {
   return {
     proposalId,
     selectedMedications: ["sulfato de salbutamol"],
     quantities: ["1 embalagem"],
-    ...(reviewedWarnings.length && {
-      warningOverride: {
-        acknowledged: true,
-        reviewedWarnings,
-        reason: "Revisão sintética dos alertas",
-      },
-    }),
   };
 }
 
@@ -116,8 +116,20 @@ export async function verifyLiveApproval(
     const patient = await api.patient();
     const { consultation } = await read(
       consultationOutputSchema,
-      await api.send("/api/consultations/start", "POST", { patientId: patient.id }, clinician),
+      await api.send(
+        "/api/consultations/start",
+        "POST",
+        { patientId: patient.id, aiPreference: "informed" },
+        clinician,
+      ),
       201,
+    );
+    check.require(
+      consultation.aiPreference === "informed" &&
+        consultation.aiPreferenceRecordedByUserId === author.id &&
+        consultation.aiPreferenceRecordedAt === consultation.updatedAt,
+      { preference: consultation.aiPreference },
+      "Synthetic clinician did not record the encounter AI choice",
     );
     const note = `/api/consultations/${consultation.id}`;
     const encounter = `/api/encounters/${consultation.id}`;
@@ -185,11 +197,57 @@ export async function verifyLiveApproval(
     };
     const post = (path: string, body: unknown, cookie = clinician) =>
       api.send(encounter + path, "POST", body, cookie);
-
-    const scribe = (label: string) =>
-      step(label, () => post("/scribe/propose", {}), 200).then((response) =>
-        read(ScribeDraftProposal, response),
+    const previewRx = async (proposal: typeof PrescriptionProposal.Type, cookie = clinician) => {
+      const actorSend = (path: string, method = "GET", body?: unknown) =>
+        api.send(path, method, body, cookie);
+      const editorScope = await readActiveSyntheticEditorScope(
+        actorSend,
+        patient.id,
+        consultation.id,
+        "prescription",
       );
+      // Read the reviewed editor scope before measuring the approval transition.
+      return () =>
+        post(
+          "/rx/preview",
+          {
+            ...rxCommand(proposal),
+            editorScope,
+            mode: "clinical_record",
+          },
+          cookie,
+        );
+    };
+
+    const scribe = async (label: string) => {
+      const proposal = await read(
+        ScribeDraftProposal,
+        await step(label, () => post("/scribe/propose", {}), 200, {
+          type: "ScribeGenerated.v1",
+          actorId: author.id,
+        }),
+      );
+      const audit = (await api.clinicalFacts()).at(-1)?.content;
+      const { entity: rawEntity } = Schema.decodeUnknownSync(
+        Schema.Struct({ kind: Schema.Literal("scribeGeneration"), entity: Schema.Unknown }),
+      )(audit?.payload);
+      const entity = parseClinicalEntity("scribeGeneration", rawEntity);
+      check.require(
+        entity.id === proposal.proposalId &&
+          entity.patientId === patient.id &&
+          entity.consultationId === consultation.id &&
+          entity.actorId === author.id &&
+          entity.claimCount === (proposal.grounding?.claims.length ?? 0) &&
+          entity.claimOrigins.length === entity.claimCount &&
+          new Set(entity.claimOrigins).size === entity.claimCount &&
+          entity.claimOrigins.every((origin) => /^[0-9a-f]{64}$/u.test(origin)) &&
+          !JSON.stringify(audit?.payload).includes(scribeText) &&
+          !JSON.stringify(audit?.payload).includes(originalNote),
+        { proposalId: proposal.proposalId, audit },
+        "Generation audit did not bind the exact proposal or retained clinical wording",
+      );
+      return proposal;
+    };
     const score = async (label: string) => {
       const [card] = await read(
         Schema.Array(ScoreProposalCard),
@@ -325,7 +383,7 @@ export async function verifyLiveApproval(
       () => post("/scores/approve", { proposalId: oldScore.proposalId }),
       409,
     );
-    await step("refuse stale Rx", () => post("/rx/approve", rxCommand(oldRx)), 409);
+    await step("refuse stale Rx", await previewRx(oldRx), 409);
 
     const draftRx = await prescription("emit Rx before saving a private draft");
     const declined = await scribe("emit Scribe for private review");
@@ -358,7 +416,7 @@ export async function verifyLiveApproval(
         { type: "EncounterDraftSaved.v1", actorId: author.id },
       ),
     );
-    await step("refuse Rx after draft edit", () => post("/rx/approve", rxCommand(draftRx)), 409);
+    await step("refuse Rx after draft edit", await previewRx(draftRx), 409);
     await step(
       "reviewer discards private draft",
       () =>
@@ -399,7 +457,7 @@ export async function verifyLiveApproval(
     );
     await step(
       "refuse Rx approval by another professional",
-      () => post("/rx/approve", rxCommand(freshRx), api.cookie),
+      await previewRx(freshRx, api.cookie),
       404,
     );
 
@@ -417,14 +475,41 @@ export async function verifyLiveApproval(
       "Score fact did not bind the proposal and clinician",
     );
     await step("retry score approval", () => post("/scores/approve", scoreCommand), 201);
-    const issued = await read(
-      ApprovedPrescription,
-      await step("explicit Rx approval", () => post("/rx/approve", rxCommand(freshRx)), 201, {
-        type: "PrescriptionCreated.v1",
-        actorId: author.id,
+    const canonical = requireReviewableDocument(
+      await read(
+        documentReviewResultSchema,
+        await step("review Rx without publishing facts", await previewRx(freshRx), 200),
+      ),
+    );
+    const warnings = syntheticReviewWarnings(canonical);
+    const approve: ConfirmDocumentReview = {
+      kind: "prescription",
+      reviewId: canonical.reviewId,
+      requestId: crypto.randomUUID(),
+      approved: true,
+      ...(warnings.length && {
+        warningOverride: {
+          acknowledged: true,
+          reviewedWarnings: warnings,
+          reason: "Revisão sintética dos alertas",
+        },
       }),
+    };
+    const approved = await read(
+      confirmDocumentReviewResultSchema,
+      await step(
+        "explicit Rx approval",
+        () => api.send("/api/document-reviews/confirm", "POST", approve, clinician),
+        201,
+        {
+          type: "PrescriptionCreated.v1",
+          actorId: author.id,
+        },
+      ),
       201,
     );
+    if (approved.kind !== "prescription") throw new Error("Expected reviewed prescription.");
+    const issued = approved.entity;
     check.require(
       issued.createdByUserId === author.id &&
         issued.consultationId === consultation.id &&
@@ -433,7 +518,11 @@ export async function verifyLiveApproval(
       issued,
       "Prescription did not match the reviewed proposal and clinician",
     );
-    await step("retry Rx approval", () => post("/rx/approve", rxCommand(freshRx)), 201);
+    await step(
+      "retry Rx approval",
+      () => api.send("/api/document-reviews/confirm", "POST", approve, clinician),
+      201,
+    );
 
     const beforeSharedEdit = await prescription("emit Rx before collaborative edit");
     const reviewed = freshScribe.sections.antecedentes;
@@ -441,7 +530,7 @@ export async function verifyLiveApproval(
     await sharedDraft.append(reviewed);
     await step(
       "refuse Rx after collaborative edit and before snapshot commit",
-      () => post("/rx/approve", rxCommand(beforeSharedEdit)),
+      await previewRx(beforeSharedEdit),
       409,
     );
     const snapshot = (revision: string) => post("/yjs/snapshot", { expectedUpdatedAt: revision });
@@ -472,11 +561,7 @@ export async function verifyLiveApproval(
     if (safety.status !== 201)
       throw new Error(`Could not create synthetic allergy: ${await safety.text()}`);
     const blocked = await prescription("emit blocked Rx");
-    const refused = await step(
-      "reject blocked Rx issuance",
-      () => post("/rx/approve", rxCommand(blocked)),
-      409,
-    );
+    const refused = await step("reject blocked Rx issuance", await previewRx(blocked), 409);
     const rejection = Schema.decodeUnknownSync(Schema.Struct({ code: Schema.String }))(
       await refused.json(),
     );

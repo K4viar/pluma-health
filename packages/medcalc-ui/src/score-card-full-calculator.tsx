@@ -1,10 +1,13 @@
-import { fieldSchemas, missingInputs } from "@pluma/medcalc-core/calculator-fields";
+import {
+  conflictingInputs,
+  fieldSchemas,
+  missingInputs,
+} from "@pluma/medcalc-core/calculator-fields";
 import { Option, Schema, Struct } from "effect";
 import { heartScoreInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
 import { chadsVascInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 import { curb65InputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
 import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts";
-import { DotCircle } from "@pluma/ui";
 import { useMemo, useRef, useState } from "react";
 import { lazyCalculators } from "./registry/calculators";
 import { CATALOG, CATALOG_BY_KEY } from "./registry/catalog";
@@ -17,6 +20,7 @@ import {
 } from "./score-card-model";
 import { CalculatorActionButton } from "./shared/components/calculator/CalculatorActionButton";
 import { CalculatorCanvas } from "./shared/components/calculator/CalculatorCanvas";
+import { CalculatorLoadingPanel } from "./shared/components/calculator/CalculatorLoading";
 import { CalculatorPanel } from "./shared/components/calculator/CalculatorPanel";
 import { ProposalInputContext } from "./shared/components/calculator/proposalInputContext";
 
@@ -66,6 +70,7 @@ export default function FullCalculator({ card, initialValues }: Props) {
 function SchemaCalculator({ card, initialValues }: Props) {
   const metadata = useScoreFieldMetadata(card.calculatorId);
   const [values, setValues] = useState(initialValues);
+  const [invalidIds, setInvalidIds] = useState<readonly string[]>([]);
   const [calculation, setCalculation] = useState<ScoreCalculation>();
   const revision = useRef(0);
   const result =
@@ -99,16 +104,13 @@ function SchemaCalculator({ card, initialValues }: Props) {
 
   if (metadata === null) return <p role="alert">Os campos da calculadora estão indisponíveis.</p>;
   if (!metadata) {
-    return (
-      <output className="inline-flex items-center gap-2 text-sm text-clinical-muted">
-        <DotCircle animation="load" size={18} decorative className="text-clinical-primary" />
-        <span>Carregando campos…</span>
-      </output>
-    );
+    return <CalculatorLoadingPanel label="Carregando campos da calculadora" />;
   }
   const ids = new Set(fieldSchemas(metadata.schema, values).map(([id]) => id));
   const input = Object.fromEntries(Object.entries(values).filter(([id]) => ids.has(id)));
   const missing = missingInputs(metadata.schema, input);
+  const conflicts = conflictingInputs(metadata.schema, input);
+  const hasFormatErrors = invalidIds.some((id) => ids.has(id));
   return (
     <CalculatorCanvas>
       <CalculatorPanel title="Entradas">
@@ -116,7 +118,7 @@ function SchemaCalculator({ card, initialValues }: Props) {
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!missing.length) void calculate(input);
+            if (!missing.length && !conflicts.length && !hasFormatErrors) void calculate(input);
           }}
         >
           <ScoreFieldInputs
@@ -124,10 +126,24 @@ function SchemaCalculator({ card, initialValues }: Props) {
             ids={[...ids]}
             values={values}
             onChange={update}
+            onFormatError={(id, hasError) => {
+              setInvalidIds((previous) =>
+                hasError
+                  ? previous.includes(id)
+                    ? previous
+                    : [...previous, id]
+                  : previous.filter((entry) => entry !== id),
+              );
+            }}
           />
+          {conflicts.length > 0 ? (
+            <p role="alert" className="text-xs text-clinical-danger-ink">
+              Informe apenas uma das medidas alternativas (ex.: FC ou RR, não ambos).
+            </p>
+          ) : null}
           <CalculatorActionButton
             type="submit"
-            disabled={missing.length > 0}
+            disabled={missing.length > 0 || conflicts.length > 0 || hasFormatErrors}
             variant="primary"
             tone="sage"
             loading={calculation?.kind === "pending"}

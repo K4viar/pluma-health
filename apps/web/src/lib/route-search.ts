@@ -47,6 +47,13 @@ const patientDetailSearchSchema = Schema.Struct({
   review: toggleParam,
 });
 
+const librarySearchSchema = Schema.Struct({
+  section: optionalSearchField(
+    Schema.Literals(["protocols", "templates", "letterheads", "prompts", "memories", "knowledge"]),
+  ),
+  new: optionalSearchField(Schema.Literals(["document-template", "knowledge-base"])),
+});
+
 const pendingSearchSchema = Schema.Struct({ patientId: idParam });
 const patientsSearchSchema = Schema.Struct({ new: flagParam });
 const settingsSearchSchema = Schema.Struct({
@@ -72,6 +79,7 @@ function searchParser<A extends object>(
 
 export const parseAgendaSearch = searchParser(agendaSearchSchema);
 export const parsePatientDetailSearch = searchParser(patientDetailSearchSchema);
+export const parseLibrarySearch = searchParser(librarySearchSchema);
 export const parsePendingSearch = searchParser(pendingSearchSchema);
 export const parsePatientsSearch = searchParser(patientsSearchSchema);
 export const parseSettingsSearch = searchParser(settingsSearchSchema);

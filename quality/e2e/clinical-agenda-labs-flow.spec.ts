@@ -1,3 +1,4 @@
+import { syntheticCpf } from "../../tooling/ai-e2e/scenarios";
 import { expect, test } from "@playwright/test";
 import {
   apiBaseUrl,
@@ -51,7 +52,7 @@ test("clinician registers a missing patient without losing the appointment draft
   await openRegistration.click();
   const createPatient = registration.getByRole("button", { name: "Cadastrar e vincular" });
   await expect(createPatient).toBeInViewport({ ratio: 1 });
-  await expect(registration.getByText(/nascimento e CPF/u)).toBeVisible();
+  await expect(createPatient).toBeDisabled();
   await page.screenshot({ path: testInfo.outputPath("cadastro-sem-sair-da-agenda.png") });
   await registration.getByLabel("Nascimento", { exact: true }).fill("12/05/1980");
   await registration.getByLabel("CPF", { exact: true }).fill("794.153.286-73");
@@ -127,7 +128,8 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await expect(appointmentCard.getByText("22:30", { exact: true })).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
 
-  await appointmentCard.getByRole("button", { name: "Remarcar" }).click();
+  await appointmentCard.getByRole("button", { name: /Mais ações do agendamento/u }).click();
+  await appointmentCard.getByRole("menuitem", { name: "Remarcar" }).click();
   await expect(appointmentCard.getByLabel("Data e hora", { exact: true })).toBeFocused();
   await appointmentCard.getByLabel("Duração (min)").fill("45");
   await appointmentCard.getByLabel("Motivo", { exact: true }).fill("Retorno confirmado");
@@ -176,12 +178,19 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await expect(newPending.getByText("Paciente Agenda Lab E2E")).toBeVisible();
   await newPending.getByLabel("Título").fill("Conferir exames do retorno");
   await newPending.getByLabel("Prioridade").selectOption("high");
-  await newPending.getByRole("button", { name: "Criar pendência" }).click();
+  const deadline = newPending.getByLabel("Prazo (opcional)", { exact: true });
+  const createPending = newPending.getByRole("button", { name: "Criar pendência" });
+  await deadline.fill("12/05");
+  await deadline.blur();
+  await expect(createPending).toBeDisabled();
+  await deadline.fill("12/05/2030 08:30");
+  await createPending.click();
   await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Pendências do paciente", exact: true }).click();
   await expect(page).toHaveURL(/\/pending\?patientId=/u);
   await expect(page.getByText("Conferir exames do retorno", { exact: true })).toBeVisible();
   await expect(page.getByText("Pendência não vinculada", { exact: true })).toBeHidden();
+  await expect(page.getByText(/Prazo: 12\/05\/2030,? 08:30/u)).toBeVisible();
   await page.getByRole("button", { name: "Concluir", exact: true }).click();
   await expect(page.getByText("Nenhuma pendência encontrada.")).toBeVisible();
   await page.getByRole("link", { name: "Paciente Agenda Lab E2E", exact: true }).click();
@@ -202,12 +211,12 @@ test("clinician manages future agenda returns, corrects lab results with revisio
     "História clínica sintética",
   );
   await page.getByRole("button", { name: "Salvar resumo", exact: true }).click();
-  await expect(page.getByText("Resumo salvo agora.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Resumo clínico salvo.", { exact: true })).toBeVisible();
   await summaryDisclosure.press("Enter");
   await expect(
     page.getByText("História clínica sintética", { exact: true }).filter({ visible: true }),
   ).toBeVisible();
-  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  await page.getByRole("link", { name: "Ir para exames", exact: true }).click();
   const labsPanel = page
     .getByRole("heading", { name: "Exames laboratoriais", exact: true })
     .locator("xpath=ancestor::section[1]");
@@ -216,13 +225,16 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   await labsPanel.getByRole("button", { name: "Registrar resultado" }).click();
   await expect(labsPanel.getByText("1,2 mg/dL")).toBeVisible();
 
-  await labsPanel.getByRole("button", { name: "Corrigir", exact: true }).click();
+  await labsPanel
+    .getByRole("button", { name: "Ações do resultado de Creatinina sérica", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Corrigir resultado", exact: true }).click();
   const labItem = labsPanel.locator("li", { hasText: "Creatinina sérica" });
   await labItem.getByLabel("Valor", { exact: true }).fill("1.6");
   await labItem.getByLabel("Motivo da correção").fill("Retificação conforme laudo oficial");
   await labItem.getByRole("button", { name: "Salvar correção" }).click();
   await expect(labsPanel.getByText("1,6 mg/dL")).toBeVisible();
-  await page.getByText("Gerenciar exames laboratoriais", { exact: true }).click();
+  await page.getByRole("tab", { name: "Resumo", exact: true }).click();
   await expect(page.getByRole("button", { name: "Registrar resultado", exact: true })).toBeHidden();
   await expect(
     page.getByText("1,6 mg/dL", { exact: true }).filter({ visible: true }),
@@ -282,4 +294,100 @@ test("clinician manages future agenda returns, corrects lab results with revisio
   ).toBeVisible();
   await page.getByRole("link", { name: "Voltar ao painel", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Painel do dia", exact: true })).toBeVisible();
+});
+
+test("rescheduling verifies homonym identity and explicitly accepts the current overlap", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  const origin = new URL(page.url()).origin;
+  const fullName = "Paciente Homônimo Sintético Agenda";
+  const firstCpf = syntheticCpf();
+  const secondCpf = syntheticCpf();
+  async function patient(documentId: string, dateOfBirth: string) {
+    const result = await page.request.post(apiBaseUrl + "/api/patients", {
+      headers: { Origin: origin },
+      data: {
+        requestId: crypto.randomUUID(),
+        demographics: { fullName, documentId, dateOfBirth, sexGender: "not_disclosed" },
+      },
+    });
+    expect(result.status(), await result.text()).toBe(201);
+    return (await result.json()).patient;
+  }
+  const a = await patient(firstCpf, "1980-01-01");
+  const b = await patient(secondCpf, "1981-02-02");
+  const next = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  async function booking(patientId: string, hour: string, reason: string) {
+    const result = await page.request.post(apiBaseUrl + "/api/appointments", {
+      headers: { Origin: origin },
+      data: {
+        requestId: crypto.randomUUID(),
+        patientId,
+        patientName: fullName,
+        startsAt: next + "T" + hour + ":00Z",
+        reason,
+      },
+    });
+    expect(result.status(), await result.text()).toBe(201);
+    return (await result.json()).appointment;
+  }
+  const original = await booking(a.id, "13:00", "Horário sintético A");
+  await booking(b.id, "14:00", "Horário sintético B");
+  await page.goto("/agenda?date=" + next);
+  const card = page
+    .getByRole("article", { name: "Agendamento de " + fullName })
+    .filter({ hasText: "Horário sintético A" });
+  await card.getByRole("button", { name: /Mais ações do agendamento/u }).click();
+  await card.getByRole("menuitem", { name: "Remarcar" }).click();
+  const search = card.getByLabel("Paciente vinculado");
+  const save = card.getByRole("button", { name: "Salvar alteração" });
+  await search.fill("Nome ainda não selecionado");
+  await expect(save).toBeDisabled();
+  await search.fill(fullName);
+  await card.getByRole("button", { name: /02\/02\/1981/u }).click();
+  const [year, month, day] = next.split("-");
+  await card
+    .getByLabel("Data e hora", { exact: true })
+    .fill(day + "/" + month + "/" + year + " 11:00");
+  await expect(card.getByText("Conflito de agenda", { exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await card.getByLabel("Motivo do encaixe").fill("Encaixe sintético autorizado");
+  await card
+    .getByRole("checkbox", { name: "Confirmo o encaixe apesar dos conflitos atuais" })
+    .check();
+  const submissions: Array<{ requestId: string; conflictReview: { reviewKey: string } }> = [];
+  await page.route("**/api/appointments/" + original.id, async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.continue();
+      return;
+    }
+    submissions.push(route.request().postDataJSON());
+    if (submissions.length === 1) {
+      // Commit through the real API but lose the client's acknowledgment.
+      const committed = await route.fetch();
+      expect(committed.status(), await committed.text()).toBe(200);
+      await route.abort("failed");
+      return;
+    }
+    await route.continue();
+  });
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/appointments/" + original.id) &&
+        response.request().method() === "PATCH" &&
+        response.status() === 200,
+    ),
+    save.click(),
+  ]);
+  expect(saved.status(), await saved.text()).toBe(200);
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0]?.requestId).toBeTruthy();
+  expect(submissions[1]).toEqual(submissions[0]);
+  const response = await page.request.get(apiBaseUrl + "/api/appointments?date=" + next);
+  const updated = (await response.json()).appointments.find(
+    (row: { id: string }) => row.id === original.id,
+  );
+  expect(updated).toMatchObject({ patientId: b.id, startsAt: next + "T14:00:00.000Z" });
 });

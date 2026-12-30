@@ -11,6 +11,7 @@ type QueryKeys = ReturnType<typeof createQueryKeys>;
 
 export interface ServerEventCache {
   invalidate(key: ClientQueryKey): void;
+  invalidateDraft(key: ClientQueryKey, revision: string | null): void;
   setSession(key: ClientQueryKey, session: SessionStatus): void;
   updateJob(key: ClientQueryKey, update: (previous?: JobDetails) => JobDetails | undefined): void;
   clearPrivate(): void;
@@ -36,13 +37,56 @@ export function applyServerEvent(
     case "server.ready":
       cache.invalidate(keys.environment);
       break;
-    case "record.changed":
+    case "record.changed": {
+      if (event.draft) {
+        const key =
+          event.draft.kind === "encounterDraft"
+            ? keys.encounterDraft(event.entityId)
+            : keys.clinicalFormDraft(event.entityId, event.draft.formType);
+        cache.invalidateDraft(key, event.draft.revision);
+        break;
+      }
+      if (
+        event.patientId &&
+        [
+          "consultation",
+          "patientExtended",
+          "patientSafetyEntry",
+          "clinicalSummary",
+          "pendingItem",
+          "examRequest",
+          "examOrderItem",
+          "patientDocument",
+          "appointment",
+          "labResult",
+        ].includes(event.entityType)
+      )
+        cache.invalidate([...keys.workspaceRoot, "return-review", event.patientId]);
+      const patient = event.patientId ?? (event.entityType === "patient" ? event.entityId : null);
+      if (
+        patient &&
+        [
+          "patient",
+          "clinicalSummary",
+          "patientSafetyEntry",
+          "consultation",
+          "labResult",
+          "vitalSigns",
+          "examOrderItem",
+          "examRequest",
+          "patientDocument",
+          "patientExtended",
+        ].includes(event.entityType)
+      )
+        cache.invalidate([...keys.workspaceRoot, "overview-version", patient]);
       for (const key of keysForChangedRecord(event, keys)) cache.invalidate(key);
       break;
+    }
     case "encounter.focus.changed":
       cache.invalidate(keys.activeEncounter);
       break;
     case "ai.settings.changed":
+      cache.invalidate([...keys.workspaceRoot, "overview-version"]);
       cache.invalidate(keys.aiSettings);
       cache.invalidate(keys.aiServicesStatus);
       break;
@@ -104,28 +148,53 @@ function keysForChangedRecord(
       return [keys.clinicalLibraryRoot, keys.consultationTemplates, trash];
     case "knowledgeDocument":
     case "assistantMemory":
+    case "clinicalLibraryReview":
       return [keys.clinicalLibraryRoot, keys.consultationTemplates];
     case "assistantThread":
       return [keys.assistantThreadsRoot, keys.assistantThreadRoot, trash, ...patientKeys];
-    case "pendingItem":
-    case "notificationAlert":
     case "notificationPreferences":
+      return [[...keys.workspaceRoot, "notification-preferences"], ...patientKeys];
     case "apiKey":
+      return [[...keys.workspaceRoot, "keys"], ...patientKeys];
     case "mcpServer":
+      return [[...keys.workspaceRoot, "mcp"], ...patientKeys];
     case "googleCalendarBinding":
+      return [[...keys.workspaceRoot, "calendar"], ...patientKeys];
+    case "pendingItem":
+      return [pending, trash, ...patientKeys];
     case "patientGroup":
-      return [keys.workspaceRoot, ...patientKeys];
+      return [
+        [...keys.workspaceRoot, "groups"],
+        [...keys.workspaceRoot, "directory"],
+        ...patientKeys,
+      ];
+    case "notificationAlert":
+      return [[...keys.workspaceRoot, "notifications"], ...patientKeys];
     case "patientExtended":
-      return [keys.patientsRoot, keys.workspaceRoot, ...patientKeys];
+      // Archive/restore changes the directory, automatic pending items and trash.
+      return [
+        keys.patientsRoot,
+        [...keys.workspaceRoot, "directory"],
+        [...keys.workspaceRoot, "profile", ...(patientId ? [patientId] : [])],
+        pending,
+        trash,
+        ...patientKeys,
+      ];
     case "consultation":
       return [
+        keys.consultationAiChoice(event.entityId),
         keys.globalEncounters,
         keys.activeEncounter,
         trash,
         pending,
         keys.dashboard,
         ...(patientId
-          ? [keys.patient(patientId), keys.consultations(patientId), keys.timeline(patientId)]
+          ? [
+              keys.patient(patientId),
+              keys.consultations(patientId),
+              keys.examTracking(patientId),
+              keys.timeline(patientId),
+            ]
           : []),
       ];
     case "encounterDocument":
@@ -147,25 +216,57 @@ function keysForChangedRecord(
         keys.patientsRoot,
         patient,
         [...keys.workspaceRoot, "directory"],
-        [...keys.workspaceRoot, "completeness"],
         keys.globalEncounters,
       ];
     case "prescription":
       return [patient, keys.prescriptions(patientId), timeline];
+    case "examOrderItem":
+      return [
+        keys.examTracking(patientId),
+        keys.revisions("examOrderItem", event.entityId),
+        pending,
+        patient,
+        timeline,
+      ];
     case "examRequest":
-      return [patient, keys.examRequests(patientId), timeline];
+      return [
+        patient,
+        keys.examRequests(patientId),
+        keys.examTracking(patientId),
+        pending,
+        timeline,
+      ];
     case "patientDocument":
-      return [patient, keys.patientDocuments(patientId), timeline];
+      return [
+        patient,
+        keys.patientDocuments(patientId),
+        keys.examTracking(patientId),
+        pending,
+        timeline,
+      ];
     case "medicalCertificate":
       return [patient, keys.certificates(patientId), timeline];
     case "patientSafetyEntry":
       return [patient, keys.patientSafety(patientId), timeline];
     case "clinicalSummary":
-      return [patient, keys.clinicalSummary(patientId)];
+      return [patient, keys.clinicalSummary(patientId), keys.patientSafety(patientId)];
     case "vitalSigns":
-      return [patient, keys.vitalSigns(patientId), timeline];
+      return [
+        patient,
+        keys.vitalSigns(patientId),
+        keys.patientLongitudinal(patientId),
+        keys.revisions("vitalSigns", event.entityId),
+        timeline,
+      ];
     case "labResult":
-      return [patient, keys.patientLabs(patientId), keys.patientLongitudinal(patientId), timeline];
+      return [
+        patient,
+        keys.patientLabs(patientId),
+        keys.examTracking(patientId),
+        pending,
+        keys.patientLongitudinal(patientId),
+        timeline,
+      ];
     case "acceptedScore":
       return [patient, keys.patientLongitudinal(patientId), timeline];
     case "transcriptFinal":

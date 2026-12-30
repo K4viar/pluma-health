@@ -1,4 +1,8 @@
+import { invalidateDraftSnapshot } from "@pluma/client-runtime/operations";
+import { invalidatePatientDirectory } from "./directory-query";
 import { ClinicalAlerts, useClinicalAlert } from "./clinical-alert";
+import { useDialogConfirmation } from "./dialog-host";
+import { registerPendingMutationsChecker } from "./workspace-access";
 import { useCallback, useEffect, useState } from "react";
 import {
   Animated,
@@ -14,7 +18,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
 import { formatDate } from "@pluma/shared/patient-display";
 import { MedCalcCatalog } from "@pluma/contracts/medcalc/http";
@@ -42,6 +46,7 @@ import {
   Divider,
   IconButton,
   Message,
+  ModalConfirmationHost,
   Screen,
   SearchField,
   Section,
@@ -60,6 +65,7 @@ import {
 import { CalculatorHub, CalculatorDetail } from "./screens/medcalc";
 import { Library } from "./screens/library";
 import { Settings } from "./screens/settings";
+import { Profile } from "./screens/settings/account";
 
 type NavDestination = {
   route: Route;
@@ -72,12 +78,12 @@ const navigationGroups: ReadonlyArray<{ label: string; items: readonly NavDestin
   {
     label: "Principal",
     items: [
-      { route: { name: "home" }, title: "Painel", icon: "house", permission: "records:read" },
+      { route: { name: "home" }, title: "Painel", icon: "house", permission: "schedule:read" },
       {
         route: { name: "agenda" },
         title: "Agenda",
         icon: "calendar-days",
-        permission: "records:read",
+        permission: "schedule:read",
       },
       {
         route: { name: "encounters" },
@@ -89,7 +95,7 @@ const navigationGroups: ReadonlyArray<{ label: string; items: readonly NavDestin
         route: { name: "patients" },
         title: "Pacientes",
         icon: "users",
-        permission: "records:read",
+        permission: "patients:read",
       },
     ],
   },
@@ -147,7 +153,7 @@ const navigationGroups: ReadonlyArray<{ label: string; items: readonly NavDestin
         route: { name: "settings" },
         title: "Configurações",
         icon: "settings",
-        permission: "settings:read",
+        permission: "patients:read",
       },
     ],
   },
@@ -180,10 +186,10 @@ const routeTitles: Record<Route["name"], string> = {
   encounters: "Atendimentos",
   patients: "Pacientes",
   chart: "Prontuário",
-  capture: "Captura móvel",
+  capture: "Gravar atendimento",
   microphone: "Microfone",
   print: "Impressão",
-  calculators: "MedCalc Hub",
+  calculators: "Calculadoras",
   calculator: "Calculadora",
   assistant: "Assistente Clínico",
   pending: "Pendências",
@@ -198,71 +204,79 @@ function roleLabel(role: Role): string {
     admin: "Administrador",
     clinician: "Médico/Clínico",
     viewer: "Somente leitura",
+    reception: "Recepção",
   }[role];
 }
 
 function MenuMatches({
   hub,
+  user,
   open,
   filter,
-}: Pick<ScreenProps, "hub" | "open"> & { filter: string }) {
+}: Pick<ScreenProps, "hub" | "user" | "open"> & { filter: string }) {
+  const canReadClinical = roleHasPermission(user.role, "records:read");
+  const canReadPatients = roleHasPermission(user.role, "patients:read");
   const patient = useQuery({
     queryKey: ["menu-patients", filter],
     queryFn: () => hub.patients.listPatients(filter, { limit: 6 }),
+    enabled: canReadPatients,
   });
   const calc = useQuery({
-    queryKey: ["menu-calculators"],
-    staleTime: 60000,
+    queryKey: ["medcalc", hub.origin, "menu-calculators"],
+    staleTime: 10 * 60_000,
+    gcTime: 10 * 60_000,
     queryFn: ({ signal }) => hub.request("/api/medcalc/calculators", MedCalcCatalog, { signal }),
+    enabled: canReadClinical,
   });
   return (
     <>
-      <Section title="Pacientes" icon="users">
-        <Load query={patient}>
-          {(r) =>
-            r.patients.length ? (
-              r.patients.map((p, index) => (
-                <Row
-                  key={p.id}
-                  avatar={p.fullName}
-                  title={p.fullName}
-                  detail={formatDate(p.dateOfBirth)}
-                  last={index === r.patients.length - 1}
-                  onPress={() => open({ name: "chart", patientId: p.id })}
-                />
-              ))
-            ) : (
-              <Message muted>Nenhum paciente encontrado.</Message>
-            )
-          }
-        </Load>
-      </Section>
-      <Section title="Calculadoras MedCalc" icon="calculator">
-        <Load query={calc}>
-          {(r) => {
-            const matched = r.calculators
-              .filter((c) =>
-                `${c.name} ${c.id}`
-                  .toLocaleLowerCase("pt-BR")
-                  .includes(filter.toLocaleLowerCase("pt-BR")),
+      {canReadPatients ? (
+        <Section title="Pacientes" icon="users">
+          <Load query={patient} skeleton="detail">
+            {(r) =>
+              r.patients.length ? (
+                r.patients.map((p, index) => (
+                  <Row
+                    key={p.id}
+                    avatar={p.fullName}
+                    title={p.fullName}
+                    detail={formatDate(p.dateOfBirth)}
+                    last={index === r.patients.length - 1}
+                    onPress={() => open({ name: "chart", patientId: p.id })}
+                  />
+                ))
+              ) : (
+                <Message muted>Nenhum paciente encontrado.</Message>
               )
-              .slice(0, 6);
-            return matched.length ? (
-              matched.map((c, index) => (
-                <Row
-                  key={c.id}
-                  icon="calculator"
-                  title={c.name}
-                  last={index === matched.length - 1}
-                  onPress={() => open({ name: "calculator", calculatorId: c.id })}
-                />
-              ))
-            ) : (
-              <Message muted>Nenhuma calculadora encontrada.</Message>
-            );
-          }}
-        </Load>
-      </Section>
+            }
+          </Load>
+        </Section>
+      ) : null}
+      {canReadClinical ? (
+        <Section title="Calculadoras MedCalc" icon="calculator">
+          <Load query={calc}>
+            {(r) => {
+              const needle = filter.toLocaleLowerCase("pt-BR");
+              const matched = r.calculators
+                .filter((c) => `${c.name} ${c.id}`.toLocaleLowerCase("pt-BR").includes(needle))
+                .slice(0, 6);
+              return matched.length ? (
+                matched.map((c, index) => (
+                  <Row
+                    key={c.id}
+                    icon="calculator"
+                    title={c.name}
+                    last={index === matched.length - 1}
+                    onPress={() => open({ name: "calculator", calculatorId: c.id })}
+                  />
+                ))
+              ) : (
+                <Message muted>Nenhuma calculadora encontrada.</Message>
+              );
+            }}
+          </Load>
+        </Section>
+      ) : null}
     </>
   );
 }
@@ -271,7 +285,7 @@ const changedQueries: Partial<
   Record<Extract<PlumaServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
 > = {
   patient: ["dashboard", "patients", "match", "menu-patients", "waiting-patient"],
-  patientExtended: ["patients"],
+  patientExtended: ["patients", "pending", "trash"],
   patientGroup: ["patient-groups", "patients"],
   appointment: ["agenda", "dashboard", "schedule-slots"],
   consultation: ["encounters", "dashboard", "agenda", "active-encounter"],
@@ -286,8 +300,13 @@ const changedQueries: Partial<
   savedPrompt: ["library", "prompts"],
   assistantMemory: ["library"],
   knowledgeDocument: ["library", "knowledge-search"],
+  clinicalLibraryReview: ["library", "clinical-reviews"],
   assistantThread: ["threads", "thread"],
   pendingItem: ["pending"],
+  examOrderItem: ["pending"],
+  labResult: ["pending"],
+  patientDocument: ["pending"],
+  examRequest: ["pending"],
   notificationAlert: ["notifications"],
   notificationPreferences: ["notification-preferences"],
   apiKey: ["api-keys"],
@@ -325,18 +344,20 @@ function Page({ route, ...props }: ScreenProps & { route: Route }) {
       return <Library {...props} />;
     case "alerts":
       return (
-        <Screen
-          title="Notificações"
-          subtitle="Avisos clínicos e operacionais da clínica."
-          icon="bell"
-        >
+        <Screen title="Notificações" hideTitle icon="bell">
           <Alerts {...props} />
         </Screen>
       );
     case "audit":
       return <Audit {...props} />;
     case "settings":
-      return <Settings {...props} {...(route.section ? { initialPage: route.section } : {})} />;
+      return roleHasPermission(props.user.role, "settings:read") ? (
+        <Settings {...props} {...(route.section ? { initialPage: route.section } : {})} />
+      ) : (
+        <Screen title="Meu perfil" hideTitle icon="settings">
+          <Profile {...props} />
+        </Screen>
+      );
   }
 }
 
@@ -368,28 +389,28 @@ function MicrophoneHeaderButton({
       border: colors.dangerBorder,
       iconColor: colors.danger,
       dotColor: colors.danger,
-      label: `Função Microfone · Gravando${mic ? ` (${mic.patientName})` : ""}`,
+      label: `Microfone · Gravando${mic ? ` (${mic.patientName})` : ""}`,
     },
     transitioning: {
       bg: colors.warningSurface,
       border: colors.warningBorder,
       iconColor: colors.warning,
       dotColor: colors.warning,
-      label: "Função Microfone · Preparando ou salvando gravação",
+      label: "Microfone · Preparando ou salvando gravação",
     },
     connected: {
       bg: colors.successSurface,
       border: colors.successBorder,
       iconColor: colors.success,
       dotColor: colors.success,
-      label: `Função Microfone · Celular conectado${mic ? ` (${mic.patientName})` : ""}`,
+      label: `Microfone · Celular conectado${mic ? ` (${mic.patientName})` : ""}`,
     },
     idle: {
       bg: colors.surfaceSubtle,
       border: colors.border,
       iconColor: colors.muted,
       dotColor: null,
-      label: "Função Microfone · Nenhum microfone conectado",
+      label: "Microfone · Nenhum microfone conectado",
     },
   }[state];
 
@@ -519,6 +540,7 @@ function ShellBody({
   visible: boolean;
 }) {
   const showAlert = useClinicalAlert();
+  const dialogConfirmation = useDialogConfirmation();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const [history, setHistory] = useState<Route[]>([{ name: "home" }]);
@@ -533,6 +555,10 @@ function ShellBody({
     setQuickCreateOpen(false);
     setFilter("");
   }, []);
+  const closeModalsOrConfirmation = useCallback(() => {
+    if (dialogConfirmation?.confirmation) dialogConfirmation.finish();
+    else closeModals();
+  }, [closeModals, dialogConfirmation]);
   const back = useCallback(
     () =>
       void hub.afterCapture(() => {
@@ -583,7 +609,7 @@ function ShellBody({
   useEffect(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
       if (drawerOpen || searchOpen || quickCreateOpen) {
-        closeModals();
+        closeModalsOrConfirmation();
         return true;
       }
       if (history.length === 1) return false;
@@ -591,7 +617,7 @@ function ShellBody({
       return true;
     });
     return () => listener.remove();
-  }, [history.length, back, drawerOpen, searchOpen, quickCreateOpen, closeModals]);
+  }, [history.length, back, drawerOpen, searchOpen, quickCreateOpen, closeModalsOrConfirmation]);
 
   const route = history[history.length - 1] ?? { name: "home" };
   const isDetail = detailRoutes.has(route.name) || history.length > 1;
@@ -599,8 +625,9 @@ function ShellBody({
   const compactHeader = width < 360;
   const headerIconSize = compactHeader ? 34 : 44;
   const canWriteClinical = roleHasPermission(user.role, "clinical:write");
+  const canSchedule = roleHasPermission(user.role, "schedule:write");
   const canWritePatients = roleHasPermission(user.role, "patients:write");
-  const canQuickCreate = canWriteClinical || canWritePatients;
+  const canQuickCreate = canWriteClinical || canWritePatients || canSchedule;
   const canLockVault = Boolean(onLockVault && roleHasPermission(user.role, "settings:manage"));
 
   return (
@@ -649,30 +676,24 @@ function ShellBody({
           {canWriteClinical && route.name !== "microphone" ? (
             <MicrophoneHeaderButton hub={hub} onPress={() => open({ name: "microphone" })} />
           ) : null}
-          <IconButton
-            icon="search"
-            label="Busca global"
-            size={headerIconSize}
-            onPress={() => setSearchOpen(true)}
-          />
-          {canQuickCreate ? (
-            <IconButton
-              icon="plus"
-              label="Criar novo"
-              variant="primary"
-              size={34}
-              iconSize={17}
-              onPress={() => setQuickCreateOpen(true)}
-            />
-          ) : null}
-          <IconButton
-            icon="lock-keyhole"
-            label="Bloquear sessão"
-            size={headerIconSize}
-            onPress={onLock}
-          />
         </View>
       </View>
+
+      {!connected ? (
+        <View
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.offlineBanner,
+            { backgroundColor: colors.warningSurface, borderBottomColor: colors.warningBorder },
+          ]}
+        >
+          <Icon name="wifi-off" size={14} color={colors.warning} />
+          <Text style={[styles.offlineBannerText, { color: colors.warning }]}>
+            Reconectando ao servidor — os dados podem estar desatualizados.
+          </Text>
+        </View>
+      ) : null}
 
       <AnimatedEntrance key={JSON.stringify(route)} variant={transition} style={styles.pageSlot}>
         <Page {...{ route, hub, user, open, back }} />
@@ -720,26 +741,25 @@ function ShellBody({
             paddingBottom: insets.bottom,
           },
         ]}
-        onClose={closeModals}
+        onClose={closeModalsOrConfirmation}
       >
         <View style={[styles.drawerHeader, { borderBottomColor: colors.border }]}>
           <BrandMark size="sm" subtitle="Prontuário local" />
           <View style={styles.drawerHeaderRight}>
-            {width >= 380 ? (
-              <View>
-                <Badge tone={connected ? "green" : "amber"} dot>
-                  {connected ? "Online" : "Sinc."}
-                </Badge>
-              </View>
-            ) : (
-              <View
-                accessibilityLabel={connected ? "Online" : "Sincronizando"}
-                style={[
-                  styles.connectionDot,
-                  { backgroundColor: connected ? colors.success : colors.warning },
-                ]}
-              />
-            )}
+            {!connected ? (
+              width >= 380 ? (
+                <View>
+                  <Badge tone="amber" dot>
+                    Sinc.
+                  </Badge>
+                </View>
+              ) : (
+                <View
+                  accessibilityLabel="Sincronizando"
+                  style={[styles.connectionDot, { backgroundColor: colors.warning }]}
+                />
+              )
+            ) : null}
             <IconButton
               icon="x"
               label="Fechar menu"
@@ -782,8 +802,10 @@ function ShellBody({
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.drawerNav}>
           {navigationGroups.map((group) => {
-            const items = group.items.filter((item) =>
-              roleHasPermission(user.role, item.permission),
+            const items = group.items.filter(
+              (item) =>
+                roleHasPermission(user.role, item.permission) &&
+                !bottomTabs.some((tab) => tab.name === item.route.name),
             );
             if (!items.length) return null;
             return (
@@ -906,7 +928,7 @@ function ShellBody({
               size="sm"
               variant="ghost"
               icon="log-out"
-              label="Trocar hub"
+              label="Trocar servidor"
               onPress={() => {
                 closeModals();
                 void hub.afterCapture(onDisconnect);
@@ -914,6 +936,7 @@ function ShellBody({
             />
           </View>
         </View>
+        <ModalConfirmationHost backgroundColor={colors.surface} active={drawerOpen && visible} />
       </AnimatedDrawerModal>
 
       <Modal
@@ -922,7 +945,8 @@ function ShellBody({
         statusBarTranslucent
         navigationBarTranslucent
         onRequestClose={() => {
-          if (Keyboard.isVisible()) Keyboard.dismiss();
+          if (dialogConfirmation?.confirmation) dialogConfirmation.finish();
+          else if (Keyboard.isVisible()) Keyboard.dismiss();
           else closeModals();
         }}
       >
@@ -972,9 +996,10 @@ function ShellBody({
               ) : null;
             })()}
             {searchOpen && visible && filter.trim().length >= 2 ? (
-              <MenuMatches hub={hub} open={open} filter={filter.trim()} />
+              <MenuMatches hub={hub} user={user} open={open} filter={filter.trim()} />
             ) : null}
           </Screen>
+          <ModalConfirmationHost backgroundColor={colors.bg} active={searchOpen && visible} />
         </View>
       </Modal>
 
@@ -990,7 +1015,7 @@ function ShellBody({
             paddingBottom: 12 + insets.bottom,
           },
         ]}
-        onClose={closeModals}
+        onClose={closeModalsOrConfirmation}
       >
         <View style={[styles.sheetHandle, { backgroundColor: colors.borderStrong }]} />
         <View style={styles.sheetHeader}>
@@ -1007,14 +1032,16 @@ function ShellBody({
               onPress={() => open({ name: "patients", startNew: true })}
             />
           ) : null}
+          {canSchedule ? (
+            <Row
+              icon="calendar-plus"
+              title="Novo agendamento"
+              detail="Marcar horário na agenda da clínica"
+              onPress={() => open({ name: "agenda", startNew: true })}
+            />
+          ) : null}
           {canWriteClinical ? (
             <>
-              <Row
-                icon="calendar-plus"
-                title="Novo agendamento"
-                detail="Marcar horário na agenda da clínica"
-                onPress={() => open({ name: "agenda", startNew: true })}
-              />
               <Row
                 icon="clipboard-list"
                 title="Novo atendimento"
@@ -1023,7 +1050,7 @@ function ShellBody({
               />
               <Row
                 icon="mic"
-                title="Função Microfone"
+                title="Microfone"
                 detail="Usar este celular como microfone da consulta aberta"
                 onPress={() => open({ name: "microphone" })}
               />
@@ -1055,6 +1082,7 @@ function ShellBody({
             />
           ) : null}
         </View>
+        <ModalConfirmationHost active={quickCreateOpen && visible} />
       </AnimatedSheetModal>
     </View>
   );
@@ -1088,32 +1116,85 @@ export function Workspace({
   );
 
   useEffect(() => hub.registerPrivateState(() => client.clear()), [client, hub]);
+  useEffect(() => {
+    let failedTransportWrite = false;
+    const unsubscribeMutation = client.getMutationCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "error") return;
+      const error: unknown = event.mutation.state.error;
+      if (
+        error &&
+        typeof error === "object" &&
+        "status" in error &&
+        typeof error.status === "number" &&
+        error.status === 0
+      ) {
+        failedTransportWrite = true;
+      }
+    });
+    const unregister = registerPendingMutationsChecker(
+      hub,
+      () => client.isMutating() > 0 || failedTransportWrite,
+    );
+    return () => {
+      failedTransportWrite = false;
+      unsubscribeMutation();
+      unregister();
+    };
+  }, [client, hub]);
+  useEffect(() => {
+    focusManager.setFocused(visible);
+    if (!visible) void client.cancelQueries();
+    return () => {
+      focusManager.setFocused(false);
+    };
+  }, [client, visible]);
   useEffect(
     () =>
       hub.observeChanges((event) => {
+        if (event.type === "audit.appended") {
+          if (roleHasPermission(user.role, "audit:read"))
+            void client.invalidateQueries({ queryKey: ["audit"] });
+          return;
+        }
         if (event.type === "encounter.focus.changed") {
           void client.invalidateQueries({ queryKey: ["active-encounter"] });
           return;
         }
         if (event.type === "ai.settings.changed") {
+          void client.invalidateQueries({
+            predicate: (q) => q.queryKey[0] === "chart" && q.queryKey[2] === "overview-version",
+          });
           void client.invalidateQueries({ queryKey: ["ai-settings"] });
           return;
         }
-        const prefixes = changedQueries[event.entityType] ?? [];
-        void client.invalidateQueries({
-          predicate: (q) => {
-            const [group, id] = q.queryKey;
-            return (
-              typeof group === "string" &&
-              (prefixes.includes(group) ||
-                (group === "chart" && id === event.patientId) ||
-                (group === "print" && q.queryKey[2] === event.entityId) ||
-                group === "audit")
+        if (event.draft) {
+          if (event.patientId && event.draft.kind === "encounterDraft") {
+            void invalidateDraftSnapshot(
+              client,
+              ["chart", event.patientId, "draft", event.entityId],
+              event.draft.revision,
             );
-          },
-        });
+          }
+          // Private form editors observe their own author-scoped events; do not refresh the whole chart.
+          return;
+        }
+        const patientId =
+          event.patientId ?? (event.entityType === "patient" ? event.entityId : null);
+        const prefixes = changedQueries[event.entityType] ?? [];
+        const predicate = (q: { queryKey: readonly unknown[] }) => {
+          const [group, id] = q.queryKey;
+          return (
+            typeof group === "string" &&
+            (prefixes.includes(group) ||
+              (patientId !== null && group === "chart" && id === patientId) ||
+              (group === "print" && q.queryKey[2] === event.entityId) ||
+              group === "audit")
+          );
+        };
+        if (prefixes.includes("patients")) void invalidatePatientDirectory(client, { predicate });
+        else void client.invalidateQueries({ predicate });
       }),
-    [hub, client],
+    [hub, client, user.role],
   );
 
   return (
@@ -1158,6 +1239,15 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontWeight: "700", letterSpacing: -0.3, flexShrink: 1 },
   headerTitleCompact: { fontSize: 15 },
   connectionDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  offlineBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+  },
+  offlineBannerText: { fontSize: 12, fontWeight: "600", flex: 1 },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
   headerRightCompact: { gap: 2 },
   pageSlot: { flex: 1 },

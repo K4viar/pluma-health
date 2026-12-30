@@ -59,9 +59,16 @@ export function CalculatorNumberInput({
     typeof unit === "string" && unit.length > 0
       ? `max(${isCompact ? 3.5 : 4}rem, calc(${Array.from(unit).length}ch + ${isCompact ? 1 : 1.5}rem))`
       : undefined;
+  // A bare numeric placeholder ("120", "40") reads as a measured value in a
+  // clinical form; mark it as an example. Unit placeholders ("kg") stay.
+  const placeholder =
+    props.placeholder && /^[\d.,/]+$/u.test(props.placeholder.trim())
+      ? `Ex.: ${props.placeholder.trim()}`
+      : props.placeholder;
   const input = (
     <input
       {...props}
+      placeholder={placeholder}
       ref={inputRef}
       aria-describedby={describedBy || undefined}
       type="text"

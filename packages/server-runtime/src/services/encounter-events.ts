@@ -5,7 +5,17 @@ export type EncounterEvent = Extract<
   RealtimeEnvelope,
   { type: "transcript" | "proposal" | "proposal.generation" }
 >;
-type EncounterEventDelivery = { vaultId: string; message: EncounterEvent; actorId?: string };
+export interface EncounterAiGrant {
+  readonly choiceAt: string | null;
+  readonly issuerId: string;
+  readonly sessionId: string | undefined;
+}
+type EncounterEventDelivery = {
+  vaultId: string;
+  message: EncounterEvent;
+  actorId?: string;
+  grant: EncounterAiGrant;
+};
 export class EncounterEvents extends Context.Service<
   EncounterEvents,
   PubSub.PubSub<EncounterEventDelivery>

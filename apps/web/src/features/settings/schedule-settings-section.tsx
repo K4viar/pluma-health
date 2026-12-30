@@ -8,11 +8,12 @@ import {
   EmptyState,
   Field,
   Input,
-  LoadingNotice,
   Panel,
   SectionHeader,
   Select,
 } from "../../components/ui/primitives";
+import { useConfirmDialog } from "../../components/confirm-dialog";
+import { ErrorNotice, RowsSkeleton } from "../ui-feedback";
 import { getSession, queryKeys } from "../../lib/api";
 import * as schedule from "../../lib/api/schedule";
 import { todayLocalDate } from "../agenda/appointment-editor";
@@ -52,15 +53,28 @@ export function ScheduleSettingsSection() {
   const selected =
     clinician || selectable.find(({ id }) => id === actor?.id)?.id || selectable[0]?.id || "";
   const saved = availability.data?.find(({ clinicianUserId }) => clinicianUserId === selected);
+  const scheduleLoading =
+    session.isPending || professionals.isPending || (canWrite && availability.isPending);
   return (
     <div className="grid gap-4">
-      {canWrite ? (
-        <Panel>
-          <SectionHeader title="Horários de atendimento" />
+      <Panel>
+        <SectionHeader title="Horários de atendimento" />
+        {!session.isPending && !canWrite ? (
+          <p className="text-sm text-clinical-muted">
+            Seu perfil é somente leitura: os horários de atendimento não podem ser alterados aqui.
+            Peça a um profissional com permissão de escrita para ajustá-los.
+          </p>
+        ) : (
           <div className="grid gap-4">
             <Field label="Profissional">
-              <Select value={selected} onChange={(event) => setClinician(event.target.value)}>
-                <option value="">Selecione</option>
+              <Select
+                value={selected}
+                disabled={scheduleLoading}
+                onChange={(event) => setClinician(event.target.value)}
+              >
+                <option value="">
+                  {scheduleLoading ? "Carregando profissionais…" : "Selecione"}
+                </option>
                 {selectable.map(({ id, name }) => (
                   <option key={id} value={id}>
                     {name}
@@ -68,10 +82,16 @@ export function ScheduleSettingsSection() {
                 ))}
               </Select>
             </Field>
-            {professionals.isError || availability.isError ? (
-              <p role="alert" className="text-sm text-clinical-danger">
-                Não foi possível carregar os horários de atendimento.
-              </p>
+            <ErrorNotice
+              error={professionals.error ?? availability.error}
+              message="Não foi possível carregar os horários de atendimento."
+              onRetry={() => {
+                void professionals.refetch();
+                void availability.refetch();
+              }}
+            />
+            {scheduleLoading ? (
+              <RowsSkeleton label="Carregando horários de atendimento" rows={3} />
             ) : null}
             {availability.data && selected ? (
               <AvailabilityEditor
@@ -84,8 +104,8 @@ export function ScheduleSettingsSection() {
               />
             ) : null}
           </div>
-        </Panel>
-      ) : null}
+        )}
+      </Panel>
       <BlocksPanel
         canWrite={canWrite}
         canManage={canManage}
@@ -152,9 +172,7 @@ function HolidaysPanel({ canManage }: { canManage: boolean }) {
         </Button>
         {days > 0 ? (
           <>
-            {upcoming.isPending ? (
-              <LoadingNotice kind="load">Carregando feriados...</LoadingNotice>
-            ) : null}
+            {upcoming.isPending ? <RowsSkeleton label="Carregando feriados" rows={3} /> : null}
             {upcoming.data?.length === 0 ? (
               <EmptyState>Nenhum feriado neste período.</EmptyState>
             ) : null}
@@ -237,8 +255,10 @@ function LocationsPanel({
     },
   });
   const remove = useMutation({ mutationFn: schedule.removeClinicLocation, onSuccess: invalidate });
+  const { confirm, dialog } = useConfirmDialog();
   return (
     <Panel>
+      {dialog}
       <SectionHeader
         title="Locais de atendimento"
         action={
@@ -255,7 +275,7 @@ function LocationsPanel({
       />
 
       <div className="grid gap-2">
-        {loading ? <LoadingNotice kind="load">Carregando locais...</LoadingNotice> : null}
+        {loading ? <RowsSkeleton label="Carregando locais" rows={3} /> : null}
         {locations.length === 0 && !loadError && !loading ? (
           <EmptyState>Nenhum local cadastrado.</EmptyState>
         ) : null}
@@ -279,7 +299,15 @@ function LocationsPanel({
                 type="button"
                 variant="ghost"
                 disabled={remove.isPending}
-                onClick={() => remove.mutate(location.id)}
+                onClick={async () => {
+                  const confirmed = await confirm({
+                    title: "Remover local?",
+                    description: `O local "${location.name}" será removido e deixará de estar disponível para novos agendamentos.`,
+                    confirmLabel: "Remover local",
+                    tone: "danger",
+                  });
+                  if (confirmed) remove.mutate(location.id);
+                }}
               >
                 <Trash2 size={15} aria-hidden="true" /> Remover local
               </Button>
@@ -334,11 +362,10 @@ function LocationsPanel({
             <Button type="submit" disabled={!draft.name.trim() || create.isPending}>
               Salvar local
             </Button>
-            {create.error ? (
-              <p role="alert" className="text-sm text-clinical-danger">
-                {create.error.message}
-              </p>
-            ) : null}
+            <ErrorNotice
+              error={create.error}
+              message="Não foi possível criar o local de atendimento."
+            />
           </form>
         </ScheduleDialog>
       ) : null}

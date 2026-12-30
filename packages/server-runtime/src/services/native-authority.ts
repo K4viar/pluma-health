@@ -1,10 +1,10 @@
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { AppError } from "@pluma/shared/errors";
 import type { Vault } from "@pluma/vault-store";
-import { readLocalAuthState } from "../auth/local-auth";
+import { readLocalAuthStateReadonly } from "../auth/local-auth";
 
 export function currentVaultActor(vault: Vault, actor: NativeActor): NativeActor {
-  const { state } = readLocalAuthState(vault);
+  const { state } = readLocalAuthStateReadonly(vault);
   if (state.users.length === 0) {
     return { id: actor.id, name: actor.name, role: actor.role };
   }

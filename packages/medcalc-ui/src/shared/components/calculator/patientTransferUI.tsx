@@ -140,6 +140,7 @@ export function PatientTransferActions({
   const [excluded, setExcluded] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [isNavigating, setNavigating] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const navigationInFlight = useRef(false);
   if (!transfer || !suite) return null;
   const current = collectPatientInputs(form, fields);
@@ -152,6 +153,15 @@ export function PatientTransferActions({
   const review = available.find((tool) => tool.id === destination)?.review;
   const selected = review?.filter(({ name }) => !excluded.includes(name)) ?? [];
   if (!available.length) return null;
+  if (!expanded)
+    return (
+      <CalculatorStack space="compact" data-patient-transfer className="print:hidden">
+        <CalculatorActionButton onClick={() => setExpanded(true)}>
+          Transferir valores para outra ferramenta
+        </CalculatorActionButton>
+        <output aria-live="polite">{message}</output>
+      </CalculatorStack>
+    );
   return (
     <CalculatorStack space="compact" data-patient-transfer className="print:hidden">
       <CalculatorNote tone="info">
@@ -228,17 +238,24 @@ export function PatientTransferActions({
       >
         Confirmar e abrir
       </CalculatorActionButton>
-      <CalculatorActionButton
-        disabled={isNavigating}
-        onClick={() => {
-          transfer.store.cancel();
-          setDestination("");
-          setExcluded([]);
-          setMessage("Transferência cancelada.");
-        }}
-      >
-        Cancelar
-      </CalculatorActionButton>
+      {destination ? (
+        <CalculatorActionButton
+          disabled={isNavigating}
+          onClick={() => {
+            transfer.store.cancel();
+            setDestination("");
+            setExcluded([]);
+            setExpanded(false);
+            setMessage("Transferência cancelada.");
+          }}
+        >
+          Cancelar
+        </CalculatorActionButton>
+      ) : (
+        <CalculatorActionButton disabled={isNavigating} onClick={() => setExpanded(false)}>
+          Recolher transferência
+        </CalculatorActionButton>
+      )}
       <output aria-live="polite">{message}</output>
     </CalculatorStack>
   );

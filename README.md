@@ -67,9 +67,11 @@ the native engine architecture and checks that the required runtime files are pa
 For alpha releases, the native smoke workflow packages and uploads only the Windows x64 installer
 from a version-matched `v*-alpha*` tag.
 Shared Ubuntu runners validate common code, build the standalone test server and sign Android
-artifacts in a protected environment. Only the Android publication job can write release assets.
-After the required release gates pass, download the Windows and signed Android artifacts from the
-same tag, generate `SHA256SUMS.txt`, and publish the GitHub prerelease as an authenticated maintainer.
+artifacts in a protected environment. No build workflow writes to releases. After the gates pass,
+[prepare a candidate](docs/releases/prepare-candidate.md) from the Windows and signed Android
+artifacts. The command checks the tag commit, verifies both downloads and writes the combined
+`SHA256SUMS.txt`. An authenticated maintainer publishes the complete candidate; rebuilding cannot
+replace a published asset.
 
 Android distribution uses `.github/workflows/android-release.yml`. Protect the `android-release`
 GitHub Environment with required approval and allow alpha tags. Allow the `main` branch for
@@ -77,8 +79,9 @@ manual signed rebuilds. On `main`, dispatch **Android release** with the existin
 as `release_tag`. Both paths build the selected tag and sign under the same approval. Configure
 `PLUMA_ANDROID_KEYSTORE_B64`, `PLUMA_ANDROID_STORE_PASSWORD`, and the environment variable
 `PLUMA_ANDROID_CERT_SHA256` (lowercase SHA-256 of the DER certificate). Use the alias
-`pluma-health-release`. Publish the APK and checksum from `android-signed-<tag>` after the workflow
-verifies alignment and the pinned certificate. `android-signing-input` is the unsigned handoff
+`pluma-health-release`. The workflow verifies alignment and the pinned certificate and retains
+`android-signed-<tag>`. Use this signed artifact only in the complete two-platform candidate
+described above; do not publish an isolated APK or platform checksum. `android-signing-input` is the unsigned handoff
 between jobs. Local signing uses `PLUMA_ANDROID_KEYSTORE` and `PLUMA_ANDROID_STORE_PASSWORD`.
 The 0.0.2-alpha release starts a new Android signing identity: uninstall 0.0.1-alpha before installing
 it. Keep the new key backed up offline and reuse it in subsequent releases.
@@ -91,7 +94,7 @@ The compiled server disables dotenv, bunfig, tsconfig and package.json autoload.
 
 The unlocked desktop host processes plaintext in memory. AI proposals require explicit clinical
 approval, and deterministic Rx checks prevent issuance when an alert is blocking.
-[Security and deployment scope](docs/security-compliance.md)
+[Security and deployment scope](docs/security-compliance.md) · [Brazilian regulatory control evidence](docs/compliance/README.md)
 
 ## License and security reports
 

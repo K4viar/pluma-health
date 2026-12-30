@@ -154,7 +154,7 @@ const safeClicks = clicks.filter((action) => {
     return /^tab-(?:consulta|resumo|linha|receitas|exames|atestados|revisoes|cadastro)$/u.test(
       id ?? "",
     );
-  return /^(?:Omni|Agendar retorno|Ajuda rápida|Alternar tema|Lista de espera)$/u.test(
+  return /^(?:Comando rápido|Agendar retorno|Ajuda|Alternar tema|Lista de espera)$/u.test(
     accessibleName ?? textContent ?? "",
   );
 });

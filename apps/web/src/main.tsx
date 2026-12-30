@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import { ThemeProvider } from "@pluma/medcalc-ui";
+import { ThemeProvider } from "@pluma/medcalc-ui/shared/contexts/ThemeProvider.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
@@ -14,6 +14,9 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 20_000,
       retry: 1,
+    },
+    mutations: {
+      retry: false,
     },
   },
 });

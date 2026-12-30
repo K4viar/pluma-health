@@ -18,6 +18,7 @@ export {
   CATALOG_BY_KEY,
   canUseFuzzySearch,
   catalogKey,
+  getFuzzySearchStatus,
   isFuzzySearchReady,
   loadFuzzySearch,
   prepareCatalogSearch,
@@ -26,6 +27,7 @@ export {
   type CatalogEntry,
   type CatalogFilters,
   type CatalogResult,
+  type FuzzySearchStatus,
   type PrepareCatalogSearchOptions,
 } from "./registry/catalog";
 export {
@@ -40,10 +42,10 @@ export {
 export {
   parseCalculatorSearch,
   parseHubSearch,
-  parseHubReturn,
   type HubReturn,
   type HubSearch,
 } from "./registry/searchParams";
+export { parseHubReturn } from "./registry/hubReturn";
 export {
   frequentTools,
   hubHistoryState,

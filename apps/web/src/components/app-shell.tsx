@@ -1,25 +1,27 @@
+import { inactivityWarningDelayMs } from "@pluma/client-runtime/session-lock";
+import { unconfirmedWriteReconnectNotice } from "@pluma/client-runtime/connection";
 import { withAsyncCleanup } from "../lib/async-cleanup";
 import type { Role } from "@pluma/contracts/permissions";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
+  ArcRings,
   Avatar,
-  DotCircle,
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
   PerformanceModeProvider,
   PlumaMark,
   ToastProvider,
+  TooltipProvider,
   usePerformanceMode,
+  useToast,
 } from "@pluma/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Calculator,
-  HelpCircle,
   KeyRound,
   LayoutDashboard,
-  LockKeyhole,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -33,19 +35,32 @@ import {
   X,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { WebSocketProvider, useWebSocketStatus } from "../features/websocket";
+import { WebSocketProvider } from "../features/websocket";
 import {
   clearPrivateClientState,
   pausePrivateAccess,
   resumePrivateAccess,
   useAccessScope,
 } from "../lib/access-scope";
+import {
+  clearVaultLockError,
+  getVaultLockError,
+  recordVaultLockError,
+  subscribeVaultLockError,
+} from "../lib/vault-lock-feedback";
 import { getSession, lockSession, queryKeys } from "../lib/api";
 import { nativeVault } from "../lib/api/native-vault";
 import { nativeKeys, vaultStatusKey } from "../lib/native-private-state";
+import { resolveLoadState } from "../lib/load-state";
 import { DesktopRemoteBadge, DesktopWindowStrip } from "./desktop-window-chrome";
+import {
+  clearPendingLockError,
+  lockErrorMessage,
+  runLockAction,
+  subscribeLockErrors,
+} from "./lock-feedback";
 import { HeaderStatusBar } from "./header-status-bar";
 import { Button } from "./ui/primitives";
 import {
@@ -58,6 +73,34 @@ import {
 } from "./command-palette";
 import { useDialogFocus } from "./use-dialog-focus";
 import { VaultAccessGate } from "./vault-access-gate";
+import { webPendingWrites } from "../lib/pending-writes";
+
+function UnconfirmedWriteBanner() {
+  const access = useAccessScope();
+  const notice = useSyncExternalStore(
+    webPendingWrites.subscribe,
+    webPendingWrites.current,
+    () => null,
+  );
+  if (
+    !notice ||
+    !access.identity ||
+    (notice.identity !== null && notice.identity !== access.identity)
+  ) {
+    return null;
+  }
+  return (
+    <div
+      role="alert"
+      className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-clinical-warning/40 bg-clinical-warning-surface px-3 py-2 text-sm text-clinical-warning-ink"
+    >
+      <span>{unconfirmedWriteReconnectNotice}</span>
+      <Button size="sm" variant="secondary" onClick={() => webPendingWrites.clear()}>
+        Entendi, conferir prontuário
+      </Button>
+    </div>
+  );
+}
 
 const clinicalShellVariant = { kind: "clinical" } satisfies AppShellVariant;
 
@@ -70,12 +113,37 @@ function routeStageKey(pathname: string) {
 }
 
 function SessionLayout() {
-  const location = useLocation();
-  const isPublic = publicPaths.has(location.pathname);
-  const isMedCalcRoute =
-    location.pathname === "/calculators" || location.pathname.startsWith("/calculators/");
-  const isPrintRoute = location.pathname.startsWith("/print/");
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const isPublic = publicPaths.has(pathname);
+  const isMedCalcRoute = pathname === "/calculators" || pathname.startsWith("/calculators/");
+  const isPrintRoute = pathname.startsWith("/print/");
   const sessionQuery = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+
+  useEffect(() => {
+    if (sessionQuery.data && !sessionQuery.data.authenticated) {
+      clearPendingLockError();
+    }
+  }, [sessionQuery.data]);
+
+  if (
+    resolveLoadState({ isError: sessionQuery.isError, isPending: sessionQuery.isLoading }) ===
+    "error"
+  ) {
+    return (
+      <output
+        className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center text-sm text-clinical-muted"
+        aria-live="polite"
+      >
+        <DesktopWindowStrip />
+        <span role="alert">
+          Não foi possível verificar o acesso. Você não foi desconectado — tente reconectar.
+        </span>
+        <Button variant="secondary" onClick={() => void sessionQuery.refetch()}>
+          Reconectar
+        </Button>
+      </output>
+    );
+  }
 
   if (sessionQuery.isLoading) {
     return (
@@ -84,8 +152,8 @@ function SessionLayout() {
         aria-live="polite"
       >
         <DesktopWindowStrip />
-        <DotCircle animation="load" size={34} decorative className="text-clinical-primary" />
-        <span>Carregando sessão...</span>
+        <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
+        <span>Abrindo o Pluma Health...</span>
       </output>
     );
   }
@@ -106,8 +174,8 @@ function SessionLayout() {
         aria-live="polite"
       >
         <DesktopWindowStrip />
-        <DotCircle animation="load" size={34} decorative className="text-clinical-primary" />
-        <span>Carregando sessão...</span>
+        <ArcRings animation="work" size={28} decorative className="text-clinical-primary" />
+        <span>Abrindo o Pluma Health...</span>
       </output>
     );
   }
@@ -119,51 +187,45 @@ function SessionLayout() {
   const role = session.user?.role ?? "viewer";
   return (
     <WebSocketProvider authenticated={session.authenticated}>
-      {isMedCalcRoute ? (
-        <PerformanceModeProvider>
-          <MedCalcLayout role={role} />
-        </PerformanceModeProvider>
-      ) : isPrintRoute ? (
-        <PerformanceModeProvider>
-          <ToastProvider>
-            <PrintLayout />
-          </ToastProvider>
-        </PerformanceModeProvider>
-      ) : (
-        <AppShell userName={session.user?.name ?? "Usuário"} role={role} />
-      )}
+      <PerformanceModeProvider>
+        <ToastProvider>
+          <TooltipProvider>
+            {isMedCalcRoute ? (
+              <MedCalcLayout role={role} />
+            ) : isPrintRoute ? (
+              <PrintLayout />
+            ) : (
+              <Shell userName={session.user?.name ?? "Usuário"} role={role} />
+            )}
+          </TooltipProvider>
+        </ToastProvider>
+      </PerformanceModeProvider>
     </WebSocketProvider>
   );
 }
-
-const AppShellSlots = createContext<ReactNode>(null);
 
 export function AppShell(props: AppShellProps) {
   return (
     <PerformanceModeProvider>
       <ToastProvider>
-        <Shell {...props} />
+        <TooltipProvider>
+          <Shell {...props} />
+        </TooltipProvider>
       </ToastProvider>
     </PerformanceModeProvider>
   );
 }
 
-function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: AppShellProps) {
+/**
+ * Session lock shared by the clinical shell and the MedCalc/print headers:
+ * same mutation, same Ctrl+L, same inactivity auto-lock, so the reverse
+ * state never disappears by route.
+ */
+function useSessionLock(variant: AppShellVariant) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const ws = useWebSocketStatus();
+  const { toast } = useToast();
   const access = useAccessScope();
-  const location = useLocation();
-  const integratedSlots = useContext(AppShellSlots);
-  const [collapsed, setCollapsed] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const openPalette = useCallback(() => setPaletteOpen(true), []);
-  const clinical = variant.kind === "clinical";
-  useCommandPaletteShortcut(clinical ? location.pathname : null, openPalette);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const showHelp = useCallback(() => setHelpOpen(true), []);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
   const vaultStatusQuery = useQuery({
     queryKey: vaultStatusKey(access),
     queryFn: ({ signal }) => nativeVault.status(signal),
@@ -171,69 +233,54 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
     retry: false,
     staleTime: 10_000,
   });
-
   const inactivityMinutes =
     vaultStatusQuery.data && "inactivityTimeoutMinutes" in vaultStatusQuery.data
       ? vaultStatusQuery.data.inactivityTimeoutMinutes
       : null;
 
+  useEffect(
+    () =>
+      subscribeLockErrors((kind) => {
+        toast({ title: lockErrorMessage(kind), tone: "danger" });
+      }),
+    [toast],
+  );
+
   const { mutate: lockCurrentSession, isPending: lockingSession } = useMutation({
     mutationFn: async () => {
       const sessionKey = queryKeys.session;
+      const action = variant.kind === "native" ? variant.signOut : lockSession;
+      let locked = false;
       flushSync(() => {
         pausePrivateAccess();
       });
       await withAsyncCleanup(
         async () => {
           await queryClient.cancelQueries({ queryKey: ["session"] });
+          await clearPrivateClientState(queryClient);
+          await runLockAction("session", action);
+          locked = true;
           queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
           queryClient.setQueriesData(
             { queryKey: ["session"] },
             { authenticated: false, user: null },
           );
-          await clearPrivateClientState(queryClient);
-          await (variant.kind === "native" ? variant.signOut : lockSession)();
           if (variant.kind !== "native") {
             await navigate({ to: "/login", replace: true });
           }
         },
         async () => {
-          queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
-          queryClient.setQueriesData(
-            { queryKey: ["session"] },
-            { authenticated: false, user: null },
-          );
           resumePrivateAccess();
           if (variant.kind !== "native") {
             await queryClient.invalidateQueries({ queryKey: ["session"] });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.authProfiles });
+            if (locked) {
+              await queryClient.invalidateQueries({ queryKey: queryKeys.authProfiles });
+            }
           }
         },
       );
     },
   });
-
-  const lockVaultMutation = useMutation({
-    mutationFn: async () => {
-      const sessionKey = queryKeys.session;
-      flushSync(() => {
-        pausePrivateAccess();
-      });
-      await withAsyncCleanup(
-        async () => {
-          await queryClient.cancelQueries({ queryKey: ["session"] });
-          queryClient.setQueryData(sessionKey, { authenticated: false, user: null });
-          await clearPrivateClientState(queryClient);
-          await nativeVault.lock();
-        },
-        async () => {
-          resumePrivateAccess();
-          await queryClient.invalidateQueries({ queryKey: nativeKeys.status });
-        },
-      );
-    },
-  });
-
   const triggerSessionLock = useCallback(() => {
     if (!lockingSession) lockCurrentSession();
   }, [lockingSession, lockCurrentSession]);
@@ -258,11 +305,42 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   useEffect(() => {
     if (variant.kind !== "clinical" || !inactivityMinutes) return undefined;
     const timeoutMs = inactivityMinutes * 60_000;
-    let timer = window.setTimeout(() => triggerSessionLock(), timeoutMs);
-    const reset = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => triggerSessionLock(), timeoutMs);
+    const warningDelayMs = inactivityWarningDelayMs(inactivityMinutes);
+    let dismissWarning: (() => void) | undefined;
+    let warningTimer: number | undefined;
+    let timer: number;
+    const clearWarning = () => {
+      dismissWarning?.();
+      dismissWarning = undefined;
     };
+    function schedule() {
+      timer = window.setTimeout(() => {
+        clearWarning();
+        triggerSessionLock();
+      }, timeoutMs);
+      if (warningDelayMs !== null) {
+        warningTimer = window.setTimeout(() => {
+          // Non-interruptive: a persistent toast (role=status, no focus
+          // steal) one minute before the lock. Any activity — including
+          // the action itself — extends the session and removes it.
+          dismissWarning = toast({
+            title: "A sessão será bloqueada em 1 minuto",
+            description:
+              "Bloqueio automático por inatividade. Qualquer atividade mantém a sessão aberta.",
+            tone: "warning",
+            persistent: true,
+            action: { label: "Manter sessão ativa", onClick: reset },
+          });
+        }, warningDelayMs);
+      }
+    }
+    function reset() {
+      window.clearTimeout(timer);
+      if (warningTimer !== undefined) window.clearTimeout(warningTimer);
+      clearWarning();
+      schedule();
+    }
+    schedule();
     const events: ReadonlyArray<keyof WindowEventMap> = [
       "pointerdown",
       "keydown",
@@ -270,13 +348,80 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       "scroll",
       "touchstart",
     ];
-
     for (const name of events) window.addEventListener(name, reset, { passive: true });
     return () => {
       window.clearTimeout(timer);
+      if (warningTimer !== undefined) window.clearTimeout(warningTimer);
+      clearWarning();
       for (const name of events) window.removeEventListener(name, reset);
     };
-  }, [variant.kind, inactivityMinutes, triggerSessionLock]);
+  }, [variant.kind, inactivityMinutes, triggerSessionLock, toast]);
+
+  return { triggerSessionLock, lockingSession, inactivityMinutes, vaultStatusQuery };
+}
+
+function Shell({ userName, role, variant = clinicalShellVariant }: AppShellProps) {
+  const queryClient = useQueryClient();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const [collapsed, setCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
+  const clinical = variant.kind === "clinical";
+  useCommandPaletteShortcut(clinical ? pathname : null, role, openPalette);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const showHelp = useCallback(() => setHelpOpen(true), []);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const { triggerSessionLock, lockingSession, inactivityMinutes, vaultStatusQuery } =
+    useSessionLock(variant);
+
+  const { toast } = useToast();
+  const persistedVaultLockFailure = useSyncExternalStore(
+    subscribeVaultLockError,
+    getVaultLockError,
+    () => null,
+  );
+  useEffect(() => {
+    if (persistedVaultLockFailure?.source !== "shell") return;
+    toast({
+      title: "Não foi possível trancar o cofre. Ele continua aberto; tente novamente.",
+      tone: "danger",
+    });
+    clearVaultLockError();
+  }, [persistedVaultLockFailure, toast]);
+
+  const lockVaultMutation = useMutation({
+    mutationFn: async () => {
+      clearVaultLockError();
+      flushSync(() => {
+        pausePrivateAccess();
+      });
+      await withAsyncCleanup(
+        async () => {
+          await queryClient.cancelQueries({ queryKey: ["session"] });
+          await queryClient.cancelQueries({ queryKey: nativeKeys.status });
+          await clearPrivateClientState(queryClient);
+          try {
+            await nativeVault.lock();
+            clearVaultLockError();
+          } catch (error) {
+            recordVaultLockError(error, "shell");
+            throw error;
+          }
+          queryClient.removeQueries({ queryKey: ["session"] });
+        },
+        async () => {
+          await withAsyncCleanup(
+            async () => {
+              await queryClient.cancelQueries({ queryKey: nativeKeys.status });
+              await queryClient.invalidateQueries({ queryKey: nativeKeys.status });
+            },
+            () => resumePrivateAccess(),
+          );
+        },
+      );
+    },
+  });
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -292,14 +437,10 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
   const canLockVault = canManageVault && vaultStatusQuery.data?.managed !== true;
   const canUseAssistant = clinical && roleHasPermission(role, "clinical:write");
 
-  const connected = variant.kind === "native" || ws.status === "connected";
   const contextLabel = [
     ...(clinical ? navigationGroups.flatMap((group) => group.links) : nativeLinks),
   ]
-    .filter(
-      ({ to }) =>
-        to === location.pathname || (to !== "/" && location.pathname.startsWith(to + "/")),
-    )
+    .filter(({ to }) => to === pathname || (to !== "/" && pathname.startsWith(to + "/")))
     .toSorted((first, second) => second.to.length - first.to.length)[0]?.label;
   const lockVault = () => lockVaultMutation.mutate();
   const sidebar = (compact: boolean, onNavigate?: () => void) => (
@@ -309,13 +450,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       native={!clinical}
       collapsed={compact}
       onNavigate={onNavigate}
-      onHelp={() => {
-        onNavigate?.();
-        showHelp();
-      }}
-      onLockSession={triggerSessionLock}
       onLockVault={canLockVault ? lockVault : undefined}
-      lockingSession={lockingSession}
       lockingVault={lockVaultMutation.isPending}
     />
   );
@@ -331,7 +466,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           {collapsed ? null : (
             <>
               <Brand />
-              <ConnectionDot connected={connected} className="ml-auto" />
             </>
           )}
           <Button
@@ -367,18 +501,19 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
               <Menu size={18} />
             </Button>
             {clinical ? (
-              <Button
-                className="shrink-0"
-                size="icon"
-                variant="ghost"
-                aria-label="Buscar"
+              <button
+                type="button"
+                className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-clinical-border bg-clinical-surface px-2.5 text-sm text-clinical-muted hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
+                aria-keyshortcuts="Control+k"
                 title={`Buscar (${searchShortcut})`}
                 onClick={openPalette}
               >
-                <Search size={18} />
-              </Button>
+                <Search size={15} aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">Buscar</span>
+                <kbd className="hidden text-[10px] lg:inline">{searchShortcut}</kbd>
+              </button>
             ) : null}
-            <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-text">
+            <p className="truncate text-[length:var(--font-size-ui)] font-medium tracking-[-0.01em] text-clinical-muted">
               {contextLabel ?? "Pluma Health"}
             </p>
             <DesktopRemoteBadge />
@@ -387,7 +522,6 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           <HeaderStatusBar
             clinical={clinical}
             nativeActions={variant.kind === "native" ? variant.actions : undefined}
-            headerSlots={headerSlots ?? integratedSlots}
             canUseAssistant={canUseAssistant}
             canMintToken={canManageVault}
             helpOpen={helpOpen}
@@ -398,7 +532,8 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
           />
         </header>
         <main className="px-[var(--layout-page-gutter)] py-2.5 md:py-3">
-          <div key={routeStageKey(location.pathname)} className="app-route-enter">
+          <UnconfirmedWriteBanner />
+          <div key={routeStageKey(pathname)} className="app-route-enter">
             <Outlet />
           </div>
         </main>
@@ -410,7 +545,7 @@ function Shell({ userName, role, variant = clinicalShellVariant, headerSlots }: 
       ) : null}
       {clinical && helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
       {clinical && paletteOpen ? (
-        <CommandPalette role={role} onClose={() => setPaletteOpen(false)} onHelp={showHelp} />
+        <CommandPalette role={role} onClose={() => setPaletteOpen(false)} />
       ) : null}
     </div>
   );
@@ -436,25 +571,13 @@ function Brand() {
   );
 }
 
-function ConnectionDot({ connected, className = "" }: { connected: boolean; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`size-2 shrink-0 rounded-full transition-colors duration-[var(--motion-duration-normal)] ${connected ? "bg-clinical-success" : "bg-clinical-warning"} ${className}`}
-    />
-  );
-}
-
 function SidebarContents({
   role,
   userName,
   native,
   collapsed,
   onNavigate,
-  onHelp,
-  onLockSession,
   onLockVault,
-  lockingSession,
   lockingVault,
 }: {
   role: Role;
@@ -462,20 +585,19 @@ function SidebarContents({
   native: boolean;
   collapsed: boolean;
   onNavigate?: (() => void) | undefined;
-  onHelp: () => void;
-  onLockSession: () => void;
   onLockVault?: (() => void) | undefined;
-  lockingSession: boolean;
   lockingVault: boolean;
 }) {
   const navigate = useNavigate();
   const performance = usePerformanceMode();
   const items = quickCreate.filter((item) => canSeeTarget(role, item));
-  const groups = native ? [{ label: "Cofre", links: nativeLinks }] : navigationGroups;
+  const groups = (native ? [{ label: "Cofre", links: nativeLinks }] : navigationGroups)
+    .map((group) => ({ ...group, links: group.links.filter((link) => canSeeTarget(role, link)) }))
+    .filter((group) => group.links.length > 0);
 
   return (
     <>
-      {native ? null : (
+      {native || !items.length ? null : (
         <div className={`grid shrink-0 gap-1.5 py-2 ${collapsed ? "px-1.5" : "px-2.5"}`}>
           {items.length ? (
             <DropdownMenu
@@ -495,7 +617,7 @@ function SidebarContents({
                   )}
                 </>
               }
-              triggerClassName={`btn-primary btn-tactile flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md text-[length:var(--font-size-ui)] font-medium md:min-h-8 ${collapsed ? "justify-center" : "px-3"}`}
+              triggerClassName={`btn-primary btn-tactile flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md text-[length:var(--font-size-ui)] font-medium lg:min-h-8 ${collapsed ? "justify-center" : "px-3"}`}
             >
               {items.map((item) => (
                 <DropdownMenuItem
@@ -528,24 +650,20 @@ function SidebarContents({
                 </p>
               )
             ) : null}
-            {links
-              .filter((link) => canSeeTarget(role, link))
-              .map(({ to, label: labelLocal, icon: Icon }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  activeOptions={{ exact: to === "/", includeSearch: false }}
-                  aria-label={
-                    collapsed ? (to === "/" && !native ? "Painel" : labelLocal) : undefined
-                  }
-                  title={collapsed ? labelLocal : undefined}
-                  className={`flex min-h-9 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary md:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
-                  onClick={onNavigate}
-                >
-                  <Icon size={15} aria-hidden="true" className="shrink-0" />
-                  {collapsed ? null : to === "/" && !native ? "Painel" : labelLocal}
-                </Link>
-              ))}
+            {links.map(({ to, label: labelLocal, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                activeOptions={{ exact: to === "/", includeSearch: false }}
+                aria-label={collapsed ? labelLocal : undefined}
+                title={collapsed ? labelLocal : undefined}
+                className={`flex min-h-10 items-center gap-2 rounded-md border border-transparent text-[length:var(--font-size-ui)] font-medium text-clinical-muted transition-[background-color,border-color,color,transform] duration-[var(--motion-duration-fast)] hover:bg-clinical-surface-subtle hover:text-clinical-text active:scale-[0.985] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clinical-primary lg:min-h-8 [&.active]:border-clinical-border [&.active]:bg-clinical-surface [&.active]:text-clinical-primary [&.active]:soft-shadow ${collapsed ? "justify-center" : "px-2"}`}
+                onClick={onNavigate}
+              >
+                <Icon size={15} aria-hidden="true" className="shrink-0" />
+                {collapsed ? null : labelLocal}
+              </Link>
+            ))}
           </div>
         ))}
       </nav>
@@ -577,35 +695,15 @@ function SidebarContents({
             </>
           }
         >
-          {native ? null : (
-            <DropdownMenuItem
-              onClick={() => {
-                onNavigate?.();
-                void navigate({ to: "/settings" });
-              }}
-            >
-              <Settings size={16} aria-hidden="true" /> Configurações e aparência
-            </DropdownMenuItem>
-          )}
           <DropdownMenuItem onClick={() => performance.setEnabled(!performance.enabled)}>
             <Gauge size={16} aria-hidden="true" />{" "}
             {performance.enabled ? "Desativar modo performance" : "Ativar modo performance"}
           </DropdownMenuItem>
-          {native ? null : (
-            <DropdownMenuItem onClick={onHelp}>
-              <HelpCircle size={16} aria-hidden="true" /> Ajuda
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={lockingSession} onClick={onLockSession}>
-            <LockKeyhole size={16} aria-hidden="true" /> Bloquear sessão{" "}
-            {native ? null : (
-              <kbd className="ml-auto text-xs text-clinical-muted">{lockShortcut}</kbd>
-            )}
-          </DropdownMenuItem>
+          {onLockVault ? <DropdownMenuSeparator /> : null}
           {onLockVault ? (
             <DropdownMenuItem disabled={lockingVault} onClick={onLockVault}>
-              <KeyRound size={16} aria-hidden="true" /> Trancar cofre
+              <KeyRound size={16} aria-hidden="true" />{" "}
+              {lockingVault ? "Trancando cofre…" : "Trancar cofre"}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenu>
@@ -670,11 +768,8 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
             data-dialog-initial-focus
             tabIndex={-1}
           >
-            Ajuda rápida
+            Ajuda e atalhos
           </h2>
-          <p className="mt-1 text-sm text-clinical-muted">
-            Atalhos, macros e fluxo do atendimento.
-          </p>
         </div>
         <Button variant="ghost" onClick={onClose}>
           Fechar
@@ -686,10 +781,13 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
           items={[
             `${lockShortcut} bloqueia a sessão atual`,
             "Ctrl+S salva a evolução ou documento adicional aberto",
-            `${searchShortcut} abre a busca global, o Omni no prontuário ou a busca de calculadoras`,
+            `${searchShortcut} abre a busca global, o comando rápido no prontuário ou a busca de calculadoras`,
+            "Ctrl+Shift+K abre a busca global de pacientes e telas em qualquer página",
             "Esc fecha painéis abertos",
-            "Alt+N inicia uma nova consulta",
-            "Alt+P abre receitas",
+            "Alt+N abre a aba Consulta no prontuário",
+            "Alt+P abre a aba Receitas",
+            "Alt+E abre a aba Exames",
+            "Alt+A abre a aba Atestados",
           ]}
         />
 
@@ -705,11 +803,11 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
         <HelpGroup
           title="Consulta"
           items={[
-            "Modelos iniciam SOAP rapidamente",
+            "Modelos iniciam a nota clínica estruturada",
             "Tabelas têm barra contextual para editar linhas e colunas",
             "Use listas de tarefas e insira links pelo popover",
             "Microfone insere ditado quando disponível",
-            "Estruturar SOAP pede confirmação antes de alterar o texto",
+            "Estruturar a nota pede confirmação antes de alterar o texto",
             "Preferências do editor ajustam a leitura e o modo foco amplia a área de escrita",
             "Imprimir/PDF usa saída local do navegador",
           ]}
@@ -720,7 +818,7 @@ function HelpDialog({ onClose }: { onClose: () => void }) {
           items={[
             "Banco local permanece criptografado",
             `${lockShortcut} encerra sua sessão sem derrubar o cofre`,
-            "Trancar cofre fecha o SQLite e zera a chave em memória",
+            "Trancar o cofre fecha o banco local e apaga a chave da memória",
             "Auditoria registra ações principais",
           ]}
         />
@@ -734,6 +832,7 @@ function roleLabel(role: Role): string {
     admin: "Administrador",
     clinician: "Médico/Clínico",
     viewer: "Somente leitura",
+    reception: "Recepção",
   }[role];
 }
 
@@ -741,7 +840,7 @@ function HelpGroup({ title, items }: { title: string; items: string[] }) {
   return (
     <div className="rounded-md border border-clinical-border p-3">
       <h3 className="mb-2 text-sm font-semibold text-clinical-text">{title}</h3>
-      <ul className="grid gap-1 text-sm text-clinical-muted">
+      <ul className="grid list-disc gap-1.5 pl-4 text-sm leading-relaxed text-clinical-muted">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
@@ -756,13 +855,12 @@ type AppShellProps = {
   userName: string;
   role: Role;
   variant?: AppShellVariant;
-  headerSlots?: ReactNode;
 };
 
 export function RootLayout() {
-  const location = useLocation();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const access = useAccessScope();
-  if (location.pathname === "/vault" || location.pathname.startsWith("/vault/")) return <Outlet />;
+  if (pathname === "/vault" || pathname.startsWith("/vault/")) return <Outlet />;
   return (
     <VaultAccessGate>
       <SessionLayout key={access.epoch} />
@@ -787,9 +885,10 @@ function BackToChartLink() {
 function MedCalcLayout({ role }: { role: Role }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
-  useCommandPaletteShortcut(pathname, openPalette);
+  useCommandPaletteShortcut(pathname, role, openPalette);
+  const { triggerSessionLock, lockingSession, inactivityMinutes } =
+    useSessionLock(clinicalShellVariant);
 
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
@@ -799,35 +898,44 @@ function MedCalcLayout({ role }: { role: Role }) {
             <BackToChartLink />
             <DesktopRemoteBadge />
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Buscar"
-            title={`Buscar (${searchShortcut})`}
-            onClick={openPalette}
-          >
-            <Search size={17} />
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Buscar"
+              title={`Buscar (${searchShortcut})`}
+              onClick={openPalette}
+            >
+              <Search size={17} />
+            </Button>
+            <HeaderStatusBar
+              minimal
+              clinical
+              canUseAssistant={false}
+              canMintToken={false}
+              helpOpen={false}
+              inactivityMinutes={inactivityMinutes}
+              lockingSession={lockingSession}
+              onShowHelp={() => undefined}
+              onLockSession={triggerSessionLock}
+            />
+          </div>
         </div>
       </header>
       <main className="px-[var(--layout-page-gutter)] py-3 md:py-3.5">
+        <UnconfirmedWriteBanner />
         <div key={routeStageKey(pathname)} className="app-route-enter">
           <Outlet />
         </div>
       </main>
-      {paletteOpen ? (
-        <CommandPalette
-          role={role}
-          onClose={() => setPaletteOpen(false)}
-          onHelp={() => setHelpOpen(true)}
-        />
-      ) : null}
-      {helpOpen ? <HelpDialog onClose={() => setHelpOpen(false)} /> : null}
+      {paletteOpen ? <CommandPalette role={role} onClose={() => setPaletteOpen(false)} /> : null}
     </div>
   );
 }
 
 function PrintLayout() {
+  const { triggerSessionLock, lockingSession, inactivityMinutes } =
+    useSessionLock(clinicalShellVariant);
   return (
     <div className="min-h-screen bg-clinical-bg text-[length:var(--font-size-ui)] text-clinical-text">
       <header className="desktop-drag desktop-header-inset desktop-focus-dim no-print sticky top-0 z-10 min-h-11 border-b border-clinical-border bg-clinical-bg/92 px-[var(--layout-page-gutter)] backdrop-blur-sm">
@@ -836,9 +944,21 @@ function PrintLayout() {
             <BackToChartLink />
             <DesktopRemoteBadge />
           </div>
+          <HeaderStatusBar
+            minimal
+            clinical
+            canUseAssistant={false}
+            canMintToken={false}
+            helpOpen={false}
+            inactivityMinutes={inactivityMinutes}
+            lockingSession={lockingSession}
+            onShowHelp={() => undefined}
+            onLockSession={triggerSessionLock}
+          />
         </div>
       </header>
       <main className="px-[var(--layout-page-gutter)] py-4 print:p-0">
+        <UnconfirmedWriteBanner />
         <Outlet />
       </main>
     </div>

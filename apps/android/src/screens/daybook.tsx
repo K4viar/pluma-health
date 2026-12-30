@@ -6,7 +6,8 @@ import {
   googleCalendarConflictLabel,
   googleCalendarReadOnlyLabel,
 } from "@pluma/client-runtime/google-calendar";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useDisplayClock } from "../display-clock";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -15,6 +16,10 @@ import { consultationSchema } from "@pluma/contracts/consultation";
 import {
   calendarDays,
   calendarDayWindow,
+  clinicLocalDateTime,
+  clinicTimeZone,
+  localCalendarDay,
+  parseClinicDateTime,
   civilDate,
   moveCalendarPeriod,
 } from "@pluma/shared/agenda-calendar";
@@ -28,10 +33,8 @@ import {
   availableSlotSchema,
   clinicLocationSchema,
   clinicServiceSchema,
-  scheduleConflictSchema,
   scheduleBlockSchema,
   holidayOverrideSchema,
-  waitlistEntrySchema,
   type WaitlistEntry,
 } from "@pluma/contracts/clinical/schedule";
 import type { ScreenProps } from "../navigation";
@@ -55,19 +58,23 @@ import {
   SegmentedControl,
   type BadgeTone,
 } from "../ui";
-import {
-  Choices,
-  dateTime,
-  Load,
-  localDay,
-  Row,
-  Save,
-  timeOfDay,
-  useSubmittedSearch,
-} from "./controls";
+import { DateField } from "../date-field";
+import { Choices, dateTime, Load, Row, Save, useSubmittedSearch } from "./controls";
 import { WaitingList } from "./waitlist";
+import { saveReviewedAppointment } from "./appointment-save";
 import { CalendarGrid } from "./calendar";
+import { Skeleton } from "../skeleton";
 
+function appointmentTime(instant: string) {
+  return clinicLocalDateTime(new Date(instant)).slice(11, 16);
+}
+function appointmentDateTime(instant: string) {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: clinicTimeZone,
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(instant));
+}
 const statuses: Record<AppointmentStatus, { label: string; tone: BadgeTone }> = {
   scheduled: { label: "Agendado", tone: "blue" },
   in_progress: { label: "Em atendimento", tone: "primary" },
@@ -101,8 +108,6 @@ const encounterList = Schema.Struct({
   ),
 });
 
-const conflicts = Schema.Array(scheduleConflictSchema);
-
 const shortDateFormatter = new Intl.DateTimeFormat("pt-BR", {
   weekday: "short",
   day: "2-digit",
@@ -116,27 +121,19 @@ const monthFormatter = new Intl.DateTimeFormat("pt-BR", {
 
 export function Dashboard({ hub, open, user }: ScreenProps) {
   const { colors } = useTheme();
-  const [nowMs, setNowMs] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  const today = localDay(new Date(nowMs));
+  const nowMs = useDisplayClock(30_000);
+  const today = localCalendarDay(new Date(nowMs));
   const [queueFilter, setQueueFilter] = useState("all");
   const canWrite = roleHasPermission(user.role, "clinical:write");
+  const canSchedule = roleHasPermission(user.role, "schedule:write");
+  const canReadRecords = roleHasPermission(user.role, "records:read");
+  const canReadPatients = roleHasPermission(user.role, "patients:read");
   const data = useQuery({
     queryKey: ["dashboard", today],
-    queryFn: () => {
-      const begin = new Date(today + "T00:00:00");
-      const end = new Date(begin);
-      end.setDate(end.getDate() + 1);
-      return hub.agenda.getDashboard({
-        startsFrom: begin.toISOString(),
-        startsBefore: end.toISOString(),
-      });
-    },
+    queryFn: ({ signal }) => hub.agenda.getDashboardQueue(calendarDayWindow(today), signal),
   });
   const formattedToday = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: clinicTimeZone,
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -145,10 +142,38 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
   return (
     <Screen
       title="Painel do dia"
-      subtitle={`Hoje · próximo atendimento e fila do dia · ${formattedToday}`}
+      subtitle={formattedToday}
+      action={
+        <ActionRow>
+          {canReadPatients ? (
+            <Action
+              size="sm"
+              variant="secondary"
+              icon="search"
+              label="Buscar paciente"
+              onPress={() => open({ name: "patients" })}
+            />
+          ) : null}
+          {canReadRecords ? (
+            <Action
+              size="sm"
+              variant="secondary"
+              icon="list-todo"
+              label="Pendências"
+              onPress={() => open({ name: "pending" })}
+            />
+          ) : null}
+        </ActionRow>
+      }
     >
       <Load query={data}>
-        {({ todayAppointments }) => {
+        {({ todayAppointments, worklist }) => {
+          const hasWorklistItems =
+            Boolean(worklist) &&
+            (worklist!.openEncounters > 0 ||
+              worklist!.undeliveredDocuments > 0 ||
+              worklist!.pendingExams > 0 ||
+              worklist!.pendingReturns > 0);
           const activeFilter =
             queueFilters.find((item) => item.id === queueFilter) ?? queueFilters[0];
           const next = todayAppointments.find(
@@ -168,6 +193,11 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
               <Pressable
                 key={appointment.id}
                 accessibilityRole="button"
+                accessibilityLabel={
+                  appointment.patientId
+                    ? "Abrir prontuário de " + appointment.patientName
+                    : "Abrir agenda"
+                }
                 onPress={() =>
                   open(
                     appointment.patientId
@@ -191,16 +221,20 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                   <View style={styles.timeBadgeRow}>
                     <Icon name="clock-3" size={14} color={colors.primary} />
                     <Text style={[styles.timeText, { color: colors.text }]}>
-                      {timeOfDay(appointment.startsAt)}
+                      {appointmentTime(appointment.startsAt)}
                     </Text>
                     <Text style={[styles.durationText, { color: colors.muted }]}>
                       · {appointment.durationMinutes} min
+                      {appointment.status === "cancelled" || appointment.status === "no_show"
+                        ? ""
+                        : ` · ${statusMeta.label}`}
                     </Text>
                   </View>
                   <View style={styles.badgeCluster}>
-                    {isNext ? <Badge tone="blue">Próximo</Badge> : null}
                     {isLate ? <Badge tone="amber">Atrasado</Badge> : null}
-                    <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                    {appointment.status === "cancelled" || appointment.status === "no_show" ? (
+                      <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                    ) : null}
                   </View>
                 </View>
 
@@ -226,7 +260,11 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                     <Save
                       size="sm"
                       icon="clipboard-list"
-                      label={appointment.status === "scheduled" ? "Atender" : "Retomar"}
+                      label={
+                        appointment.status === "scheduled"
+                          ? "Iniciar atendimento"
+                          : "Retomar atendimento"
+                      }
                       run={() => {
                         if (!appointment.patientId) throw new Error("Vincule um paciente.");
                         return hub.consultations.startConsultation({
@@ -243,15 +281,6 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                         })
                       }
                     />
-                    <Action
-                      size="sm"
-                      variant="secondary"
-                      label="Prontuário"
-                      onPress={() => {
-                        if (appointment.patientId)
-                          open({ name: "chart", patientId: appointment.patientId });
-                      }}
-                    />
                   </ActionRow>
                 ) : null}
               </Pressable>
@@ -259,10 +288,39 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
           };
           return (
             <>
+              {hasWorklistItems && worklist ? (
+                <Section title="Resumo do dia" icon="clipboard-list">
+                  <View style={styles.filterRow}>
+                    <FilterChip
+                      label="Atendimentos abertos"
+                      count={worklist.openEncounters}
+                      active={false}
+                      onPress={() => open({ name: "encounters" })}
+                    />
+                    <FilterChip
+                      label="Docs não entregues"
+                      count={worklist.undeliveredDocuments}
+                      active={false}
+                      onPress={() => open({ name: "encounters" })}
+                    />
+                    <FilterChip
+                      label="Exames pendentes"
+                      count={worklist.pendingExams}
+                      active={false}
+                      onPress={() => open({ name: "pending" })}
+                    />
+                    <FilterChip
+                      label="Retornos/pendências"
+                      count={worklist.pendingReturns}
+                      active={false}
+                      onPress={() => open({ name: "agenda" })}
+                    />
+                  </View>
+                </Section>
+              ) : null}
               {next ? (
                 <Section
                   title="Próximo atendimento"
-                  description="Inicie ou retome a consulta."
                   icon="calendar-clock"
                   action={
                     remainingAppointments.length === 0 ? (
@@ -298,7 +356,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                       todayAppointments.length ? "Fila do dia concluída" : "Agenda de hoje livre"
                     }
                     action={
-                      canWrite ? (
+                      canSchedule ? (
                         <Action
                           size="sm"
                           icon="calendar-plus"
@@ -318,7 +376,6 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
               {remainingAppointments.length > 0 ? (
                 <Section
                   title="Fila do dia"
-                  description="Restante dos atendimentos de hoje."
                   icon="calendar-days"
                   action={
                     <Action
@@ -383,6 +440,14 @@ export function AppointmentForm({
   close: () => void;
 }) {
   const showAlert = useClinicalAlert();
+  const [access] = useState(() => ({ hub, userId: user.id, epoch: hub.http.accessEpoch() }));
+  const live = useRef<Pick<typeof access, "hub" | "userId"> | null>(null);
+  useLayoutEffect(() => {
+    live.current = { hub, userId: user.id };
+    return () => {
+      live.current = null;
+    };
+  }, [hub, user.id]);
   const [name, setName] = useState(
     appointment?.patientName ?? seed?.patientName ?? returnPatient?.fullName ?? "",
   );
@@ -390,11 +455,13 @@ export function AppointmentForm({
     appointment?.patientId ?? seed?.patientId ?? returnPatient?.id ?? null,
   );
   const [day, setDay] = useState(
-    appointment ? localDay(new Date(appointment.startsAt)) : (initialStart?.day ?? localDay()),
+    appointment
+      ? localCalendarDay(new Date(appointment.startsAt))
+      : (initialStart?.day ?? localCalendarDay(new Date())),
   );
   const [time, setTime] = useState(
     appointment
-      ? new Date(appointment.startsAt).toTimeString().slice(0, 5)
+      ? clinicLocalDateTime(new Date(appointment.startsAt)).slice(11, 16)
       : (initialStart?.time ?? ""),
   );
   const [length, setLength] = useState(String(appointment?.durationMinutes ?? 30));
@@ -405,8 +472,13 @@ export function AppointmentForm({
   const [status, setStatus] = useState<AppointmentStatus>(appointment?.status ?? "scheduled");
   const [statusReason, setStatusReason] = useState(appointment?.statusReason ?? "");
   const [key] = useState(() => hub.newRequestId());
-  const [clinicianUserId, setClinician] = useState(
-    appointment?.clinicianUserId ?? seed?.clinicianUserId ?? initialClinician ?? user.id,
+  const [overlapReason, setOverlapReason] = useState("");
+  const canClinical = roleHasPermission(user.role, "clinical:write");
+  const [selectedClinician, setClinician] = useState(
+    appointment?.clinicianUserId ??
+      seed?.clinicianUserId ??
+      initialClinician ??
+      (canClinical ? user.id : ""),
   );
   const [locationId, setLocation] = useState(appointment?.locationId ?? "");
   const [serviceId, setService] = useState(appointment?.serviceId ?? seed?.serviceId ?? "");
@@ -423,6 +495,8 @@ export function AppointmentForm({
         Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
       ),
   });
+  const clinicianUserId =
+    selectedClinician || (canClinical ? user.id : (staff.data?.[0]?.id ?? ""));
   const services = useQuery({
     queryKey: ["services"],
     queryFn: () => hub.request("/api/schedule/services", Schema.Array(clinicServiceSchema)),
@@ -431,10 +505,10 @@ export function AppointmentForm({
     queryKey: ["locations"],
     queryFn: () => hub.request("/api/schedule/locations", Schema.Array(clinicLocationSchema)),
   });
-  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = clinicTimeZone;
   const slots = useQuery({
     queryKey: ["schedule-slots", day, length, clinicianUserId, locationId, serviceId],
-    enabled: showSlots,
+    enabled: showSlots && Boolean(clinicianUserId),
     queryFn: () =>
       hub.request(
         "/api/schedule/slots?" +
@@ -456,12 +530,18 @@ export function AppointmentForm({
     enabled: name.trim().length >= 2 && !patientId,
   });
   const save = async () => {
-    const start = new Date(day + "T" + time + ":00");
+    if (!patientId && (appointment?.patientId || !appointment || name !== appointment.patientName))
+      throw new Error("Selecione o paciente correto no cadastro antes de salvar.");
+    const wall = day + "T" + time;
+    const start =
+      appointment && wall === clinicLocalDateTime(new Date(appointment.startsAt)).slice(0, 16)
+        ? new Date(appointment.startsAt)
+        : parseClinicDateTime(wall);
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
       !/^\d{2}:\d{2}$/.test(time) ||
-      !Number.isFinite(start.getTime()) ||
-      localDay(start) !== day
+      !start ||
+      localCalendarDay(start) !== day
     )
       throw new Error("Confira a data e o horário local.");
     const duration = Number(length);
@@ -469,42 +549,15 @@ export function AppointmentForm({
       throw new Error("A duração deve ser de 5 a 480 minutos.");
     const startsAt = start.toISOString();
 
-    if (
-      status === "scheduled" &&
+    const requiresReview =
+      (status === "scheduled" || status === "in_progress" || status === "completed") &&
       (!appointment ||
-        appointment.startsAt !== startsAt ||
+        Date.parse(appointment.startsAt) !== start.getTime() ||
+        (appointment.status !== "scheduled" && status === "scheduled") ||
         appointment.durationMinutes !== duration ||
         clinicianUserId !== appointment.clinicianUserId ||
         locationId !== (appointment.locationId ?? "") ||
-        serviceId !== (appointment.serviceId ?? ""))
-    ) {
-      const warnings = await hub.request("/api/schedule/conflicts", conflicts, {
-        method: "POST",
-        body: {
-          startsAt,
-          durationMinutes: duration,
-          clinicianUserId,
-          locationId: locationId || null,
-          serviceId: serviceId || null,
-          timeZone: zone,
-          ...(appointment ? { appointmentId: appointment.id } : {}),
-        },
-      });
-      if (warnings.length) {
-        const proceed = await new Promise<boolean>((resolve) =>
-          showAlert(
-            "Conflito de agenda",
-            warnings.map((w) => w.message).join("\n"),
-            [
-              { text: "Voltar", style: "cancel", onPress: () => resolve(false) },
-              { text: "Confirmar agendamento", onPress: () => resolve(true) },
-            ],
-            { cancelable: true, onDismiss: () => resolve(false) },
-          ),
-        );
-        if (!proceed) throw new Error("O agendamento foi cancelado.");
-      }
-    }
+        serviceId !== (appointment.serviceId ?? ""));
     const data = {
       patientName: name,
       patientId,
@@ -518,16 +571,37 @@ export function AppointmentForm({
       modality,
       teamContext,
     };
-    const result = appointment
-      ? hub.agenda.updateAppointment(appointment.id, { ...data, status, statusReason })
-      : hub.agenda.createAppointment({ ...data, requestId: key });
-    const saved = await result;
-    if (seed)
-      await hub.request("/api/schedule/waitlist/" + seed.id, waitlistEntrySchema, {
-        method: "PATCH",
-        body: { status: "booked" },
-      });
-    return saved;
+    return saveReviewedAppointment(
+      hub,
+      { ...data, requestId: key },
+      {
+        ...(appointment && { appointmentId: appointment.id }),
+        ...(seed && { waitlistId: seed.id }),
+        status,
+        statusReason,
+        requiresReview,
+        overlapReason,
+        accessEpoch: access.epoch,
+        isCurrent: () =>
+          hub === access.hub &&
+          live.current?.hub === access.hub &&
+          live.current.userId === access.userId,
+        confirm: (warnings, reviewedReason) =>
+          new Promise<boolean>((resolve) =>
+            showAlert(
+              "Conflito de agenda",
+              warnings.map((warning) => warning.message).join("\n") +
+                "\nMotivo do encaixe: " +
+                reviewedReason,
+              [
+                { text: "Voltar", style: "cancel", onPress: () => resolve(false) },
+                { text: "Confirmar agendamento", onPress: () => resolve(true) },
+              ],
+              { cancelable: true, onDismiss: () => resolve(false) },
+            ),
+          ),
+      },
+    );
   };
   return (
     <>
@@ -541,11 +615,7 @@ export function AppointmentForm({
           setId(null);
         }}
       />
-      {patientId ? (
-        <Badge tone="green" icon="check">
-          Paciente vinculado ao prontuário
-        </Badge>
-      ) : null}
+      {patientId ? <Message muted>Paciente vinculado ao prontuário.</Message> : null}
       {!patientId && matches.data?.patients.length ? (
         <Section subtle title="Pacientes encontrados">
           {matches.data.patients.map((p, index) => (
@@ -553,7 +623,7 @@ export function AppointmentForm({
               key={p.id}
               avatar={p.fullName}
               title={p.fullName}
-              detail={formatDate(p.dateOfBirth)}
+              detail={formatDate(p.dateOfBirth) + " · " + p.documentId}
               last={index === matches.data.patients.length - 1}
               onPress={() => {
                 setName(p.fullName);
@@ -563,14 +633,26 @@ export function AppointmentForm({
           ))}
         </Section>
       ) : null}
+      <Message>Horário de Brasília.</Message>
       <View style={styles.fieldRow}>
         <View style={styles.fieldHalf}>
-          <Field label="Data" placeholder="AAAA-MM-DD" value={day} onChangeText={setDay} />
+          <DateField label="Data" value={day} onChangeText={setDay} clearable={false} />
         </View>
         <View style={styles.fieldHalf}>
-          <Field label="Horário" placeholder="09:00" value={time} onChangeText={setTime} />
+          <DateField
+            label="Horário"
+            format="time"
+            value={time}
+            onChangeText={setTime}
+            clearable={false}
+          />
         </View>
       </View>
+      <Field
+        label="Motivo do encaixe (se houver conflito)"
+        value={overlapReason}
+        onChangeText={setOverlapReason}
+      />
       <Field
         label="Duração (minutos)"
         value={length}
@@ -639,15 +721,15 @@ export function AppointmentForm({
                 <View style={styles.slotGrid}>
                   {r.map((slot) => {
                     const t = new Date(slot.startsAt);
-                    const slotLabel = timeOfDay(slot.startsAt);
+                    const slotLabel = appointmentTime(slot.startsAt);
                     return (
                       <FilterChip
                         key={slot.startsAt + (slot.locationId ?? "")}
                         label={slotLabel}
                         active={time === slotLabel}
                         onPress={() => {
-                          setDay(localDay(t));
-                          setTime(t.toTimeString().slice(0, 5));
+                          setDay(localCalendarDay(t));
+                          setTime(clinicLocalDateTime(t).slice(11, 16));
                           setLocation(slot.locationId ?? "");
                           setShowSlots(false);
                         }}
@@ -704,18 +786,19 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
   const { hub, user, open, startNew } = props;
   const { colors } = useTheme();
   const [period, setPeriod] = useState<Period>("all");
-  const [day, setDay] = useState(localDay());
+  const [day, setDay] = useState(localCalendarDay(new Date()));
   const [listScope, setListScope] = useState<"upcoming" | "day" | "all">("upcoming");
   const [status, setStatus] = useState<AppointmentStatus | "">("");
   const [clinician, setClinician] = useState("");
   const canWrite = roleHasPermission(user.role, "clinical:write");
+  const canSchedule = roleHasPermission(user.role, "schedule:write");
   const [editing, setEditing] = useState<Appointment | "new" | null>(() =>
-    startNew && canWrite ? "new" : null,
+    startNew && canSchedule ? "new" : null,
   );
   const [inspected, setInspected] = useState<Appointment | null>(null);
   const [seed, setSeed] = useState<WaitlistEntry | null>(null);
   const [initialStart, setInitialStart] = useState<{ day: string; time: string } | undefined>(() =>
-    startNew ? { day: localDay(), time: "09:00" } : undefined,
+    startNew ? { day: localCalendarDay(new Date()), time: "09:00" } : undefined,
   );
   const [offset, setOffset] = useState(0);
   const visual = period === "day" || period === "week" || period === "month";
@@ -729,28 +812,20 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
           startsBefore: calendarDayWindow(last).startsBefore,
         }
       : listScope === "upcoming"
-        ? { startsFrom: calendarDayWindow(localDay()).startsFrom }
+        ? { startsFrom: calendarDayWindow(localCalendarDay(new Date())).startsFrom }
         : {};
   const data = useQuery({
     queryKey: ["agenda", period, day, listScope, status, clinician, visual ? 0 : offset],
     enabled: period !== "wait",
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const query = {
         ...dateInput,
         ...(status ? { status } : {}),
         ...(clinician ? { clinicianUserId: clinician } : {}),
-        limit: visual ? 100 : 50,
-        offset: visual ? 0 : offset,
       };
-      const response = await hub.agenda.listAppointments(query);
-      if (!visual) return response;
-      const rest = await Promise.all(
-        Array.from({ length: Math.ceil(response.total / 100) - 1 }, (_, i) =>
-          hub.agenda.listAppointments({ ...query, offset: (i + 1) * 100 }),
-        ),
-      );
-      const all = [...response.appointments, ...rest.flatMap((r) => r.appointments)];
-      return { appointments: all, total: all.length };
+      if (!visual) return hub.agenda.listAppointments({ ...query, limit: 50, offset }, signal);
+      const appointments = await hub.agenda.listCalendarAppointments(query, signal);
+      return { appointments, total: appointments.length };
     },
   });
   const professionals = useQuery({
@@ -769,7 +844,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
         "/api/schedule/blocks?" +
           new URLSearchParams({
             scope: "all",
-            timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timeZone: clinicTimeZone,
           }),
         Schema.Array(scheduleBlockSchema),
       ),
@@ -792,7 +867,9 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
       block.external &&
       (listScope === "day"
         ? googleBlockOnDay(block, day)
-        : listScope !== "upcoming" || Date.parse(block.external.endsAt) > +civilDate(localDay())),
+        : listScope !== "upcoming" ||
+          Date.parse(block.external.endsAt) >
+            Date.parse(calendarDayWindow(localCalendarDay(new Date())).startsFrom)),
   );
   function changePeriod(next: Period) {
     setPeriod(next);
@@ -804,9 +881,12 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
     setOffset(0);
   }
   function create(atDay = day, time?: string) {
-    if (!canWrite) return;
+    if (!canSchedule) return;
     const initialTime =
-      time ?? (atDay === localDay() ? new Date().toTimeString().slice(0, 5) : "09:00");
+      time ??
+      (atDay === localCalendarDay(new Date())
+        ? clinicLocalDateTime(new Date()).slice(11, 16)
+        : "09:00");
     setInitialStart({ day: atDay, time: initialTime });
     setSeed(null);
     setEditing("new");
@@ -844,15 +924,17 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
           <View style={styles.timeBadgeRow}>
             <Icon name="clock-3" size={14} color={colors.primary} />
             <Text style={[styles.timeText, { color: colors.text }]}>
-              {period === "day" ? timeOfDay(a.startsAt) : dateTime(a.startsAt)}
+              {period === "day" ? appointmentTime(a.startsAt) : appointmentDateTime(a.startsAt)}
             </Text>
             <Text style={[styles.durationText, { color: colors.muted }]}>
-              · {a.durationMinutes} min
+              · {a.durationMinutes} min · {statusMeta.label}
+              {a.modality === "telemedicine" ? " · Telemedicina" : ""}
             </Text>
           </View>
           <View style={styles.badgeCluster}>
-            {a.modality === "telemedicine" ? <Badge tone="accent">Telemedicina</Badge> : null}
-            <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+            {a.status === "cancelled" || a.status === "no_show" ? (
+              <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+            ) : null}
             {appointmentConflictsWithGoogle(a, visibleBlocks) && (
               <Badge tone="amber">{googleCalendarConflictLabel}</Badge>
             )}
@@ -874,13 +956,13 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
           </View>
           {a.patientId ? <Icon name="chevron-right" size={17} color={colors.muted} /> : null}
         </Pressable>
-        {canWrite ? (
+        {canSchedule ? (
           <ActionRow>
-            {a.patientId && (a.status === "scheduled" || a.status === "in_progress") ? (
+            {canWrite && a.patientId && (a.status === "scheduled" || a.status === "in_progress") ? (
               <Save
                 size="sm"
                 icon="clipboard-list"
-                label={a.status === "scheduled" ? "Atender" : "Retomar"}
+                label={a.status === "scheduled" ? "Iniciar atendimento" : "Retomar atendimento"}
                 run={() => {
                   if (!a.patientId) throw new Error("Vincule um paciente.");
                   return hub.consultations.startConsultation({
@@ -915,7 +997,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
   return (
     <Screen
       title="Agenda"
-      subtitle="Consultas agendadas, disponibilidade e lista de espera."
+      hideTitle
       action={
         <ActionRow>
           <Action
@@ -932,7 +1014,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
               onPress={() => open({ name: "settings", section: "schedule" })}
             />
           ) : null}
-          {canWrite ? (
+          {canSchedule ? (
             <Action icon="calendar-plus" label="Novo agendamento" onPress={() => create()} />
           ) : null}
         </ActionRow>
@@ -941,7 +1023,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
       {period === "wait" ? (
         <WaitingList
           {...props}
-          canWrite={canWrite}
+          canWrite={canSchedule}
           book={(entry) => {
             setSeed(entry);
             setInitialStart(undefined);
@@ -982,7 +1064,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                     variant="secondary"
                     label="Hoje"
                     onPress={() => {
-                      setDay(localDay());
+                      setDay(localCalendarDay(new Date()));
                       setOffset(0);
                     }}
                   />
@@ -1010,18 +1092,20 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                 }}
               />
             ) : null}
-            <SelectField
-              label="Profissionais"
-              value={clinician}
-              options={[
-                ["", "Todos"],
-                ...(professionals.data ?? []).map((p) => [p.id, p.name] as const),
-              ]}
-              onChange={(value) => {
-                setClinician(value);
-                setOffset(0);
-              }}
-            />
+            {(professionals.data?.length ?? 0) > 1 || clinician ? (
+              <SelectField
+                label="Profissionais"
+                value={clinician}
+                options={[
+                  ["", "Todos"],
+                  ...(professionals.data ?? []).map((p) => [p.id, p.name] as const),
+                ]}
+                onChange={(value) => {
+                  setClinician(value);
+                  setOffset(0);
+                }}
+              />
+            ) : null}
             {professionals.isError && (
               <Message error>Não foi possível carregar profissionais.</Message>
             )}
@@ -1041,7 +1125,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                 <>
                   {visual ? (
                     blocks.isPending || holidays.isPending ? (
-                      <Message activity="load">Carregando bloqueios e feriados…</Message>
+                      <Skeleton format="list" rows={2} />
                     ) : blocks.isError || holidays.isError ? (
                       <Section title="Agenda incompleta">
                         <Message error>
@@ -1066,7 +1150,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
                         blocks={visibleBlocks}
                         holidays={holidays.data}
                         statusLabels={statuses}
-                        onCreate={canWrite ? create : undefined}
+                        onCreate={canSchedule ? create : undefined}
                         onInspect={setInspected}
                       />
                     )
@@ -1163,11 +1247,16 @@ export function Encounters({ hub, user, open }: ScreenProps) {
   return (
     <Screen
       title="Atendimentos"
-      subtitle="Histórico de consultas em andamento, concluídas e arquivadas."
+      hideTitle
       icon="clipboard-list"
       action={
         canWrite ? (
-          <Action size="sm" icon="plus" label="Novo" onPress={() => open({ name: "patients" })} />
+          <Action
+            size="sm"
+            icon="plus"
+            label="Novo atendimento"
+            onPress={() => open({ name: "patients" })}
+          />
         ) : undefined
       }
     >
@@ -1211,19 +1300,13 @@ export function Encounters({ hub, user, open }: ScreenProps) {
                   <Row
                     avatar={e.patientName}
                     title={e.patientName}
-                    detail={`${e.title || "Consulta"} · ${dateTime(e.startedAt)}`}
+                    detail={`${e.title || "Consulta"} · ${dateTime(e.startedAt)}${filter !== "trash" && e.status === "completed" ? " · Concluído" : ""}`}
                     badge={
-                      <Badge
-                        tone={
-                          filter === "trash" ? "red" : e.status === "in_progress" ? "blue" : "green"
-                        }
-                      >
-                        {filter === "trash"
-                          ? "Lixeira"
-                          : e.status === "in_progress"
-                            ? "Em andamento"
-                            : "Concluído"}
-                      </Badge>
+                      filter === "trash" ? (
+                        <Badge tone="red">Lixeira</Badge>
+                      ) : e.status === "in_progress" ? (
+                        <Badge tone="blue">Em andamento</Badge>
+                      ) : undefined
                     }
                     last={index === encounters.length - 1 && !(canWrite && filter === "trash")}
                     onPress={

@@ -7,13 +7,18 @@ import {
   createPcmAudioStreamSender,
   initialTranscriptFeed,
   makeClientRuntime,
+  makeEncounterState,
   PrescriptionSafetyBlockedError,
   updateTranscriptFeed,
   type ClientHttpOptions,
   type EncounterRealtimeClient,
   type EncounterRealtimeOptions,
 } from "../src";
-import { consultationOutputSchema } from "@pluma/contracts/consultation";
+import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
+import {
+  matchesConsultationAiGrant,
+  consultationOutputSchema,
+} from "@pluma/contracts/consultation";
 import { TransportError } from "@pluma/contracts/errors";
 import { LiveTranscriptEvent, TranscriptFinal } from "@pluma/contracts/realtime/audio-stream";
 import { VaultLifecycleService } from "../../server-runtime/src/services/vault-lifecycle";
@@ -137,7 +142,7 @@ async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
   const started = await api.send(
     "/api/consultations/start",
     "POST",
-    { patientId: patient.id },
+    { aiPreference: "informed", patientId: patient.id },
     cookie,
   );
   expect(started.status).toBe(201);
@@ -177,6 +182,76 @@ async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
   }
   return { api, patient, consultation, cookie, http, client, openSocket, socketOptions };
 }
+
+test("a previously offered scribe section cannot cross a changed choice or replace the manual note", async () => {
+  const { api, consultation, patient, socketOptions, cookie } = await setup();
+  const path = "/api/consultations/" + consultation.id;
+  const { consultation: updated } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (
+      await api.send(
+        path,
+        "PATCH",
+        { expectedUpdatedAt: consultation.updatedAt, reasonForEncounter: "REVISÃO_SINTÉTICA" },
+        cookie,
+      )
+    ).json(),
+  );
+  const draftPath = "/api/encounters/" + consultation.id + "/scribe/propose";
+  const response = await api.send(draftPath, "POST", {}, cookie);
+  expect(response.status).toBe(200);
+  const proposal = Schema.decodeUnknownSync(ScribeDraftProposal)(await response.json());
+  expect(proposal.aiChoiceAt).toBe(updated.aiPreferenceRecordedAt);
+  expect(matchesConsultationAiGrant(updated, proposal.aiChoiceAt)).toBe(true);
+  const runtime = makeClientRuntime();
+  resources.push(() => runtime.dispose());
+  const state = makeEncounterState({
+    registry: runtime.atoms,
+    patientId: patient.id,
+    encounterId: updated.id,
+  });
+  resources.push(
+    state.attach(
+      { ...socketOptions, deviceKind: "desktop" },
+      { isActive: () => true, subscribe: () => () => {} },
+    ),
+  );
+  const epoch = updated.aiPreferenceRecordedAt ?? null;
+  state.resetAiChoice(epoch);
+  const event = { kind: "scribe", proposal } as const;
+  state.receiveProposal(event, epoch);
+  const previous = runtime.atoms.get(state.live);
+  expect(previous.proposals[proposal.proposalId]).toEqual(event);
+  const read = await api.send(
+    path,
+    "PATCH",
+    { expectedUpdatedAt: updated.updatedAt, aiPreference: "declined" },
+    cookie,
+  );
+  const { consultation: declined } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await read.json(),
+  );
+  expect(matchesConsultationAiGrant(declined, epoch)).toBe(false);
+  const { consultation: restored } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (
+      await api.send(
+        path,
+        "PATCH",
+        { expectedUpdatedAt: declined.updatedAt, aiPreference: "informed" },
+        cookie,
+      )
+    ).json(),
+  );
+  expect(matchesConsultationAiGrant(restored, epoch)).toBe(false);
+  expect(matchesConsultationAiGrant(restored, undefined)).toBe(false);
+  expect(matchesConsultationAiGrant(restored, restored.aiPreferenceRecordedAt)).toBe(true);
+  state.resetAiChoice(restored.aiPreferenceRecordedAt ?? null);
+  state.receiveProposal(event, epoch);
+  state.receiveProposal(event);
+  const current = runtime.atoms.get(state.live);
+  expect(current.proposals).toEqual({});
+  expect(current.client).toBe(previous.client);
+  expect(restored.reasonForEncounter).toBe(updated.reasonForEncounter);
+});
 
 test("a full job queue acknowledges the saved recording and explains which follow-ups need attention", async () => {
   const { api, cookie, consultation, http, client } = await setup({
@@ -377,15 +452,13 @@ test("Y.Doc sync, capture-token audio resume, expired token revocation and MedCa
       const socket = openSocket(url, protocols);
       socket.addEventListener("open", () => negotiated.push(socket.protocol));
       socket.addEventListener("message", (event) => {
-        if (
-          !dropped &&
-          typeof event.data === "string" &&
-          event.data.includes('"type":"audio.ack"') &&
-          event.data.includes('"lastAckedSequence":0')
-        ) {
-          dropped = true;
+        if (dropped || typeof event.data !== "string") return;
+        if (!event.data.includes('"type":"audio.ack"')) return;
+        if (event.data.includes('"lastAckedSequence":0')) event.stopImmediatePropagation();
+        if (event.data.includes('"lastAckedSequence":1')) {
           event.stopImmediatePropagation();
-          socket.close(4001, "Synthetic mid-stream loss");
+          dropped = true;
+          socket.close(4001, "Synthetic loss after two staged frames");
         }
       });
       return socket;
@@ -396,16 +469,16 @@ test("Y.Doc sync, capture-token audio resume, expired token revocation and MedCa
   const started = sender.getStatus();
   if (started.state !== "recording") throw new Error("Audio did not start");
   await sender.pushPcmChunk(new Int16Array(4000).fill(-123));
+  const next = new Uint8Array(8000);
+  new DataView(next.buffer).setInt16(0, 456, true);
+  await sender.pushPcmChunk(next);
   await eventually(() =>
     expect(sender.getStatus()).toMatchObject({
       state: "resuming",
       lastAckedSequence: -1,
-      queuedFrames: 1,
+      queuedFrames: 2,
     }),
   );
-  const next = new Uint8Array(8000);
-  new DataView(next.buffer).setInt16(0, 456, true);
-  await sender.pushPcmChunk(next);
   await sender.pushPcmChunk(new Int16Array(4000).fill(789));
   expect(sender.getStatus()).toMatchObject({ lastAckedSequence: -1, queuedFrames: 3 });
   next.fill(0);
@@ -565,9 +638,38 @@ test("HTTP proposals require explicit approval and a blocked Rx throws the typed
   if (!score || !rx) throw new Error("Expected clinical proposals");
   expect(score).toMatchObject({ kind: "computable", numericScore: 1 });
   expect(rx.blocked).toBe(true);
-  await expect(http.approveRx(encounterId, { proposalId: rx.proposalId })).rejects.toBeInstanceOf(
-    PrescriptionSafetyBlockedError,
+  const { consultation: current } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await (await api.send("/api/consultations/" + encounterId, "GET", undefined, cookie)).json(),
   );
+  await expect(
+    http.prepareRxReview(encounterId, {
+      proposalId: rx.proposalId,
+      quantities: rx.medications.length ? rx.medications.map(() => "1 caixa") : ["1 caixa"],
+      mode: "clinical_record",
+      editorScope: {
+        kind: "active",
+        patientId: patient.id,
+        consultationId: encounterId,
+        expectedEncounterUpdatedAt: current.updatedAt,
+        expectedDraftRevision: null,
+      },
+    }),
+  ).rejects.toBeInstanceOf(PrescriptionSafetyBlockedError);
+  const direct = await api.send(
+    "/api/encounters/" + encounterId + "/rx/approve",
+    "POST",
+    { proposalId: rx.proposalId },
+    cookie,
+  );
+  expect(direct.status).toBe(409);
+  const prescriptions = await api.send(
+    "/api/prescriptions?patientId=" + patient.id,
+    "GET",
+    undefined,
+    cookie,
+  );
+  expect(prescriptions.status).toBe(200);
+  expect(await prescriptions.json()).toMatchObject({ prescriptions: [] });
   expect(await http.getPatientLongitudinalContext(patient.id)).toMatchObject({
     acceptedScores: [],
     activeAllergies: [{ label: "amoxicilina" }],

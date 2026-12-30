@@ -522,7 +522,10 @@ export function buildInput(root: FieldNode, draft: Draft) {
       return Array.from({ length: count }, (_, index) => encode(node.item, path + "/" + index));
     }
     if (raw === undefined || raw.trim() === "") {
-      if (node.required) errors[path] = `Informe ${node.label.toLocaleLowerCase("pt-BR")}.`;
+      if (node.required)
+        errors[path] = node.label.trim().endsWith("?")
+          ? "Selecione uma opção."
+          : `Informe ${node.label.toLocaleLowerCase("pt-BR")}.`;
       return undefined;
     }
     if (node.kind === "variant") {
@@ -557,6 +560,10 @@ export function buildInput(root: FieldNode, draft: Draft) {
       review.push({ path, label: node.label, value: date.toLocaleString("pt-BR") });
       return Math.floor(date.getTime() / 60_000);
     }
+    if (isAmbiguousThousandsGrouping(raw)) {
+      errors[path] = "Use vírgula para decimais e retire o separador de milhar.";
+      return undefined;
+    }
     const number = parseFiniteNumber(raw);
     if (number === null || (node.integer && !Number.isInteger(number))) {
       errors[path] = node.integer ? "Informe um número inteiro." : "Informe um número válido.";
@@ -568,10 +575,6 @@ export function buildInput(root: FieldNode, draft: Draft) {
     }
     if (node.maximum !== undefined && number > node.maximum) {
       errors[path] = `Valor máximo: ${displayValue(node.maximum)}.`;
-      return undefined;
-    }
-    if (isAmbiguousThousandsGrouping(raw)) {
-      errors[path] = "Use vírgula para decimais e retire o separador de milhar.";
       return undefined;
     }
     review.push({ path, label: node.label, value: displayValue(number) });

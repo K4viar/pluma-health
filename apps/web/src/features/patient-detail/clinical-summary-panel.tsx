@@ -1,17 +1,16 @@
+import {
+  summaryFields,
+  editSummaryField,
+  rebaseSummary,
+  summaryConflicts,
+  type SummaryDraft,
+} from "@pluma/client-runtime/summary-draft";
 import { useToast } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { getClinicalSummary } from "../../lib/api";
 import { useState } from "react";
 import { Save } from "lucide-react";
-import {
-  Button,
-  Field,
-  Input,
-  LoadingNotice,
-  Panel,
-  SectionHeader,
-  Textarea,
-} from "../../components/ui/primitives";
+import { Button, Field, Input, LoadingNotice, Textarea } from "../../components/ui/primitives";
 import { queryKeys, searchCidReferences, updateClinicalSummary } from "../../lib/api";
 import { useDebouncedValue } from "../../lib/use-debounced-value";
 import { RevisionHistory } from "./revision-history";
@@ -28,20 +27,11 @@ function ClinicalSummaryForm({
   onSaved: () => Promise<void>;
 }) {
   const { toast } = useToast();
-  type Summary = typeof summary;
-  type Fields = Omit<Summary, "patientId" | "updatedAt">;
-  const [draft, setDraft] = useState<{ base: Summary; fields: Partial<Fields> } | null>(null);
+  const [draft, setDraft] = useState<SummaryDraft | null>(null);
   const form = draft ? { ...draft.base, ...draft.fields } : summary;
   const stale = draft !== null && draft.base.updatedAt !== summary.updatedAt;
-  const setField = (field: keyof Fields, value: string) => {
-    setDraft((current) => {
-      const base = current?.base ?? summary;
-      const fields = { ...current?.fields };
-      if (value === base[field]) delete fields[field];
-      else fields[field] = value;
-      return Object.keys(fields).length ? { base, fields } : null;
-    });
-  };
+  const setField = (key: (typeof summaryFields)[number][0], value: string) =>
+    setDraft((old) => editSummaryField(old, summary, key, value));
   const [cidSearch, setCidSearch] = useState("");
   const debouncedCidSearch = useDebouncedValue(cidSearch);
   const cidQuery = useQuery({
@@ -65,11 +55,7 @@ function ClinicalSummaryForm({
   });
 
   return (
-    <Panel>
-      <SectionHeader
-        title="Resumo clínico"
-        description="Informação que precisa estar visível em toda consulta."
-      />
+    <div className="grid gap-3">
       {!canWrite ? <p className="text-sm text-clinical-muted">Modo somente leitura.</p> : null}
       <fieldset className="grid gap-3" disabled={!canWrite || mutation.isPending}>
         {canWrite ? (
@@ -114,6 +100,12 @@ function ClinicalSummaryForm({
                       <strong>{item.code}</strong> — {item.description}
                     </Button>
                   ))}
+                  {cidQuery.data.items.length === 0 ? (
+                    <p className="text-sm text-clinical-muted">
+                      Nenhuma referência do catálogo local corresponde à busca. O resumo continua
+                      editável manualmente.
+                    </p>
+                  ) : null}
                   <p className="text-xs text-clinical-muted">{cidQuery.data.source}</p>
                 </div>
               ) : null}
@@ -146,6 +138,11 @@ function ClinicalSummaryForm({
           onChange={(value) => setField("importantNotes", value)}
         />
       </fieldset>
+      {canWrite && draft && !stale ? (
+        <output className="mt-2 block text-sm text-clinical-warning-ink">
+          Alterações ainda não salvas.
+        </output>
+      ) : null}
       {canWrite ? (
         <Button
           className="mt-4"
@@ -163,6 +160,18 @@ function ClinicalSummaryForm({
           <p className="text-sm text-clinical-danger-ink" role="alert">
             Outra sessão alterou o resumo clínico. Revise suas alterações antes de recarregar.
           </p>
+          {summaryConflicts(draft, summary).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          <Button
+            variant="secondary"
+            onClick={() => {
+              mutation.reset();
+              setDraft(rebaseSummary(draft, summary));
+            }}
+          >
+            Comparar e manter minhas alterações
+          </Button>
           <Button
             variant="secondary"
             onClick={() => {
@@ -179,15 +188,12 @@ function ClinicalSummaryForm({
           {mutation.error.message}
         </p>
       ) : null}
-      {mutation.isSuccess ? (
-        <p className="mt-2 text-sm text-clinical-success-ink">Resumo salvo agora.</p>
-      ) : null}
       <RevisionHistory
         entityType="clinicalSummary"
         entityId={patientId}
         title="Revisões do resumo"
       />
-    </Panel>
+    </div>
   );
 }
 

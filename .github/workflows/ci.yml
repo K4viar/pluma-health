@@ -55,8 +55,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Validate selection policy
-        run: python3 -B tooling/ci-impact-test.py
+      - name: Validate selection policy and normative evidence inventory
+        run: |
+          python3 -B tooling/ci-impact-test.py
+          python3 -B tooling/check-compliance-test.py
+          python3 -B tooling/check-compliance.py --inventory
       - name: Plan affected checks (release candidates run the complete suite)
         id: impact
         env:
@@ -87,13 +90,15 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
       - name: Check formatting
-        run: bun run fmt:check
+        run: bun fmt --no-script --check
       - name: Lint
         run: bun run lint
       - name: Check package boundaries and platform parity
         run: |
           bun run check:boundaries
           bun run check:parity
+      - name: Verify scoped normative evidence with synthetic records
+        run: python3 -B tooling/check-compliance.py
       - name: Check generated design tokens
         run: bun run tokens:check
       - name: Typecheck
@@ -115,6 +120,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+      - name: Check the toolchain contract on isolated Worker changes
+        if: needs.plan.outputs.static != 'true'
+        run: bun tooling/check-bun-toolchain.ts
       - name: Test Cloudflare telemetry Worker and durable quotas
         working-directory: packaging/telemetry/cloudflare
         run: |

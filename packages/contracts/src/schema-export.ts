@@ -52,14 +52,33 @@ function jsonInputType(
   }
 }
 
-export function toJsonSchema(
-  schema: Schema.Constraint,
-  options?: {
-    target?: "jsonSchema7" | "jsonSchema2020-12";
-    onExcessProperty?: "ignore" | "error";
-    generateDescriptions?: boolean;
-  },
-) {
+type JsonSchemaOptions = {
+  target?: "jsonSchema7" | "jsonSchema2020-12";
+  onExcessProperty?: "ignore" | "error";
+  generateDescriptions?: boolean;
+};
+
+// Converting an Effect schema walks its whole representation and used to run
+// on every model request. Cache by schema identity; callers receive a clone
+// so mutating a returned document cannot poison the cache.
+const jsonSchemaCache = new WeakMap<
+  Schema.Constraint,
+  Map<string, ReturnType<typeof buildJsonSchema>>
+>();
+
+export function toJsonSchema(schema: Schema.Constraint, options?: JsonSchemaOptions) {
+  const key = JSON.stringify(options ?? {});
+  const cached = jsonSchemaCache.get(schema)?.get(key);
+  if (cached !== undefined) return structuredClone(cached);
+  const document = buildJsonSchema(schema, options);
+  const byOptions =
+    jsonSchemaCache.get(schema) ?? new Map<string, ReturnType<typeof buildJsonSchema>>();
+  byOptions.set(key, document);
+  jsonSchemaCache.set(schema, byOptions);
+  return structuredClone(document);
+}
+
+function buildJsonSchema(schema: Schema.Constraint, options?: JsonSchemaOptions) {
   const { representation, references } = Schema.toRepresentation(Schema.toEncoded(schema));
   const document = SchemaRepresentation.toJsonSchemaDocument(
     {

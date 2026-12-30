@@ -1,0 +1,524 @@
+{
+  "version": 1,
+  "stage": "final",
+  "clock": "fixture",
+  "cases": [
+    {
+      "caseId": "negacao",
+      "family": "anamnese",
+      "condition": "fala contínua",
+      "reference": [
+        {
+          "turnId": "p",
+          "speaker": "patient",
+          "speakerId": "v0",
+          "text": "Nego febre hoje.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "negation",
+              "quote": "Nego febre",
+              "occurrence": 0
+            },
+            {
+              "category": "time",
+              "quote": "hoje",
+              "occurrence": 0
+            }
+          ]
+        },
+        {
+          "turnId": "m",
+          "speaker": "clinician",
+          "speakerId": "v1",
+          "text": "Faltou ar nesta manhã?",
+          "endedAtMs": 4000,
+          "slots": [
+            {
+              "category": "time",
+              "quote": "nesta manhã",
+              "occurrence": 0
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "p",
+          "text": "Nego febre hoje.",
+          "speaker": "patient",
+          "speakerId": "cluster0",
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": false,
+          "alerts": []
+        },
+        {
+          "turnId": "m",
+          "text": "Faltou ar nesta manhã?",
+          "speaker": "clinician",
+          "speakerId": "cluster1",
+          "confidence": null,
+          "finalAtMs": 4132,
+          "availableAtMs": 4132,
+          "abstained": false,
+          "alerts": []
+        }
+      ]
+    },
+    {
+      "caseId": "familiar",
+      "family": "sujeito",
+      "condition": "interrupção anotada",
+      "reference": [
+        {
+          "turnId": "a",
+          "speaker": "companion",
+          "speakerId": "v0",
+          "text": "Minha irmã usa insulina.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "subject",
+              "quote": "Minha irmã",
+              "occurrence": 0
+            },
+            {
+              "category": "medication",
+              "quote": "insulina",
+              "occurrence": 0
+            }
+          ]
+        },
+        {
+          "turnId": "p",
+          "speaker": "patient",
+          "speakerId": "v1",
+          "text": "Eu não uso insulina.",
+          "endedAtMs": 4000,
+          "slots": [
+            {
+              "category": "negation",
+              "quote": "não",
+              "occurrence": 0
+            },
+            {
+              "category": "medication",
+              "quote": "insulina",
+              "occurrence": 0
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "a",
+          "text": "Uso insulina.",
+          "speaker": "companion",
+          "speakerId": "cluster0",
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": false,
+          "alerts": []
+        },
+        {
+          "turnId": "p",
+          "text": "Eu uso insulina.",
+          "speaker": "patient",
+          "speakerId": "cluster1",
+          "confidence": null,
+          "finalAtMs": 4132,
+          "availableAtMs": 4132,
+          "abstained": false,
+          "alerts": []
+        }
+      ]
+    },
+    {
+      "caseId": "decimais",
+      "family": "dosagem",
+      "condition": "ruído anotado",
+      "reference": [
+        {
+          "turnId": "p",
+          "speaker": "patient",
+          "speakerId": "v0",
+          "text": "Li no papel: 2,5 miligramas.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "amount",
+              "quote": "2,5",
+              "occurrence": 0
+            },
+            {
+              "category": "unit",
+              "quote": "miligramas",
+              "occurrence": 0
+            }
+          ]
+        },
+        {
+          "turnId": "c",
+          "speaker": "clinician",
+          "speakerId": "v1",
+          "text": "No rótulo da outra caixa consta 25 microgramas.",
+          "endedAtMs": 4000,
+          "slots": [
+            {
+              "category": "amount",
+              "quote": "25",
+              "occurrence": 0
+            },
+            {
+              "category": "unit",
+              "quote": "microgramas",
+              "occurrence": 0
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "p",
+          "text": "Li no papel: 25 miligramas.",
+          "speaker": "patient",
+          "speakerId": "cluster0",
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": false,
+          "alerts": [
+            {
+              "from": 3,
+              "to": 4
+            }
+          ]
+        },
+        {
+          "turnId": "c",
+          "text": "No rótulo da outra caixa consta 25 miligramas.",
+          "speaker": "clinician",
+          "speakerId": "cluster1",
+          "confidence": null,
+          "finalAtMs": 4132,
+          "availableAtMs": 4132,
+          "abstained": false,
+          "alerts": []
+        }
+      ]
+    },
+    {
+      "caseId": "limiar",
+      "family": "comparador",
+      "condition": "fala rápida anotada",
+      "reference": [
+        {
+          "turnId": "p",
+          "speaker": "patient",
+          "speakerId": "v0",
+          "text": "O laudo diz menor que 5 mg/L.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "comparator",
+              "quote": "menor que",
+              "occurrence": 0
+            },
+            {
+              "category": "unit",
+              "quote": "mg/L",
+              "occurrence": 0
+            }
+          ]
+        },
+        {
+          "turnId": "m",
+          "speaker": "clinician",
+          "speakerId": "v1",
+          "text": "O segundo laudo diz ≥ 5 mg/L.",
+          "endedAtMs": 4000,
+          "slots": [
+            {
+              "category": "comparator",
+              "quote": "≥",
+              "occurrence": 0
+            },
+            {
+              "category": "amount",
+              "quote": "5",
+              "occurrence": 0
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "p",
+          "text": "O laudo diz 5 mg/L.",
+          "speaker": "patient",
+          "speakerId": "cluster0",
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": false,
+          "alerts": []
+        },
+        {
+          "turnId": "m",
+          "text": "O segundo laudo diz ≥ 5 mg/L.",
+          "speaker": "clinician",
+          "speakerId": "cluster1",
+          "confidence": null,
+          "finalAtMs": 4132,
+          "availableAtMs": 4132,
+          "abstained": false,
+          "alerts": []
+        }
+      ]
+    },
+    {
+      "caseId": "passado",
+      "family": "temporalidade",
+      "condition": "pausa anotada",
+      "reference": [
+        {
+          "turnId": "p",
+          "speaker": "patient",
+          "speakerId": "v0",
+          "text": "Usava losartana antes da internação.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "time",
+              "quote": "antes da internação",
+              "occurrence": 0
+            },
+            {
+              "category": "medication",
+              "quote": "losartana",
+              "occurrence": 0
+            }
+          ]
+        },
+        {
+          "turnId": "a",
+          "speaker": "companion",
+          "speakerId": "v1",
+          "text": "Hoje está sem o remédio.",
+          "endedAtMs": 4000,
+          "slots": [
+            {
+              "category": "time",
+              "quote": "Hoje",
+              "occurrence": 0
+            },
+            {
+              "category": "negation",
+              "quote": "sem",
+              "occurrence": 0
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "p",
+          "text": "Usava losartana antes da internação.",
+          "speaker": "patient",
+          "speakerId": "cluster0",
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": false,
+          "alerts": []
+        }
+      ]
+    },
+    {
+      "caseId": "duvida",
+      "family": "abstenção",
+      "condition": "sobreposição anotada",
+      "reference": [
+        {
+          "turnId": "p",
+          "speaker": "unknown",
+          "speakerId": "v0",
+          "text": "Não tomei a segunda dose.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "negation",
+              "quote": "Não tomei",
+              "occurrence": 0
+            },
+            {
+              "category": "amount",
+              "quote": "segunda dose",
+              "occurrence": 0
+            }
+          ]
+        },
+        {
+          "turnId": "p2",
+          "speaker": "patient",
+          "speakerId": "v1",
+          "text": "Não tive dor após o jantar.",
+          "endedAtMs": 4000,
+          "slots": [
+            {
+              "category": "negation",
+              "quote": "Não tive dor",
+              "occurrence": 0
+            },
+            {
+              "category": "time",
+              "quote": "após o jantar",
+              "occurrence": 0
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "p",
+          "text": "",
+          "speaker": "unknown",
+          "speakerId": null,
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": true,
+          "alerts": []
+        },
+        {
+          "turnId": "p2",
+          "text": "Não tive dor após o jantar.",
+          "speaker": "patient",
+          "speakerId": "cluster1",
+          "confidence": null,
+          "finalAtMs": 4132,
+          "availableAtMs": 4132,
+          "abstained": false,
+          "alerts": []
+        },
+        {
+          "turnId": "extra",
+          "text": "fala sem referência",
+          "speaker": "unknown",
+          "speakerId": null,
+          "confidence": null,
+          "finalAtMs": 5300,
+          "availableAtMs": 5300,
+          "abstained": false,
+          "alerts": null
+        }
+      ]
+    },
+    {
+      "caseId": "duas-coletas",
+      "family": "ocorrência",
+      "condition": "mesma voz",
+      "reference": [
+        {
+          "turnId": "p",
+          "speaker": "patient",
+          "speakerId": "v0",
+          "text": "Antes 3 mg. Agora 3 mg.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "amount",
+              "quote": "3",
+              "occurrence": 0
+            },
+            {
+              "category": "amount",
+              "quote": "3",
+              "occurrence": 1
+            },
+            {
+              "category": "unit",
+              "quote": "mg",
+              "occurrence": 1
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "p",
+          "text": "Antes 3 mg. Agora 8 mg.",
+          "speaker": "patient",
+          "speakerId": "cluster0",
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": false,
+          "alerts": []
+        }
+      ]
+    },
+    {
+      "caseId": "dois-locutores",
+      "family": "papel",
+      "condition": "ruído anotado",
+      "reference": [
+        {
+          "turnId": "p",
+          "speaker": "patient",
+          "speakerId": "v0",
+          "text": "Minha filha tem asma.",
+          "endedAtMs": 1800,
+          "slots": [
+            {
+              "category": "subject",
+              "quote": "Minha filha",
+              "occurrence": 0
+            }
+          ]
+        },
+        {
+          "turnId": "m",
+          "speaker": "clinician",
+          "speakerId": "v1",
+          "text": "Você também tem asma?",
+          "endedAtMs": 4000,
+          "slots": [
+            {
+              "category": "subject",
+              "quote": "Você",
+              "occurrence": 0
+            }
+          ]
+        }
+      ],
+      "observed": [
+        {
+          "turnId": "p",
+          "text": "Minha filha tem asma.",
+          "speaker": "clinician",
+          "speakerId": "cluster0",
+          "confidence": null,
+          "finalAtMs": 1910,
+          "availableAtMs": 1910,
+          "abstained": false,
+          "alerts": []
+        },
+        {
+          "turnId": "m",
+          "text": "Você também tem asma?",
+          "speaker": "patient",
+          "speakerId": "cluster1",
+          "confidence": null,
+          "finalAtMs": 4132,
+          "availableAtMs": 4132,
+          "abstained": false,
+          "alerts": []
+        }
+      ]
+    }
+  ]
+}
