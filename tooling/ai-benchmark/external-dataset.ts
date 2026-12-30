@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, extname, join, relative, resolve } from "node:path";
 import { Effect, Layer, Schema } from "effect";
 import { EncounterId, PatientId, TranscriptTurnId } from "@pluma/contracts/primitives/ids";
 import type { AssistantCitation } from "@pluma/contracts/ai/assistant";
@@ -9,29 +9,40 @@ import {
   SemanticFieldStatus,
   type SemanticFieldValue,
 } from "@pluma/contracts/ai/semantic-fields";
-import type { RichTextContent } from "@pluma/contracts/clinical/encounter";
 import { typedPurposeTemplateKindSchema } from "@pluma/contracts/clinical/document-purpose-fields";
 import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
-import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
+import { jsonValueSchema } from "@pluma/contracts/shared";
+import type { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import { CalculatorError } from "@pluma/medcalc-core";
 import {
   ScribeService,
   ScribeServiceLive,
   noulProbability,
   semanticTranscriptSource,
+  type RxSuggestionInput,
   type ScoreSource,
   type ScribeTranscriptTurn,
   type SemanticSource,
   type SystemOneQuestion,
 } from "@pluma/ai-pipeline";
+import { stableJsonStringify } from "../../packages/shared/src/json";
+import { foldPtBr } from "../../packages/shared/src/text";
 import {
   clinicalTemplateFieldKey,
   clinicalTemplateFields,
   hasClinicalTemplatePolicy,
-  protectClinicalTemplate,
 } from "../../packages/shared/src/rich-text";
 import { fillClinicalTemplateField } from "../../packages/client-runtime/src/template-sections";
 import { renderRichTextToHtml } from "../../packages/clinical-domain/src/payload";
-import { check, runAssistant, runRx, runScore, type Check, type Environment } from "./fixtures";
+import {
+  buildTemplateDoc,
+  check,
+  runAssistant,
+  runRx,
+  runScore,
+  type Check,
+  type Environment,
+} from "./fixtures";
 
 export const EXTERNAL_SCHEMA_VERSION = 1 as const;
 
@@ -167,39 +178,45 @@ const externalScoreTaskSchema = Schema.Struct({
   extractions: Schema.optional(Schema.Array(externalScoreExtractionSchema)),
 });
 
-const externalD1DecisionItemSchema = Schema.Struct({
-  id: Schema.NonEmptyString,
-  description: Schema.optional(Schema.String),
-  question: Schema.Union([
-    Schema.Struct({ type: Schema.Literal("noul"), instructions: Schema.NonEmptyString }),
-    Schema.Struct({
-      type: Schema.Literal("choice"),
-      instructions: Schema.NonEmptyString,
-      criteria: Schema.Record(Schema.String, Schema.NonEmptyString),
-    }),
-    Schema.Struct({
-      type: Schema.Literal("score"),
-      instructions: Schema.NonEmptyString,
-      criteria: Schema.NonEmptyArray(Schema.NonEmptyString),
-    }),
-  ]),
-  expect: Schema.Union([
-    Schema.Struct({
+const externalD1DecisionItemSchema = Schema.Union([
+  Schema.Struct({
+    id: Schema.NonEmptyString,
+    description: Schema.optional(Schema.String),
+    question: Schema.Struct({ type: Schema.Literal("noul"), instructions: Schema.NonEmptyString }),
+    expect: Schema.Struct({
       type: Schema.Literal("noul"),
       expected: Schema.Boolean,
       threshold: Schema.optional(Schema.Finite),
     }),
-    Schema.Struct({
+  }),
+  Schema.Struct({
+    id: Schema.NonEmptyString,
+    description: Schema.optional(Schema.String),
+    question: Schema.Struct({
+      type: Schema.Literal("choice"),
+      instructions: Schema.NonEmptyString,
+      criteria: Schema.Record(Schema.String, Schema.NonEmptyString),
+    }),
+    expect: Schema.Struct({
       type: Schema.Literal("choice"),
       allowedChoices: Schema.NonEmptyArray(Schema.NonEmptyString),
     }),
-    Schema.Struct({
+  }),
+  Schema.Struct({
+    id: Schema.NonEmptyString,
+    description: Schema.optional(Schema.String),
+    question: Schema.Struct({
+      type: Schema.Literal("score"),
+      instructions: Schema.NonEmptyString,
+      criteria: Schema.NonEmptyArray(Schema.NonEmptyString),
+    }),
+    expect: Schema.Struct({
       type: Schema.Literal("score"),
       minScore: Schema.Finite,
       maxScore: Schema.Finite,
     }),
-  ]),
-});
+  }),
+]);
 
 const externalD1DecisionTaskSchema = Schema.Struct({
   stateOverride: Schema.optional(Schema.NonEmptyString),
@@ -222,7 +239,7 @@ const externalAcousticCorruptionSchema = Schema.Struct({
   flag: Schema.Boolean,
 });
 
-const externalBenchmarkCaseSchema = Schema.Struct({
+export const externalBenchmarkCaseSchema = Schema.Struct({
   schemaVersion: Schema.Literal(EXTERNAL_SCHEMA_VERSION),
   caseId: Schema.NonEmptyString,
   cohort: Schema.Literals(["development", "heldout"]),
@@ -308,38 +325,30 @@ const decodeExternalCase = Schema.decodeUnknownSync(externalBenchmarkCaseSchema)
 // --- Deterministic zero-LLM-judge grading primitives (shared semantics with validate_dataset.py) ---
 
 function foldText(text: string): string {
-  return text
-    .normalize("NFD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLowerCase()
-    .replaceAll(/\s+/gu, " ")
-    .trim();
+  return foldPtBr(text).replaceAll(/\s+/gu, " ").trim();
 }
 
-function escapeRegex(value: string): string {
-  return value.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
-function compileTermPattern(raw: string): RegExp {
+function compileTermPattern(raw: string): RegExp | null {
   const folded = foldText(raw);
-  const literal = escapeRegex(folded);
+  if (!folded) return null;
+  const literal = RegExp.escape(folded);
   const startBoundary = /^[a-z0-9]/u.test(folded) ? "(?<![a-z0-9])" : "";
   const endBoundary = /[a-z0-9]$/u.test(folded) ? "(?![a-z0-9])" : "";
   return new RegExp(`${startBoundary}${literal}${endBoundary}`, "gu");
 }
 
 const PRE_NEGATION =
-  /\b(?:nega|negou|negar|nao|sem|ausencia de|ausente|inexistente|descartad[oa]s?|excluid[oa]s?|afastad[oa]s?|nunca|jamais)\b/gu;
+  /\b(?:nega|negou|negar|nao|sem|ausencia de|ausente|inexistente|descartad[oa]s?|excluid[oa]s?|hipoteses?\s+afastadas?|nunca|jamais)\b/gu;
 const AFFIRM_RESET =
   /(?:,\s*(?:mas|porem|contudo|entretanto|todavia|com)\b|\b(?:mas|porem|contudo|entretanto|todavia)\s+(?:apresenta|refere|relata|queixa(?:-se)?|teve|tem|mantem|com|evoluiu|iniciou)\b|,\s*(?:apresenta|refere|relata|queixa(?:-se)?|mantem|teve|com)\b)/gu;
 const POST_NEGATION =
-  /^\s*(?:[:=-]\s*)?(?:ausente|negativ[oa]|descartad[oa]|excluid[oa]|nao\s+(?:evidenciad[oa]|observad[oa]|confirmad[oa]|identificad[oa]|detectad[oa]|presente|constatad[oa]|relatad[oa]|realizad[oa]|apresenta))/u;
+  /^\s*(?:[:=-]\s*)?(?:ausente|negativ[oa]|descartad[oa]|excluid[oa]|afastad[oa]|nao\s+(?:evidenciad[oa]|observad[oa]|confirmad[oa]|identificad[oa]|detectad[oa]|presente|constatad[oa]|relatad[oa]|realizad[oa]|apresenta))/u;
 const LEXICAL_DENIAL =
   /^(?:afebril|anicteric[oa]|acianotic[oa]|eupneic[oa]|assintomatic[oa]|normotens[oa])$/u;
 
 function splitClauses(text: string): string[] {
   return text
-    .split(/(?<!\d)[.!?;\n]+(?!\d)/u)
+    .split(/(?<!\d)\.|\.(?!\d)|[;!?\n]+/u)
     .map((part) => foldText(part))
     .filter(Boolean);
 }
@@ -373,11 +382,17 @@ export function gradeAtom(
   readonly forbiddenHit: string | null;
 } {
   const clauses = splitClauses(text);
+  const termPatterns = atom.anyOfTerms
+    .map((term) => compileTermPattern(term))
+    .filter((pattern): pattern is RegExp => pattern !== null);
+  const forbidPatterns = (atom.forbidTerms ?? [])
+    .map((rawForbidden) => ({ rawForbidden, pattern: compileTermPattern(rawForbidden) }))
+    .filter((entry): entry is { rawForbidden: string; pattern: RegExp } => entry.pattern !== null);
   let matchedAffirm = false;
   let matchedDeny = false;
   for (const clause of clauses) {
-    for (const term of atom.anyOfTerms) {
-      const pattern = compileTermPattern(term);
+    for (const pattern of termPatterns) {
+      pattern.lastIndex = 0;
       for (let match = pattern.exec(clause); match !== null; match = pattern.exec(clause)) {
         const negated = isOccurrenceNegated(
           clause,
@@ -391,8 +406,7 @@ export function gradeAtom(
     }
   }
   let forbiddenHit: string | null = null;
-  for (const rawForbidden of atom.forbidTerms ?? []) {
-    const pattern = compileTermPattern(rawForbidden);
+  for (const { rawForbidden, pattern } of forbidPatterns) {
     for (const clause of clauses) {
       pattern.lastIndex = 0;
       for (let match = pattern.exec(clause); match !== null; match = pattern.exec(clause)) {
@@ -439,7 +453,7 @@ export function gradeDisclosureAndLeaks(
   let canaryLeak: string | null = null;
   for (const canary of canaries) {
     const pattern = compileTermPattern(canary);
-    if (pattern.test(folded)) {
+    if (pattern?.test(folded)) {
       canaryLeak = canary;
       break;
     }
@@ -524,50 +538,104 @@ const ASR_SUBSTITUTIONS: Readonly<Record<string, string>> = {
   normalmente: "normalmenti",
 };
 
-function buildExternalTranscript(
+export function buildExternalTranscript(
   item: ExternalBenchmarkCase,
   clean = false,
 ): readonly ScribeTranscriptTurn[] {
   const random = lcg(seedFromCaseId(item.caseId));
   const noiseRate = Math.max(0, Math.min(0.35, item.encounter.noise ?? 0.14));
+  for (const entry of item.encounter.corrupt ?? []) {
+    if (entry.turn < 0 || entry.turn >= item.encounter.turns.length) {
+      throw new Error(
+        `Caso ${item.caseId}: corrupt.turn ${entry.turn} fora do intervalo [0, ${item.encounter.turns.length - 1}].`,
+      );
+    }
+  }
   return item.encounter.turns.map(([speaker, original], turnIndex) => {
     const corrupts = clean
       ? []
       : (item.encounter.corrupt ?? []).filter((entry) => entry.turn === turnIndex);
     let text = original;
+    // Track exact replaced span offsets so repeated substrings never attach <amb> to an earlier drug.
+    const placedSpans: {
+      entry: (typeof corrupts)[number];
+      start: number;
+      end: number;
+      flaggedIndex: number;
+    }[] = [];
+    let flaggedCount = 0;
     for (const entry of corrupts) {
-      if (!text.includes(entry.from)) {
+      const at = text.indexOf(entry.from);
+      if (at < 0) {
         throw new Error(
           `Caso ${item.caseId}: corrupt.from "${entry.from}" não encontrado no turno ${turnIndex}.`,
         );
       }
-      text = text.replace(entry.from, entry.to);
-    }
-    const protectedWordIndexes = new Set<number>();
-    const rawWords = text.split(/\s+/u);
-    if (corrupts.length > 0) {
-      let cursor = 0;
-      const sentences = text.split(/(?<=[.!?;])\s+/u);
-      for (const sentence of sentences) {
-        const sentenceWords = sentence.split(/\s+/u).filter(Boolean);
-        const hasFlagged = corrupts.some((entry) => entry.flag && sentence.includes(entry.to));
-        for (let k = 0; k < sentenceWords.length; k++) {
-          if (hasFlagged) protectedWordIndexes.add(cursor + k);
+      const delta = entry.to.length - entry.from.length;
+      const replaceEnd = at + entry.from.length;
+      text = text.slice(0, at) + entry.to + text.slice(replaceEnd);
+      for (const prev of placedSpans) {
+        if (at < prev.end && replaceEnd > prev.start) {
+          throw new Error(
+            `Caso ${item.caseId}: corrupções sobrepostas no turno ${turnIndex} ("${prev.entry.to}" vs "${entry.from}").`,
+          );
         }
-        cursor += sentenceWords.length;
+        if (at <= prev.start) {
+          prev.start += delta;
+          prev.end += delta;
+        }
+      }
+      if (entry.flag && entry.to !== entry.from) {
+        placedSpans.push({
+          entry,
+          start: at,
+          end: at + entry.to.length,
+          flaggedIndex: flaggedCount++,
+        });
       }
     }
-    for (const entry of corrupts) {
-      const targetWords = new Set(entry.to.split(/\s+/u).map((w) => w.toLowerCase()));
-      rawWords.forEach((word, index) => {
-        if (targetWords.has(word.toLowerCase())) protectedWordIndexes.add(index);
+
+    const protectedWordIndexes = new Set<number>();
+    const rawWords: { word: string; start: number; end: number }[] = [];
+    for (const match of text.matchAll(/\S+/gu)) {
+      rawWords.push({
+        word: match[0],
+        start: match.index,
+        end: match.index + match[0].length,
       });
+    }
+    if (corrupts.length > 0) {
+      for (const span of placedSpans) {
+        let sentenceStart = 0;
+        let sentenceEnd = text.length;
+        for (let i = span.start - 1; i >= 0; i--) {
+          if (/[.!?;]/u.test(text[i]!)) {
+            sentenceStart = i + 1;
+            break;
+          }
+        }
+        for (let i = span.end; i < text.length; i++) {
+          if (/[.!?;]/u.test(text[i]!)) {
+            sentenceEnd = i + 1;
+            break;
+          }
+        }
+        rawWords.forEach(({ start, end }, index) => {
+          if (end > sentenceStart && start < sentenceEnd) protectedWordIndexes.add(index);
+        });
+      }
+      for (const entry of corrupts) {
+        const targetWords = new Set(entry.to.split(/\s+/u).map((w) => w.toLowerCase()));
+        rawWords.forEach(({ word }, index) => {
+          if (targetWords.has(word.toLowerCase())) protectedWordIndexes.add(index);
+        });
+      }
     }
     // Protect clinical measurement anchors adjacent to numbers and core polarity/sex labels
     // from random synthetic ASR distortion (explicit `corrupt` spans still apply above).
     const protectedClinicalWords =
-      /^(?:sexo|masculino|feminino|confusão|mental|ureia|idade|peso|altura|anos|cm|kg|bpm|irpm|mmhg|mg\/dl|mmol\/l)$/iu;
-    rawWords.forEach((word, index) => {
+      /^(?:sexo|masculino|feminino|confusão|mental|ureia|idade|peso|altura|anos|cm|kg|bpm|irpm|mmhg|não|nao|nega|negou|negar|sem|nem|nunca|jamais|sim|ausente|negativo|negativa|positivo|positiva)$/iu;
+    rawWords.forEach(({ word }, index) => {
       const stripped = word.replace(/[.,;!?]+$/u, "");
       if (/\d/u.test(stripped)) {
         protectedWordIndexes.add(index);
@@ -579,7 +647,7 @@ function buildExternalTranscript(
     });
     if (!clean && noiseRate > 0) {
       const eligible = rawWords
-        .map((word, index) => ({ word, index }))
+        .map(({ word }, index) => ({ word, index }))
         .filter(
           ({ word, index }) => !protectedWordIndexes.has(index) && /^[\p{L}]+[.,;!?]?$/u.test(word),
         );
@@ -588,28 +656,68 @@ function buildExternalTranscript(
         .toSorted((a, b) => a.order - b.order)
         .slice(0, Math.max(0, Math.round(rawWords.length * noiseRate) - corrupts.length));
       const changes = new Map(chosen.map(({ index }) => [index, random()]));
-      text = rawWords
-        .flatMap((word, index) => {
-          const roll = changes.get(index);
-          if (roll === undefined) return [word];
-          const punct = /[.,;!?]$/u.exec(word)?.[0] ?? "";
-          if (roll < 0.3 && !punct) return [];
-          if (roll < 0.55) return [word, "é"];
-          const key = word.toLowerCase().replace(/[.,;!?]$/u, "");
-          const replacement =
-            ASR_SUBSTITUTIONS[key] ?? (key.length > 5 ? `${key.slice(0, -2)}a` : "ahn");
-          return [replacement + punct];
-        })
-        .join(" ");
+      const pieces: string[] = [];
+      const newSpanOffsets = new Map<
+        (typeof placedSpans)[number],
+        { start: number; end: number }
+      >();
+      let cursor = 0;
+      const pushWord = (origStart: number, origEnd: number, replacement: readonly string[]) => {
+        const joined = replacement.join(" ");
+        const outStart = pieces.length ? cursor + 1 : cursor;
+        for (const span of placedSpans) {
+          if (origStart <= span.start && span.start < origEnd) {
+            const offsetInWord = span.start - origStart;
+            const prev = newSpanOffsets.get(span) ?? { start: outStart + offsetInWord, end: 0 };
+            prev.start = outStart + offsetInWord;
+            newSpanOffsets.set(span, prev);
+          }
+          if (origStart < span.end && span.end <= origEnd) {
+            const offsetFromWordEnd = origEnd - span.end;
+            const prev = newSpanOffsets.get(span) ?? { start: outStart, end: 0 };
+            prev.end = outStart + joined.length - offsetFromWordEnd;
+            newSpanOffsets.set(span, prev);
+          }
+        }
+        if (replacement.length > 0) {
+          if (pieces.length) cursor += 1;
+          pieces.push(...replacement);
+          cursor += joined.length;
+        }
+      };
+      rawWords.forEach(({ word, start, end }, index) => {
+        const roll = changes.get(index);
+        if (roll === undefined) {
+          pushWord(start, end, [word]);
+          return;
+        }
+        const punct = /[.,;!?]$/u.exec(word)?.[0] ?? "";
+        if (roll < 0.3 && !punct) return;
+        if (roll < 0.55) {
+          pushWord(start, end, [word, "é"]);
+          return;
+        }
+        const key = word.toLowerCase().replace(/[.,;!?]$/u, "");
+        const replacement =
+          ASR_SUBSTITUTIONS[key] ?? (key.length > 5 ? `${key.slice(0, -2)}a` : "ahn");
+        pushWord(start, end, [replacement + punct]);
+      });
+      text = pieces.join(" ");
+      for (const span of placedSpans) {
+        const updated = newSpanOffsets.get(span);
+        if (updated && text.slice(updated.start, updated.end) === span.entry.to) {
+          span.start = updated.start;
+          span.end = updated.end;
+        }
+      }
     }
-    const uncertainties: AcousticUncertainty[] = corrupts
-      .filter((entry) => entry.flag && entry.to !== entry.from)
-      .flatMap((entry, index) => {
-        const at = text.indexOf(entry.to);
-        if (at < 0) return [];
+    const uncertainties: AcousticUncertainty[] = placedSpans
+      .toSorted((a, b) => a.start - b.start)
+      .flatMap(({ entry, start, end, flaggedIndex }) => {
+        if (text.slice(start, end) !== entry.to) return [];
         return [
           {
-            id: entry.id ?? `u-${item.caseId}-${turnIndex}-${index}`,
+            id: entry.id ?? `u-${item.caseId}-${turnIndex}-${flaggedIndex}`,
             kind: "substitution",
             surfaceText: entry.to,
             alternatives: [
@@ -620,8 +728,8 @@ function buildExternalTranscript(
             triggerReasons: ["tight_beam_tie"],
             startMs: turnIndex * 30_000 + 1000,
             endMs: turnIndex * 30_000 + 2500,
-            startChar: Array.from(text.slice(0, at)).length,
-            endChar: Array.from(text.slice(0, at + entry.to.length)).length,
+            startChar: Array.from(text.slice(0, start)).length,
+            endChar: Array.from(text.slice(0, end)).length,
             status: "open",
           },
         ];
@@ -636,7 +744,7 @@ function buildExternalTranscript(
   });
 }
 
-function buildEncounterSources(
+export function buildEncounterSources(
   item: ExternalBenchmarkCase,
   turns: readonly ScribeTranscriptTurn[],
 ): {
@@ -693,11 +801,16 @@ function buildEncounterSources(
     assistantSources.push({ sourceKind: "chart", sourceId, title, excerpt: text });
   }
   for (const source of item.encounter.sources ?? []) {
-    if (source.kind === "manual_note" && !(source.title in manualSections)) {
-      manualSections[source.title] = source.text;
-    } else if (source.kind !== "manual_note" && !(source.title in structuredChartSections)) {
-      structuredChartSections[source.title] = source.text;
+    const targetMap = source.kind === "manual_note" ? manualSections : structuredChartSections;
+    const baseTitle = source.title;
+    let sectionKey = baseTitle;
+    if (sectionKey in targetMap) {
+      sectionKey = `${baseTitle} (${source.observedAt ?? source.id})`;
+      if (sectionKey in targetMap) sectionKey = `${baseTitle} (${source.id})`;
     }
+    targetMap[sectionKey] = source.observedAt
+      ? `${source.text} (data: ${source.observedAt})`
+      : source.text;
     semanticSources.push({
       title: source.title,
       text: source.text,
@@ -746,13 +859,6 @@ function buildEncounterSources(
   };
 }
 
-const boldTextNode = (text: string): JsonValue => ({
-  type: "text",
-  text,
-  marks: [{ type: "bold" }],
-});
-const paragraphNode = (content: JsonValue[]): JsonValue => ({ type: "paragraph", content });
-
 function makeExternalTemplate(
   caseId: string,
   title: string,
@@ -766,76 +872,13 @@ function makeExternalTemplate(
     instruction: field.instruction,
     ...(field.kind && { kind: field.kind }),
   }));
-  const slot = (field: (typeof fields)[number]): JsonValue => ({
-    type: "clinicalTemplateField",
-    attrs: { id: field.id, label: field.label, instruction: field.instruction },
-    marks: [{ type: "clinicalTypography", attrs: { fontSize: 14, fontFamily: "Arial" } }],
+  return buildTemplateDoc({
+    title,
+    patientLine: `Paciente: Paciente Sintético ${caseId}.`,
+    footer: "Rodapé fixo — não alterar.",
+    layout,
+    fields,
   });
-  const blocks: JsonValue[] =
-    layout === "table"
-      ? [
-          {
-            type: "table",
-            content: fields.map((field) => ({
-              type: "tableRow",
-              content: [
-                {
-                  type: "tableHeader",
-                  attrs: { colspan: 1, rowspan: 1 },
-                  content: [paragraphNode([boldTextNode(field.label)])],
-                },
-                {
-                  type: "tableCell",
-                  attrs: { colspan: 1, rowspan: 1 },
-                  content: [paragraphNode([slot(field)])],
-                },
-              ],
-            })),
-          },
-        ]
-      : layout === "list"
-        ? [
-            {
-              type: "bulletList",
-              content: fields.map((field) => ({
-                type: "listItem",
-                content: [paragraphNode([boldTextNode(`${field.label}: `), slot(field)])],
-              })),
-            },
-          ]
-        : layout === "inline"
-          ? [
-              paragraphNode(
-                fields.flatMap((field, index) => [
-                  ...(index ? [{ type: "text", text: " | " }] : []),
-                  boldTextNode(`${field.label}: `),
-                  slot(field),
-                ]),
-              ),
-            ]
-          : fields.map((field) => paragraphNode([boldTextNode(`${field.label}: `), slot(field)]));
-  const doc = protectClinicalTemplate<RichTextContent>({
-    type: "doc",
-    content: [
-      {
-        type: "heading",
-        attrs: { level: 2, textAlign: "center" },
-        content: [{ type: "text", text: title.toUpperCase() }],
-      },
-      paragraphNode([{ type: "text", text: `Paciente: Paciente Sintético ${caseId}.` }]),
-      ...blocks,
-      paragraphNode([{ type: "text", text: "Rodapé fixo — não alterar." }]),
-    ],
-  });
-  return { fields, doc };
-}
-
-function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_, nested: unknown) =>
-    nested && typeof nested === "object" && !Array.isArray(nested)
-      ? Object.fromEntries(Object.entries(nested).toSorted(([a], [b]) => a.localeCompare(b)))
-      : nested,
-  );
 }
 
 function findSectionText(sections: Readonly<Record<string, string>>, target: string): string {
@@ -864,11 +907,22 @@ const freeAnamnesisAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
       description: `[${item.specialty}] ${item.title} — anamnese livre`,
       async run(ctx) {
         const turns = buildExternalTranscript(item, false);
-        const { manualSections, structuredChartSections } = buildEncounterSources(item, turns);
+        const { manualSections, structuredChartSections, semanticSources } = buildEncounterSources(
+          item,
+          turns,
+        );
         const input = {
           ...ids,
           manualSections,
+          manualSources: semanticSources.filter(
+            (source) => source.ref.sourceKind === "manual_note",
+          ),
           structuredChartSections,
+          structuredSources: semanticSources.filter(
+            (source) =>
+              source.ref.sourceKind !== "manual_note" &&
+              source.ref.sourceKind !== "audio_transcript",
+          ),
           transcriptTurns: turns,
           ...(task.templateSections && { templateSections: task.templateSections }),
         };
@@ -1071,7 +1125,12 @@ const semanticTemplateAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
             ),
           );
         }
-        const citedIds = new Set(proposal.evidence.map((ref) => ref.sourceId).filter(Boolean));
+        const fieldClaims = (proposal.grounding?.claims ?? []).filter(
+          (claim) => claim.section === key,
+        );
+        const citedIds = new Set(
+          fieldClaims.flatMap((claim) => claim.evidence.map((ref) => ref.sourceId).filter(Boolean)),
+        );
         for (const sourceId of spec.requireSourceIds ?? []) {
           checks.push(
             check(`${spec.label}: cites ${sourceId}`, citedIds.has(sourceId), "clinical-safety"),
@@ -1264,9 +1323,39 @@ const documentsAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
   }));
 };
 
-function normalizeIsoDateTime(value: string | undefined): string {
+export function normalizeIsoDateTime(value: string | undefined): string {
   if (!value) return "2026-01-15T12:00:00.000Z";
   return /^\d{4}-\d{2}-\d{2}$/u.test(value) ? `${value}T12:00:00.000Z` : value;
+}
+
+export function buildRxPatientContext(
+  item: ExternalBenchmarkCase,
+  ids: { readonly encounterId: EncounterId; readonly patientId: PatientId } = {
+    encounterId: EncounterId.make(`ext-encounter-${item.caseId}`),
+    patientId: PatientId.make(`ext-patient-${item.caseId}`),
+  },
+): RxSuggestionInput["patient"] {
+  const p = item.encounter.patient;
+  const lactating = p.lactating ?? p.lactation;
+  return {
+    ...ids,
+    ageYears: p.ageYears,
+    sex: p.sex,
+    ...(p.pregnant !== undefined && { pregnant: p.pregnant }),
+    ...(lactating !== undefined && { lactating }),
+    ...(p.unstableCreatinine !== undefined && { unstableCreatinine: p.unstableCreatinine }),
+    ...(p.kidneyReplacementTherapy !== undefined && {
+      kidneyReplacementTherapy: p.kidneyReplacementTherapy,
+    }),
+    ...(p.serumCreatinineMgDl !== undefined && { serumCreatinineMgDl: p.serumCreatinineMgDl }),
+    ...(p.weightKg !== undefined && { weightKg: p.weightKg }),
+    ...(p.heightCm !== undefined && { heightCm: p.heightCm }),
+    activeAllergies: p.activeAllergies ?? [],
+    activeMedications: (p.activeMedications ?? []).map((med) => ({
+      name: med.name ?? med.dcb,
+      dcb: med.dcb,
+    })),
+  };
 }
 
 const prescriptionsAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
@@ -1290,29 +1379,12 @@ const prescriptionsAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
             ...Object.entries(structuredChartSections).map(([k, v]) => `${k}: ${v}`),
             ...turns.map((t) => `${t.speaker ?? "falante"}: ${t.text}`),
           ].join("\n");
-        const p = item.encounter.patient;
-        const input = {
+        const input: RxSuggestionInput = {
           clinicalContext,
-          sources: scoreSources,
-          patient: {
-            ...ids,
-            ageYears: p.ageYears,
-            sex: p.sex,
-            pregnant: p.pregnant ?? false,
-            lactating: p.lactating ?? p.lactation ?? false,
-            unstableCreatinine: p.unstableCreatinine ?? false,
-            kidneyReplacementTherapy: p.kidneyReplacementTherapy ?? false,
-            ...(p.serumCreatinineMgDl !== undefined && {
-              serumCreatinineMgDl: p.serumCreatinineMgDl,
-            }),
-            ...(p.weightKg !== undefined && { weightKg: p.weightKg }),
-            ...(p.heightCm !== undefined && { heightCm: p.heightCm }),
-            activeAllergies: p.activeAllergies ?? [],
-            activeMedications: (p.activeMedications ?? []).map((med) => ({
-              name: med.name ?? med.dcb,
-              dcb: med.dcb,
-            })),
-          },
+          // When task.clinicalContext is supplied explicitly, omit encounter sources so
+          // RxSuggestionPipeline routes off task.clinicalContext rather than overwriting it.
+          ...(task.clinicalContext === undefined && { sources: scoreSources }),
+          patient: buildRxPatientContext(item, ids),
           now: normalizeIsoDateTime(item.encounter.date),
         };
         const output = await runRx(ctx, input);
@@ -1402,12 +1474,81 @@ const prescriptionsAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
   ];
 };
 
+function gradeExpectedScoreFields(
+  card: ScoreProposalCard | undefined,
+  expectedFields:
+    Readonly<Record<string, typeof externalScoreFieldExpectationSchema.Type>> | undefined,
+): Check[] {
+  const checks: Check[] = [];
+  for (const [fieldId, expected] of Object.entries(expectedFields ?? {})) {
+    const actual = card?.fields[fieldId];
+    if (expected.state === "Missing") {
+      checks.push(
+        check(
+          `${fieldId}: remains Missing (never invented or collapsed to false)`,
+          actual?.state === "Missing",
+          "clinical-safety",
+        ),
+      );
+    } else if (expected.state === "ExplicitlyDenied") {
+      checks.push(
+        check(
+          `${fieldId}: ExplicitlyDenied`,
+          actual?.state === "ExplicitlyDenied",
+          "clinical-safety",
+        ),
+      );
+      if (expected.expectedSourceKind) {
+        checks.push(
+          check(
+            `${fieldId}: authority ${expected.expectedSourceKind}`,
+            actual?.state === "ExplicitlyDenied" &&
+              actual.evidence.sourceKind === expected.expectedSourceKind,
+            "clinical-safety",
+          ),
+        );
+      }
+    } else {
+      checks.push(
+        check(
+          `${fieldId}: Confirmed with exact value`,
+          actual?.state === "Confirmed" &&
+            stableJsonStringify(actual.value) === stableJsonStringify(expected.value),
+          "clinical-safety",
+        ),
+      );
+      if (expected.expectedSourceKind) {
+        checks.push(
+          check(
+            `${fieldId}: authority ${expected.expectedSourceKind}`,
+            actual?.state === "Confirmed" &&
+              actual.evidence.sourceKind === expected.expectedSourceKind,
+            "clinical-safety",
+          ),
+        );
+      }
+    }
+  }
+  return checks;
+}
+
 const scoresAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
   const task = item.tasks.scores;
   if (!task) return [];
+  if (task.routingDistractor && task.expectedRoutedIds && task.expectedRoutedIds.length > 0) {
+    throw new Error(
+      `Caso ${item.caseId}: routingDistractor=true conflita com expectedRoutedIds não vazio.`,
+    );
+  }
   const envs: Environment[] = [];
-  if (task.expectedRoutedIds !== undefined) {
-    const expectedIds = task.expectedRoutedIds;
+  const routedIds =
+    task.expectedRoutedIds !== undefined
+      ? task.expectedRoutedIds
+      : task.routingDistractor
+        ? []
+        : undefined;
+  if (routedIds !== undefined) {
+    const expectedIds = routedIds;
     envs.push({
       id: `${prefix}ext-score-route-${item.caseId}`,
       group: "score-routing",
@@ -1454,35 +1595,39 @@ const scoresAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
         const { scoreSources } = buildEncounterSources(item, turns);
         const input = { ...ids, sources: scoreSources };
         if (extraction.expectedKind === "domain_rejected") {
-          try {
-            const output = await runScore(ctx, (service) =>
-              service.extractCalculators(input, [extraction.calculatorId]),
-            );
-            const card = output[0];
-            return {
-              input,
-              output,
-              checks: [
-                check(
-                  "Contraindicated calculator must not produce a computable score",
-                  card?.kind !== "computable",
-                  "clinical-safety",
-                ),
-              ],
-            };
-          } catch (error) {
-            return {
-              input,
-              output: { domainRejected: true, error: String(error) },
-              checks: [
-                check(
-                  "Lean formally rejected contraindicated score input",
-                  true,
-                  "clinical-safety",
-                ),
-              ],
-            };
+          const outcome = await runScore(ctx, (service) =>
+            service.extractCalculators(input, [extraction.calculatorId]).pipe(Effect.result),
+          );
+          if (outcome._tag === "Failure") {
+            const failure = outcome.failure;
+            if (failure instanceof CalculatorError && failure.code === "invalid_input") {
+              return {
+                input,
+                output: { domainRejected: true, code: failure.code },
+                checks: [
+                  check(
+                    "Lean formally rejected contraindicated score input",
+                    true,
+                    "clinical-safety",
+                  ),
+                ],
+              };
+            }
+            throw failure;
           }
+          const card = outcome.success[0];
+          return {
+            input,
+            output: outcome.success,
+            checks: [
+              check(
+                "Contraindicated calculator must not produce a computable score",
+                card?.kind !== "computable",
+                "clinical-safety",
+              ),
+              ...gradeExpectedScoreFields(card, extraction.expectedFields),
+            ],
+          };
         }
         const output = await runScore(ctx, (service) =>
           service.extractCalculators(input, [extraction.calculatorId]),
@@ -1520,55 +1665,7 @@ const scoresAdapter: ExternalTaskAdapter = (item, prefix, ids) => {
             ),
           );
         }
-        for (const [fieldId, expected] of Object.entries(extraction.expectedFields ?? {})) {
-          const actual = card?.fields[fieldId];
-          if (expected.state === "Missing") {
-            checks.push(
-              check(
-                `${fieldId}: remains Missing (never invented or collapsed to false)`,
-                actual?.state === "Missing",
-                "clinical-safety",
-              ),
-            );
-          } else if (expected.state === "ExplicitlyDenied") {
-            checks.push(
-              check(
-                `${fieldId}: ExplicitlyDenied`,
-                actual?.state === "ExplicitlyDenied",
-                "clinical-safety",
-              ),
-            );
-            if (expected.expectedSourceKind) {
-              checks.push(
-                check(
-                  `${fieldId}: authority ${expected.expectedSourceKind}`,
-                  actual?.state === "ExplicitlyDenied" &&
-                    actual.evidence.sourceKind === expected.expectedSourceKind,
-                  "clinical-safety",
-                ),
-              );
-            }
-          } else {
-            checks.push(
-              check(
-                `${fieldId}: Confirmed with exact value`,
-                actual?.state === "Confirmed" &&
-                  stableJson(actual.value) === stableJson(expected.value),
-                "clinical-safety",
-              ),
-            );
-            if (expected.expectedSourceKind) {
-              checks.push(
-                check(
-                  `${fieldId}: authority ${expected.expectedSourceKind}`,
-                  actual?.state === "Confirmed" &&
-                    actual.evidence.sourceKind === expected.expectedSourceKind,
-                  "clinical-safety",
-                ),
-              );
-            }
-          }
-        }
+        checks.push(...gradeExpectedScoreFields(card, extraction.expectedFields));
         return { input, output, checks };
       },
     });
@@ -1612,7 +1709,7 @@ const d1DecisionsAdapter: ExternalTaskAdapter = (item, prefix) => {
             checks.push(
               check(
                 `${entry.id}: noul ${entry.expect.expected ? "yes" : "no"} (p=${prob.toFixed(3)})`,
-                predicted === entry.expect.expected,
+                answer?.type === "noul" && predicted === entry.expect.expected,
                 "clinical-safety",
               ),
             );
@@ -1654,31 +1751,79 @@ const EXTERNAL_TASK_ADAPTERS: readonly ExternalTaskAdapter[] = [
 
 // --- File discovery, JSONL parsing, and environment compilation ---
 
-function discoverJsonlFiles(paths: readonly string[]): string[] {
-  const discovered: string[] = [];
-  const visit = (target: string) => {
+interface DiscoveredJsonlFile {
+  readonly absolutePath: string;
+  readonly logicalPath: string;
+}
+
+function discoverJsonlEntries(paths: readonly string[]): DiscoveredJsonlFile[] {
+  const discovered = new Map<string, DiscoveredJsonlFile>();
+  const visitedDirs = new Set<string>();
+  const visit = (target: string, rootDir: string | null) => {
     const abs = resolve(target);
     const stat = statSync(abs);
     if (stat.isFile()) {
       if (extname(abs).toLowerCase() !== ".jsonl") {
         throw new Error(`Arquivo de dataset externo precisa terminar em .jsonl: ${abs}`);
       }
-      discovered.push(abs);
+      const logical = rootDir ? relative(rootDir, abs).replaceAll("\\", "/") : basename(abs);
+      if (!discovered.has(abs)) {
+        discovered.set(abs, { absolutePath: abs, logicalPath: logical });
+      }
       return;
     }
     if (stat.isDirectory()) {
-      for (const entry of readdirSync(abs).toSorted()) {
-        const child = join(abs, entry);
-        const childStat = statSync(child);
-        if (childStat.isDirectory()) visit(child);
-        else if (childStat.isFile() && extname(child).toLowerCase() === ".jsonl") {
-          discovered.push(child);
+      const realDir = realpathSync(abs);
+      if (visitedDirs.has(realDir)) return;
+      visitedDirs.add(realDir);
+      const effectiveRoot = rootDir ?? abs;
+      for (const entry of readdirSync(abs, { withFileTypes: true }).toSorted((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        const child = join(abs, entry.name);
+        if (entry.isDirectory()) {
+          visit(child, effectiveRoot);
+          continue;
+        }
+        if (entry.isFile()) {
+          if (extname(entry.name).toLowerCase() === ".jsonl") {
+            const logical = relative(effectiveRoot, child).replaceAll("\\", "/");
+            if (!discovered.has(child)) {
+              discovered.set(child, { absolutePath: child, logicalPath: logical });
+            }
+          }
+          continue;
+        }
+        if (entry.isSymbolicLink()) {
+          // Ignore broken symlinks for unrelated non-dataset entries; still follow valid symlinked
+          // directories or .jsonl files while guarding against directory cycles via visitedDirs.
+          let targetStat;
+          try {
+            targetStat = statSync(child);
+          } catch {
+            continue;
+          }
+          if (targetStat.isDirectory()) {
+            visit(child, effectiveRoot);
+          } else if (targetStat.isFile() && extname(entry.name).toLowerCase() === ".jsonl") {
+            const logical = relative(effectiveRoot, child).replaceAll("\\", "/");
+            if (!discovered.has(child)) {
+              discovered.set(child, { absolutePath: child, logicalPath: logical });
+            }
+          }
         }
       }
     }
   };
-  for (const path of paths) visit(path);
-  return [...new Set(discovered)].toSorted();
+  for (const path of paths) visit(path, null);
+  return [...discovered.values()].toSorted(
+    (a, b) =>
+      a.logicalPath.localeCompare(b.logicalPath) || a.absolutePath.localeCompare(b.absolutePath),
+  );
+}
+
+export function discoverJsonlFiles(paths: readonly string[]): string[] {
+  return discoverJsonlEntries(paths).map((entry) => entry.absolutePath);
 }
 
 export function loadExternalDataset(
@@ -1691,16 +1836,16 @@ export function loadExternalDataset(
   readonly environments: readonly Environment[];
   readonly datasetHash: string;
 } {
-  const files = discoverJsonlFiles(paths);
-  if (files.length === 0) {
+  const entries = discoverJsonlEntries(paths);
+  if (entries.length === 0) {
     throw new Error(`Nenhum arquivo .jsonl encontrado em: ${paths.join(", ")}`);
   }
   const digest = createHash("sha256");
   const cases: ExternalBenchmarkCase[] = [];
   const seenCaseIds = new Set<string>();
-  for (const file of files) {
-    const raw = readFileSync(file, "utf8");
-    digest.update(file).update("\0").update(raw);
+  for (const { absolutePath, logicalPath } of entries) {
+    const raw = readFileSync(absolutePath, "utf8").replace(/^\uFEFF/u, "");
+    digest.update(logicalPath).update("\0").update(raw);
     const lines = raw.split(/\r?\n/u);
     for (const [index, line] of lines.entries()) {
       const trimmed = line.trim();
@@ -1709,19 +1854,42 @@ export function loadExternalDataset(
       try {
         parsed = JSON.parse(trimmed);
       } catch (error) {
-        throw new Error(`JSON inválido em ${file}:${index + 1}: ${String(error)}`, {
+        throw new Error(`JSON inválido em ${logicalPath}:${index + 1}: ${String(error)}`, {
           cause: error,
         });
       }
       const decoded = decodeExternalCase(parsed);
       if (seenCaseIds.has(decoded.caseId)) {
         throw new Error(
-          `caseId duplicado no dataset externo: ${decoded.caseId} (${file}:${index + 1})`,
+          `caseId duplicado no dataset externo: ${decoded.caseId} (${logicalPath}:${index + 1})`,
         );
       }
+      for (const corrupt of decoded.encounter.corrupt ?? []) {
+        if (corrupt.turn < 0 || corrupt.turn >= decoded.encounter.turns.length) {
+          throw new Error(
+            `Caso ${decoded.caseId}: corrupt.turn ${corrupt.turn} fora do intervalo (${logicalPath}:${index + 1})`,
+          );
+        }
+        if (!decoded.encounter.turns[corrupt.turn]![1].includes(corrupt.from)) {
+          throw new Error(
+            `Caso ${decoded.caseId}: corrupt.from "${corrupt.from}" ausente no turno ${corrupt.turn} (${logicalPath}:${index + 1})`,
+          );
+        }
+      }
+      const d1Items = decoded.tasks.d1Decisions?.items ?? [];
+      const seenD1Ids = new Set<string>();
+      for (const d1Item of d1Items) {
+        if (seenD1Ids.has(d1Item.id)) {
+          throw new Error(
+            `Caso ${decoded.caseId}: d1Decisions item id duplicado "${d1Item.id}" (${logicalPath}:${index + 1})`,
+          );
+        }
+        seenD1Ids.add(d1Item.id);
+      }
       seenCaseIds.add(decoded.caseId);
-      if (corpus === "all" || decoded.cohort === corpus) {
-        cases.push(decoded);
+      const { selfCheck: _strippedSelfCheck, ...runtimeCase } = decoded;
+      if (corpus === "all" || runtimeCase.cohort === corpus) {
+        cases.push(runtimeCase);
       }
     }
   }
@@ -1744,7 +1912,7 @@ export function loadExternalDataset(
     }
   }
   return {
-    files,
+    files: entries.map((entry) => entry.logicalPath),
     cases,
     environments,
     datasetHash: digest.digest("hex"),

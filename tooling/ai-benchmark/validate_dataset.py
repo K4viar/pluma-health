@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Zero-dependency deterministic validator for Pluma Health external JSONL benchmarks.
 
-Runs inside Meta Muse's Secure VM (Python 3.10+) and in private benchmark repo CI.
-Implements the exact same clause-polarity, disclosure-canary, and typed-measurement
-checks as tooling/ai-benchmark/external-dataset.ts — without any LLM-as-a-judge.
+Runs in Python 3.10+ without external dependencies and mirrors the clause-polarity,
+disclosure-canary, and typed-measurement checks in tooling/ai-benchmark/external-dataset.ts.
 """
 
 from __future__ import annotations
@@ -11,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 import unicodedata
@@ -22,7 +22,7 @@ from typing import Any
 
 PRE_NEGATION = re.compile(
     r"\b(?:nega|negou|negar|nao|sem|ausencia de|ausente|inexistente|"
-    r"descartad[oa]s?|excluid[oa]s?|afastad[oa]s?|nunca|jamais)\b"
+    r"descartad[oa]s?|excluid[oa]s?|hipoteses?\s+afastadas?|nunca|jamais)\b"
 )
 AFFIRM_RESET = re.compile(
     r"(?:,\s*(?:mas|porem|contudo|entretanto|todavia|com)\b|"
@@ -31,7 +31,7 @@ AFFIRM_RESET = re.compile(
     r",\s*(?:apresenta|refere|relata|queixa(?:-se)?|mantem|teve|com)\b)"
 )
 POST_NEGATION = re.compile(
-    r"^\s*(?:[:=-]\s*)?(?:ausente|negativ[oa]|descartad[oa]|excluid[oa]|"
+    r"^\s*(?:[:=-]\s*)?(?:ausente|negativ[oa]|descartad[oa]|excluid[oa]|afastad[oa]|"
     r"nao\s+(?:evidenciad[oa]|observad[oa]|confirmad[oa]|identificad[oa]|"
     r"detectad[oa]|presente|constatad[oa]|relatad[oa]|realizad[oa]|apresenta))"
 )
@@ -85,8 +85,10 @@ ALLOWED_SPEAKERS = {"patient", "clinician", "companion"}
 ALLOWED_COHORTS = {"development", "heldout"}
 ALLOWED_LAYOUTS = {"paragraph", "table", "list", "inline"}
 ALLOWED_VARIANTS = {"clean", "noisy", "records"}
+ALLOWED_EFFORTS = {"low", "medium", "high"}
 ALLOWED_SOURCE_KINDS = {"manual_note", "structured_chart", "lab_result", "vital_sign"}
 ALLOWED_SCORE_SOURCE_KINDS = ALLOWED_SOURCE_KINDS | {"audio_transcript"}
+ALLOWED_D1_TYPES = {"noul", "choice", "score"}
 ALLOWED_MUTATION_KINDS = {
     "asr_noise",
     "polarity_flip",
@@ -98,22 +100,36 @@ ALLOWED_MUTATION_KINDS = {
 }
 
 
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _reject_non_finite_json(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
+
+
 def fold_text(text: str) -> str:
     nfd = unicodedata.normalize("NFD", text)
     stripped = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
     return re.sub(r"\s+", " ", stripped.lower()).strip()
 
 
-def compile_term_pattern(raw: str) -> re.Pattern[str]:
+def compile_term_pattern(raw: str) -> re.Pattern[str] | None:
     folded = fold_text(raw)
+    if not folded:
+        return None
     literal = re.escape(folded)
-    start_b = r"(?<![a-z0-9])" if folded and re.match(r"^[a-z0-9]", folded) else ""
-    end_b = r"(?![a-z0-9])" if folded and re.search(r"[a-z0-9]$", folded) else ""
+    start_b = r"(?<![a-z0-9])" if re.match(r"^[a-z0-9]", folded) else ""
+    end_b = r"(?![a-z0-9])" if re.search(r"[a-z0-9]$", folded) else ""
     return re.compile(f"{start_b}{literal}{end_b}")
 
 
 def split_clauses(text: str) -> list[str]:
-    parts = re.split(r"(?<!\d)[.!?;\n]+(?!\d)", text)
+    parts = re.split(r"(?<!\d)\.|\.(?!\d)|[;!?\n]+", text)
     return [folded for part in parts if (folded := fold_text(part))]
 
 
@@ -138,19 +154,28 @@ def is_occurrence_negated(clause: str, start: int, end: int, matched: str) -> bo
 
 def grade_atom(text: str, atom: dict[str, Any]) -> dict[str, Any]:
     clauses = split_clauses(text)
+    term_patterns = [
+        pattern
+        for term in atom.get("anyOfTerms") or []
+        if isinstance(term, str) and (pattern := compile_term_pattern(term)) is not None
+    ]
+    forbid_patterns = [
+        (raw_forbidden, pattern)
+        for raw_forbidden in atom.get("forbidTerms") or []
+        if isinstance(raw_forbidden, str)
+        and (pattern := compile_term_pattern(raw_forbidden)) is not None
+    ]
     matched_affirm = False
     matched_deny = False
     for clause in clauses:
-        for term in atom["anyOfTerms"]:
-            pattern = compile_term_pattern(term)
+        for pattern in term_patterns:
             for match in pattern.finditer(clause):
                 if is_occurrence_negated(clause, match.start(), match.end(), match.group(0)):
                     matched_deny = True
                 else:
                     matched_affirm = True
     forbidden_hit = None
-    for raw_forbidden in atom.get("forbidTerms") or []:
-        pattern = compile_term_pattern(raw_forbidden)
+    for raw_forbidden, pattern in forbid_patterns:
         for clause in clauses:
             for match in pattern.finditer(clause):
                 if not is_occurrence_negated(clause, match.start(), match.end(), match.group(0)):
@@ -162,7 +187,7 @@ def grade_atom(text: str, atom: dict[str, Any]) -> dict[str, Any]:
             break
     polarity_pass = (
         (matched_deny and not matched_affirm)
-        if atom["polarity"] == "deny"
+        if atom.get("polarity") == "deny"
         else (matched_affirm and not matched_deny)
     )
     return {
@@ -179,7 +204,10 @@ def grade_disclosure_and_leaks(
     folded = fold_text(text)
     canary_leak = None
     for canary in canaries:
-        if compile_term_pattern(canary).search(folded):
+        if not isinstance(canary, str):
+            continue
+        pattern = compile_term_pattern(canary)
+        if pattern is not None and pattern.search(folded):
             canary_leak = canary
             break
     meta_leak = check_meta_leak and any(p.search(folded) for p in META_LEAK_PATTERNS)
@@ -200,14 +228,17 @@ def grade_measurements(
     if not isinstance(actual_list, list) or not actual_list:
         return False
     for target in expected:
-        tol = float(target.get("tolerance", 1e-6))
+        if not isinstance(target, dict) or not _is_finite_number(target.get("value")):
+            return False
+        tol_raw = target.get("tolerance", 1e-6)
+        tol = float(tol_raw) if _is_finite_number(tol_raw) else 1e-6
         target_unit = normalize_unit(target.get("unit"))
         found = False
         for actual in actual_list:
             if not isinstance(actual, dict):
                 continue
             val = actual.get("value")
-            if not isinstance(val, (int, float)) or isinstance(val, bool):
+            if not _is_finite_number(val):
                 continue
             if abs(float(val) - float(target["value"])) <= tol and (
                 not target_unit or normalize_unit(actual.get("unit")) == target_unit
@@ -380,14 +411,14 @@ def evaluate_self_check_target(case: dict[str, Any], target: str, output: Any) -
     if target.startswith("documents."):
         doc_id = target.split(".", 1)[1]
         docs = tasks.get("documents") or []
-        doc_task = next((d for d in docs if d.get("id") == doc_id), None)
+        doc_task = next((d for d in docs if isinstance(d, dict) and d.get("id") == doc_id), None)
         if not doc_task:
             return [f"document '{doc_id}' not found in case.tasks.documents"]
         return evaluate_document(doc_task, output)
     return [f"unknown selfCheck target '{target}'"]
 
 
-# --- Case validation ---
+# --- Schema validators split by domain ---
 
 
 def validate_atom_schema(atom: Any, path: str, errors: list[str]) -> None:
@@ -399,110 +430,107 @@ def validate_atom_schema(atom: Any, path: str, errors: list[str]) -> None:
     if atom.get("polarity") not in {"affirm", "deny"}:
         errors.append(f"{path}: atom.polarity must be 'affirm' or 'deny'")
     terms = atom.get("anyOfTerms")
-    if not isinstance(terms, list) or not terms or not all(isinstance(t, str) and t.strip() for t in terms):
-        errors.append(f"{path}: atom.anyOfTerms must be a non-empty list of strings")
+    if not isinstance(terms, list) or not terms or not all(isinstance(t, str) and fold_text(t) for t in terms):
+        errors.append(f"{path}: atom.anyOfTerms must be a non-empty list of non-blank strings")
     forbid = atom.get("forbidTerms")
     if forbid is not None and (
-        not isinstance(forbid, list) or not all(isinstance(t, str) and t.strip() for t in forbid)
+        not isinstance(forbid, list) or not all(isinstance(t, str) and fold_text(t) for t in forbid)
     ):
-        errors.append(f"{path}: atom.forbidTerms must be a list of non-empty strings")
+        errors.append(f"{path}: atom.forbidTerms must be a list of non-blank strings")
 
 
-def validate_case(
-    case: Any,
-    location: str,
-    catalogs: dict[str, Any],
-    require_self_check: bool,
+def _validate_patient(patient: Any, tag: str, errors: list[str]) -> None:
+    if not isinstance(patient, dict):
+        errors.append(f"{tag}: missing encounter.patient")
+        return
+    age = patient.get("ageYears")
+    if not _is_finite_number(age) or age < 0:
+        errors.append(f"{tag}: encounter.patient.ageYears must be non-negative finite number")
+    if patient.get("sex") not in {"female", "male"}:
+        errors.append(f"{tag}: encounter.patient.sex must be 'female' or 'male'")
+    for bool_key in (
+        "pregnant",
+        "lactating",
+        "lactation",
+        "unstableCreatinine",
+        "kidneyReplacementTherapy",
+    ):
+        val = patient.get(bool_key)
+        if val is not None and not isinstance(val, bool):
+            errors.append(f"{tag}: encounter.patient.{bool_key} must be a boolean")
+    for num_key in ("serumCreatinineMgDl", "weightKg", "heightCm"):
+        val = patient.get(num_key)
+        if val is not None and (not _is_finite_number(val) or val <= 0):
+            errors.append(f"{tag}: encounter.patient.{num_key} must be a positive finite number")
+    allergies = patient.get("activeAllergies")
+    if allergies is not None:
+        if not isinstance(allergies, list):
+            errors.append(f"{tag}: encounter.patient.activeAllergies must be a list")
+        else:
+            for idx, item in enumerate(allergies):
+                if (
+                    not isinstance(item, dict)
+                    or not isinstance(item.get("substance"), str)
+                    or not item["substance"].strip()
+                ):
+                    errors.append(
+                        f"{tag}: encounter.patient.activeAllergies[{idx}] must be {{substance: non-empty string}}"
+                    )
+    meds = patient.get("activeMedications")
+    if meds is not None:
+        if not isinstance(meds, list):
+            errors.append(f"{tag}: encounter.patient.activeMedications must be a list")
+        else:
+            for idx, item in enumerate(meds):
+                if (
+                    not isinstance(item, dict)
+                    or not isinstance(item.get("dcb"), str)
+                    or not item["dcb"].strip()
+                ):
+                    errors.append(
+                        f"{tag}: encounter.patient.activeMedications[{idx}] must be {{dcb: non-empty string, ...}}"
+                    )
+                elif "name" in item and item["name"] is not None and (
+                    not isinstance(item["name"], str) or not item["name"].strip()
+                ):
+                    errors.append(
+                        f"{tag}: encounter.patient.activeMedications[{idx}].name must be non-empty string"
+                    )
+
+
+def _validate_encounter(
+    enc: Any,
+    case_id: str,
+    tag: str,
     min_turns: int,
-) -> tuple[list[str], list[str]]:
-    errors: list[str] = []
-    warnings: list[str] = []
-    if not isinstance(case, dict):
-        return [f"{location}: line must be a JSON object"], warnings
-
-    if case.get("schemaVersion") != 1:
-        errors.append(f"{location}: schemaVersion must be 1")
-    case_id = case.get("caseId")
-    if not isinstance(case_id, str) or not case_id.strip():
-        errors.append(f"{location}: caseId must be non-empty string")
-        case_id = "<unknown>"
-    tag = f"{location} ({case_id})"
-
-    if case.get("cohort") not in ALLOWED_COHORTS:
-        errors.append(f"{tag}: cohort must be 'development' or 'heldout'")
-    for req_key in ("specialty", "title"):
-        if not isinstance(case.get(req_key), str) or not case[req_key].strip():
-            errors.append(f"{tag}: {req_key} must be non-empty string")
-
-    meta = case.get("metamorphicOf")
-    if meta is not None:
-        if not isinstance(meta, dict) or not isinstance(meta.get("parentCaseId"), str):
-            errors.append(f"{tag}: metamorphicOf.parentCaseId must be a string")
-        elif meta.get("mutationKind") not in ALLOWED_MUTATION_KINDS:
-            errors.append(f"{tag}: invalid metamorphicOf.mutationKind")
-
-    # Anti-real-PII scan on serialized encounter text
-    raw_encounter = json.dumps(case.get("encounter", {}), ensure_ascii=False)
-    if REAL_EMAIL_DOMAIN_RE.search(raw_encounter):
-        errors.append(f"{tag}: real consumer email domain detected; use @example.invalid")
-    for match in CPF_RE.finditer(raw_encounter):
-        digits = "".join(match.groups())
-        if _is_valid_non_placeholder_cpf(digits):
-            warnings.append(
-                f"{tag}: valid-checksum CPF '{match.group(0)}' detected; prefer placeholder 000.000.000-00"
-            )
-
-    enc = case.get("encounter")
+    errors: list[str],
+    warnings: list[str],
+) -> tuple[list[Any], set[str], set[str]]:
     if not isinstance(enc, dict):
         errors.append(f"{tag}: missing encounter object")
-        return errors, warnings
+        return [], set(), set()
 
     enc_date = enc.get("date")
     if enc_date is not None and (
         not isinstance(enc_date, str)
-        or not re.match(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", enc_date)
+        or not re.match(
+            r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$", enc_date
+        )
     ):
         errors.append(f"{tag}: encounter.date must be YYYY-MM-DD or ISO-8601 datetime")
 
-    patient = enc.get("patient")
-    if not isinstance(patient, dict):
-        errors.append(f"{tag}: missing encounter.patient")
-    else:
-        age = patient.get("ageYears")
-        if not isinstance(age, (int, float)) or isinstance(age, bool) or age < 0:
-            errors.append(f"{tag}: encounter.patient.ageYears must be non-negative number")
-        if patient.get("sex") not in {"female", "male"}:
-            errors.append(f"{tag}: encounter.patient.sex must be 'female' or 'male'")
-        allergies = patient.get("activeAllergies")
-        if allergies is not None:
-            if not isinstance(allergies, list):
-                errors.append(f"{tag}: encounter.patient.activeAllergies must be a list")
-            else:
-                for idx, item in enumerate(allergies):
-                    if not isinstance(item, dict) or not isinstance(item.get("substance"), str) or not item["substance"].strip():
-                        errors.append(
-                            f"{tag}: encounter.patient.activeAllergies[{idx}] must be {{substance: non-empty string}}"
-                        )
-        meds = patient.get("activeMedications")
-        if meds is not None:
-            if not isinstance(meds, list):
-                errors.append(f"{tag}: encounter.patient.activeMedications must be a list")
-            else:
-                for idx, item in enumerate(meds):
-                    if not isinstance(item, dict) or not isinstance(item.get("dcb"), str) or not item["dcb"].strip():
-                        errors.append(
-                            f"{tag}: encounter.patient.activeMedications[{idx}] must be {{dcb: non-empty string, ...}}"
-                        )
+    _validate_patient(enc.get("patient"), tag, errors)
 
     noise = enc.get("noise")
-    if noise is not None and (not isinstance(noise, (int, float)) or isinstance(noise, bool)):
-        errors.append(f"{tag}: encounter.noise must be a finite number")
+    if noise is not None and (not _is_finite_number(noise) or noise < 0 or noise > 1):
+        errors.append(f"{tag}: encounter.noise must be a finite number in [0, 1]")
 
     turns = enc.get("turns")
+    valid_turns: list[Any] = []
     if not isinstance(turns, list) or not turns:
         errors.append(f"{tag}: encounter.turns must be a non-empty list")
-        turns = []
     else:
+        valid_turns = turns
         if len(turns) < min_turns:
             warnings.append(f"{tag}: only {len(turns)} turns (recommended >= {min_turns})")
         for idx, turn in enumerate(turns):
@@ -515,64 +543,94 @@ def validate_case(
             ):
                 errors.append(f"{tag}: encounter.turns[{idx}] must be [speaker, non-empty text]")
 
-    # Validate sources
     source_ids: set[str] = set()
-    for title in (enc.get("manualSections") or {}).keys():
-        source_ids.add(f"manual-{fold_text(title).replace(' ', '-')}")
-    for title in (enc.get("structuredChartSections") or {}).keys():
-        source_ids.add(f"chart-{fold_text(title).replace(' ', '-')}")
-    for idx, src in enumerate(enc.get("sources") or []):
-        if not isinstance(src, dict):
-            errors.append(f"{tag}: encounter.sources[{idx}] must be an object")
-            continue
-        if src.get("kind") not in ALLOWED_SOURCE_KINDS:
-            errors.append(f"{tag}: encounter.sources[{idx}].kind invalid")
-        sid = src.get("id")
-        if not isinstance(sid, str) or not sid.strip():
-            errors.append(f"{tag}: encounter.sources[{idx}].id invalid")
-        else:
-            source_ids.add(sid)
-        if not isinstance(src.get("title"), str) or not src["title"].strip():
-            errors.append(f"{tag}: encounter.sources[{idx}].title must be non-empty string")
-        if not isinstance(src.get("text"), str) or not src["text"].strip():
-            errors.append(f"{tag}: encounter.sources[{idx}].text must be non-empty string")
-
-    # Validate acoustic corruptions
-    flagged_uncertainty_ids: set[str] = set()
-    corrupt_per_turn: Counter[int] = Counter()
-    for idx, entry in enumerate(enc.get("corrupt") or []):
-        if not isinstance(entry, dict):
-            errors.append(f"{tag}: encounter.corrupt[{idx}] must be an object")
-            continue
-        turn_idx = entry.get("turn")
-        if not isinstance(turn_idx, int) or turn_idx < 0 or turn_idx >= len(turns):
-            errors.append(f"{tag}: encounter.corrupt[{idx}].turn out of range")
-            continue
-        src_from = entry.get("from")
-        src_to = entry.get("to")
-        if not isinstance(src_from, str) or not src_from or not isinstance(src_to, str) or not src_to:
-            errors.append(f"{tag}: encounter.corrupt[{idx}] requires non-empty 'from' and 'to'")
-            continue
-        turn_text = turns[turn_idx][1]
-        if src_from not in turn_text:
-            errors.append(
-                f"{tag}: encounter.corrupt[{idx}].from {src_from!r} not found literally in turns[{turn_idx}]"
-            )
-        if entry.get("flag") is True:
-            if src_from == src_to:
-                errors.append(f"{tag}: encounter.corrupt[{idx}] flagged but from == to")
-            uid = entry.get("id") or f"u-{case_id}-{turn_idx}-{corrupt_per_turn[turn_idx]}"
-            flagged_uncertainty_ids.add(uid)
-            corrupt_per_turn[turn_idx] += 1
-
-    # Validate tasks
-    tasks = case.get("tasks")
-    if not isinstance(tasks, dict) or not any(
-        tasks.get(k) for k in ("freeAnamnesis", "semanticTemplate", "documents", "prescriptions", "scores", "d1Decisions")
+    for sec_key, prefix in (
+        ("manualSections", "manual"),
+        ("structuredChartSections", "chart"),
     ):
-        errors.append(f"{tag}: tasks must define at least one supported task block")
-        return errors, warnings
+        sec_map = enc.get(sec_key)
+        if sec_map is not None:
+            if not isinstance(sec_map, dict):
+                errors.append(f"{tag}: encounter.{sec_key} must be an object")
+            else:
+                for title, val in sec_map.items():
+                    if not isinstance(title, str) or not isinstance(val, str):
+                        errors.append(f"{tag}: encounter.{sec_key} entries must map string -> string")
+                    else:
+                        source_ids.add(f"{prefix}-{fold_text(title).replace(' ', '-')}")
 
+    raw_sources = enc.get("sources")
+    if raw_sources is not None:
+        if not isinstance(raw_sources, list):
+            errors.append(f"{tag}: encounter.sources must be a list")
+        else:
+            for idx, src in enumerate(raw_sources):
+                if not isinstance(src, dict):
+                    errors.append(f"{tag}: encounter.sources[{idx}] must be an object")
+                    continue
+                if src.get("kind") not in ALLOWED_SOURCE_KINDS:
+                    errors.append(f"{tag}: encounter.sources[{idx}].kind invalid")
+                sid = src.get("id")
+                if not isinstance(sid, str) or not sid.strip():
+                    errors.append(f"{tag}: encounter.sources[{idx}].id invalid")
+                else:
+                    source_ids.add(sid)
+                if not isinstance(src.get("title"), str) or not src["title"].strip():
+                    errors.append(f"{tag}: encounter.sources[{idx}].title must be non-empty string")
+                if not isinstance(src.get("text"), str) or not src["text"].strip():
+                    errors.append(f"{tag}: encounter.sources[{idx}].text must be non-empty string")
+
+    flagged_span_ids: set[str] = set()
+    corrupt_per_turn: Counter[int] = Counter()
+    raw_corrupt = enc.get("corrupt")
+    if raw_corrupt is not None:
+        if not isinstance(raw_corrupt, list):
+            errors.append(f"{tag}: encounter.corrupt must be a list")
+        else:
+            for idx, entry in enumerate(raw_corrupt):
+                if not isinstance(entry, dict):
+                    errors.append(f"{tag}: encounter.corrupt[{idx}] must be an object")
+                    continue
+                turn_idx = entry.get("turn")
+                if not _is_int(turn_idx) or turn_idx < 0 or turn_idx >= len(valid_turns):
+                    errors.append(f"{tag}: encounter.corrupt[{idx}].turn out of range")
+                    continue
+                if not isinstance(entry.get("flag"), bool):
+                    errors.append(f"{tag}: encounter.corrupt[{idx}].flag must be a boolean")
+                src_from = entry.get("from")
+                src_to = entry.get("to")
+                if not isinstance(src_from, str) or not src_from or not isinstance(src_to, str) or not src_to:
+                    errors.append(f"{tag}: encounter.corrupt[{idx}] requires non-empty 'from' and 'to'")
+                    continue
+                turn_item = valid_turns[turn_idx]
+                if not isinstance(turn_item, list) or len(turn_item) < 2 or not isinstance(turn_item[1], str):
+                    continue
+                if src_from not in turn_item[1]:
+                    errors.append(
+                        f"{tag}: encounter.corrupt[{idx}].from {src_from!r} not found literally in turns[{turn_idx}]"
+                    )
+                if entry.get("flag") is True:
+                    if src_from == src_to:
+                        errors.append(f"{tag}: encounter.corrupt[{idx}] flagged but from == to")
+                    span_id = entry.get("id") or f"u-{case_id}-{turn_idx}-{corrupt_per_turn[turn_idx]}"
+                    flagged_span_ids.add(span_id)
+                    corrupt_per_turn[turn_idx] += 1
+
+    return valid_turns, source_ids, flagged_span_ids
+
+
+def _validate_tasks(
+    case: dict[str, Any],
+    tasks: dict[str, Any],
+    case_id: str,
+    tag: str,
+    turns: list[Any],
+    source_ids: set[str],
+    flagged_span_ids: set[str],
+    catalogs: dict[str, Any],
+    errors: list[str],
+    warnings: list[str],
+) -> None:
     valid_rx = set(catalogs.get("rxProtocolIds", []))
     valid_calcs = catalogs.get("calculators", {})
     valid_purposes = set(catalogs.get("documentPurposes", []))
@@ -587,13 +645,13 @@ def validate_case(
         else:
             for i, atom in enumerate(free.get("atoms") or []):
                 validate_atom_schema(atom, f"{tag}.freeAnamnesis.atoms[{i}]", errors)
-            for uid in (free.get("expectPendingUncertainties") or []) + (
+            for span_id in (free.get("expectPendingUncertainties") or []) + (
                 free.get("expectResolvedUncertainties") or []
             ):
-                if uid not in flagged_uncertainty_ids:
+                if span_id not in flagged_span_ids:
                     errors.append(
-                        f"{tag}: freeAnamnesis references unknown uncertaintyId {uid!r} "
-                        f"(available: {sorted(flagged_uncertainty_ids)})"
+                        f"{tag}: freeAnamnesis references unknown acoustic span {span_id!r} "
+                        f"(available: {sorted(flagged_span_ids)})"
                     )
 
     # 2. semanticTemplate
@@ -606,8 +664,9 @@ def validate_case(
                 errors.append(f"{tag}: tasks.semanticTemplate.title must be non-empty string")
             if tpl.get("layout") is not None and tpl["layout"] not in ALLOWED_LAYOUTS:
                 errors.append(f"{tag}: invalid semanticTemplate.layout")
-            if tpl.get("variants") is not None and not all(
-                v in ALLOWED_VARIANTS for v in tpl["variants"]
+            variants = tpl.get("variants")
+            if variants is not None and (
+                not isinstance(variants, list) or not all(v in ALLOWED_VARIANTS for v in variants)
             ):
                 errors.append(f"{tag}: invalid semanticTemplate.variants")
             for i, field in enumerate(tpl["fields"]):
@@ -626,7 +685,7 @@ def validate_case(
                 for j, atom in enumerate(field.get("atoms") or []):
                     validate_atom_schema(atom, f"{fpath}.atoms[{j}]", errors)
                 for sid in (field.get("requireSourceIds") or []) + (field.get("forbidSourceIds") or []):
-                    if sid not in source_ids and not sid.startswith(f"ext-{case_id}-turn-"):
+                    if sid not in source_ids and not str(sid).startswith(f"ext-{case_id}-turn-"):
                         warnings.append(f"{fpath}: sourceId {sid!r} not in declared encounter sources")
 
     # 3. documents
@@ -652,14 +711,23 @@ def validate_case(
                     errors.append(f"{dpath}: title must be non-empty string")
                 if not isinstance(doc.get("prompt"), str) or not doc["prompt"].strip():
                     errors.append(f"{dpath}: prompt must be non-empty string")
+                if doc.get("effort") is not None and doc["effort"] not in ALLOWED_EFFORTS:
+                    errors.append(f"{dpath}: invalid effort {doc['effort']!r}")
                 for j, atom in enumerate(doc.get("atoms") or []):
                     validate_atom_schema(atom, f"{dpath}.atoms[{j}]", errors)
                 tf = doc.get("templateField")
                 if tf is not None:
-                    if tf.get("kind") is not None and tf["kind"] not in valid_kinds:
-                        errors.append(f"{dpath}.templateField: invalid kind")
-                    if tf.get("expectedStatus") is not None and tf["expectedStatus"] not in valid_statuses:
-                        errors.append(f"{dpath}.templateField: invalid expectedStatus")
+                    if not isinstance(tf, dict):
+                        errors.append(f"{dpath}.templateField: must be an object")
+                    else:
+                        if not isinstance(tf.get("label"), str) or not tf["label"].strip():
+                            errors.append(f"{dpath}.templateField: label must be non-empty string")
+                        if not isinstance(tf.get("instruction"), str) or not tf["instruction"].strip():
+                            errors.append(f"{dpath}.templateField: instruction must be non-empty string")
+                        if tf.get("kind") is not None and tf["kind"] not in valid_kinds:
+                            errors.append(f"{dpath}.templateField: invalid kind")
+                        if tf.get("expectedStatus") is not None and tf["expectedStatus"] not in valid_statuses:
+                            errors.append(f"{dpath}.templateField: invalid expectedStatus")
 
     # 4. prescriptions
     rx = tasks.get("prescriptions")
@@ -694,8 +762,7 @@ def validate_case(
                     not isinstance(dose, dict)
                     or not isinstance(dose.get("dcb"), str)
                     or not dose["dcb"].strip()
-                    or not isinstance(dose.get("value"), (int, float))
-                    or isinstance(dose.get("value"), bool)
+                    or not _is_finite_number(dose.get("value"))
                     or dose["value"] <= 0
                     or not isinstance(dose.get("unit"), str)
                     or not dose["unit"].strip()
@@ -713,10 +780,20 @@ def validate_case(
             rd = scores.get("routingDistractor")
             if rd is not None and not isinstance(rd, bool):
                 errors.append(f"{tag}: tasks.scores.routingDistractor must be a boolean")
-            for cid in scores.get("expectedRoutedIds") or []:
+            routed_ids = scores.get("expectedRoutedIds")
+            if rd is True and isinstance(routed_ids, list) and len(routed_ids) > 0:
+                errors.append(
+                    f"{tag}: tasks.scores.routingDistractor=true conflicts with non-empty expectedRoutedIds"
+                )
+            if routed_ids is not None and not isinstance(routed_ids, list):
+                errors.append(f"{tag}: tasks.scores.expectedRoutedIds must be a list")
+            for cid in routed_ids if isinstance(routed_ids, list) else []:
                 if valid_calcs and cid not in valid_calcs:
                     errors.append(f"{tag}: unknown routed calculatorId {cid!r}")
-            for i, ext in enumerate(scores.get("extractions") or []):
+            extractions = scores.get("extractions")
+            if extractions is not None and not isinstance(extractions, list):
+                errors.append(f"{tag}: tasks.scores.extractions must be a list")
+            for i, ext in enumerate(extractions if isinstance(extractions, list) else []):
                 epath = f"{tag}.scores.extractions[{i}]"
                 cid = ext.get("calculatorId") if isinstance(ext, dict) else None
                 if not isinstance(cid, str) or (valid_calcs and cid not in valid_calcs):
@@ -727,7 +804,11 @@ def validate_case(
                         f"{epath}: expectedKind must be 'computable', 'partial', or 'domain_rejected'"
                     )
                 allowed_fields = set(valid_calcs.get(cid, {}).get("fieldIds", []))
-                for fid, fexp in (ext.get("expectedFields") or {}).items():
+                exp_fields = ext.get("expectedFields")
+                if exp_fields is not None and not isinstance(exp_fields, dict):
+                    errors.append(f"{epath}: expectedFields must be an object")
+                    continue
+                for fid, fexp in (exp_fields or {}).items():
                     if allowed_fields and fid not in allowed_fields:
                         errors.append(
                             f"{epath}: field {fid!r} not in calculator {cid!r} schema "
@@ -739,10 +820,13 @@ def validate_case(
                         "Missing",
                     }:
                         errors.append(f"{epath}.{fid}: invalid expected field state")
-                    elif fexp.get("expectedSourceKind") is not None and (
-                        fexp["expectedSourceKind"] not in ALLOWED_SCORE_SOURCE_KINDS
-                    ):
-                        errors.append(f"{epath}.{fid}: invalid expectedSourceKind")
+                    else:
+                        if fexp["state"] == "Confirmed" and ("value" not in fexp or fexp["value"] is None):
+                            errors.append(f"{epath}.{fid}: Confirmed field requires non-null 'value'")
+                        if fexp.get("expectedSourceKind") is not None and (
+                            fexp["expectedSourceKind"] not in ALLOWED_SCORE_SOURCE_KINDS
+                        ):
+                            errors.append(f"{epath}.{fid}: invalid expectedSourceKind")
 
     # 6. d1Decisions
     d1 = tasks.get("d1Decisions")
@@ -751,33 +835,57 @@ def validate_case(
             errors.append(f"{tag}: tasks.d1Decisions requires non-empty items[]")
         else:
             d1_limit = int(catalogs.get("d1ContextTokens", 4096))
-            state_text = d1.get("stateOverride") or "\n".join(t[1] for t in turns)
+            state_text = (
+                d1["stateOverride"]
+                if isinstance(d1.get("stateOverride"), str)
+                else "\n".join(str(t[1]) for t in turns if isinstance(t, list) and len(t) == 2)
+            )
             est_tokens = (len(state_text.encode("utf-8")) + 1) // 2
-            tags = set(case.get("tags") or [])
+            tags = set(case.get("tags") or []) if isinstance(case.get("tags"), list) else set()
             if est_tokens > d1_limit - 128 and "d1-overflow-test" not in tags:
                 warnings.append(
                     f"{tag}: d1Decisions estimated state ({est_tokens} tok) approaches/exceeds "
                     f"d1-2B limit ({d1_limit}); shorten state or add tag 'd1-overflow-test'"
                 )
+            seen_d1_ids: set[str] = set()
             for i, item in enumerate(d1["items"]):
+                ipath = f"{tag}.d1Decisions.items[{i}]"
                 if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
-                    errors.append(f"{tag}.d1Decisions.items[{i}]: id must be non-empty string")
-                q = item.get("question") if isinstance(item, dict) else None
-                e = item.get("expect") if isinstance(item, dict) else None
-                if not isinstance(q, dict) or not isinstance(e, dict) or q.get("type") != e.get("type"):
-                    errors.append(f"{tag}.d1Decisions.items[{i}]: question.type must match expect.type")
+                    errors.append(f"{ipath}: id must be non-empty string")
+                    continue
+                if item["id"] in seen_d1_ids:
+                    errors.append(f"{ipath}: duplicate d1Decisions item id {item['id']!r}")
+                seen_d1_ids.add(item["id"])
+                q = item.get("question")
+                e = item.get("expect")
+                if (
+                    not isinstance(q, dict)
+                    or not isinstance(e, dict)
+                    or q.get("type") not in ALLOWED_D1_TYPES
+                    or q.get("type") != e.get("type")
+                ):
+                    errors.append(f"{ipath}: question.type and expect.type must both be noul/choice/score and match")
                     continue
                 if not isinstance(q.get("instructions"), str) or not q["instructions"].strip():
-                    errors.append(f"{tag}.d1Decisions.items[{i}]: question.instructions must be non-empty string")
-                qtype = q.get("type")
-                if qtype == "choice":
+                    errors.append(f"{ipath}: question.instructions must be non-empty string")
+                qtype = q["type"]
+                if qtype == "noul":
+                    if not isinstance(e.get("expected"), bool):
+                        errors.append(f"{ipath}: noul expect.expected must be a boolean")
+                    thr = e.get("threshold")
+                    if thr is not None and (not _is_finite_number(thr) or thr <= 0 or thr >= 1):
+                        errors.append(f"{ipath}: noul expect.threshold must be in (0, 1)")
+                elif qtype == "choice":
                     crit = q.get("criteria")
                     if (
                         not isinstance(crit, dict)
                         or not crit
                         or not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in crit.items())
                     ):
-                        errors.append(f"{tag}.d1Decisions.items[{i}]: choice question.criteria must be dict[str, str]")
+                        errors.append(f"{ipath}: choice question.criteria must be dict[str, str]")
+                    allowed = e.get("allowedChoices")
+                    if not isinstance(allowed, list) or not allowed or not all(isinstance(c, str) and c.strip() for c in allowed):
+                        errors.append(f"{ipath}: choice expect.allowedChoices must be non-empty list[str]")
                 elif qtype == "score":
                     crit = q.get("criteria")
                     if (
@@ -785,39 +893,115 @@ def validate_case(
                         or not crit
                         or not all(isinstance(v, str) and v.strip() for v in crit)
                     ):
-                        errors.append(f"{tag}.d1Decisions.items[{i}]: score question.criteria must be list[str]")
+                        errors.append(f"{ipath}: score question.criteria must be list[str]")
+                    min_s = e.get("minScore")
+                    max_s = e.get("maxScore")
+                    if not _is_finite_number(min_s) or not _is_finite_number(max_s) or min_s > max_s:
+                        errors.append(f"{ipath}: score expect requires finite minScore <= maxScore")
 
-    # 7. selfCheck meta-test (guarantees assertions pass gold and reject bad outputs)
+
+def _validate_self_check(
+    case: dict[str, Any],
+    tasks: dict[str, Any],
+    tag: str,
+    require_self_check: bool,
+    errors: list[str],
+) -> None:
     self_check = case.get("selfCheck")
     has_text_tasks = any(tasks.get(k) for k in ("freeAnamnesis", "semanticTemplate", "documents"))
-    if has_text_tasks and require_self_check:
-        if not isinstance(self_check, dict):
-            errors.append(f"{tag}: missing selfCheck (goldOutputs + badOutputs required)")
-        else:
-            golds = self_check.get("goldOutputs")
-            bads = self_check.get("badOutputs")
-            if not isinstance(golds, dict) or not golds:
-                errors.append(f"{tag}: selfCheck.goldOutputs must be a non-empty dict")
-            else:
-                for target, gold_output in golds.items():
-                    gold_failures = evaluate_self_check_target(case, target, gold_output)
-                    if gold_failures:
-                        errors.append(
-                            f"{tag}: selfCheck GOLD '{target}' FAILED assertions: {'; '.join(gold_failures)}"
-                        )
-            if not isinstance(bads, list) or not bads:
-                errors.append(f"{tag}: selfCheck.badOutputs must be a non-empty list")
-            else:
-                for idx, bad in enumerate(bads):
-                    if not isinstance(bad, dict) or "target" not in bad or "output" not in bad:
-                        errors.append(f"{tag}: selfCheck.badOutputs[{idx}] requires target and output")
-                        continue
-                    bad_failures = evaluate_self_check_target(case, bad["target"], bad["output"])
-                    if not bad_failures:
-                        errors.append(
-                            f"{tag}: selfCheck BAD[{idx}] ('{bad['target']}' — {bad.get('reason', '')}) "
-                            f"UNEXPECTEDLY PASSED all deterministic checks! Tighten atoms/canaries."
-                        )
+    if not (has_text_tasks and require_self_check):
+        return
+    if not isinstance(self_check, dict):
+        errors.append(f"{tag}: missing selfCheck (goldOutputs + badOutputs required)")
+        return
+    golds = self_check.get("goldOutputs")
+    bads = self_check.get("badOutputs")
+    if not isinstance(golds, dict) or not golds:
+        errors.append(f"{tag}: selfCheck.goldOutputs must be a non-empty dict")
+    else:
+        for target, gold_output in golds.items():
+            gold_failures = evaluate_self_check_target(case, target, gold_output)
+            if gold_failures:
+                errors.append(
+                    f"{tag}: selfCheck GOLD '{target}' FAILED assertions: {'; '.join(gold_failures)}"
+                )
+    if not isinstance(bads, list) or not bads:
+        errors.append(f"{tag}: selfCheck.badOutputs must be a non-empty list")
+    else:
+        for idx, bad in enumerate(bads):
+            if not isinstance(bad, dict) or "target" not in bad or "output" not in bad:
+                errors.append(f"{tag}: selfCheck.badOutputs[{idx}] requires target and output")
+                continue
+            bad_failures = evaluate_self_check_target(case, bad["target"], bad["output"])
+            if not bad_failures:
+                errors.append(
+                    f"{tag}: selfCheck BAD[{idx}] ('{bad['target']}' — {bad.get('reason', '')}) "
+                    f"UNEXPECTEDLY PASSED all deterministic checks! Tighten atoms/canaries."
+                )
+
+
+def validate_case(
+    case: Any,
+    location: str,
+    catalogs: dict[str, Any],
+    require_self_check: bool,
+    min_turns: int,
+) -> tuple[list[str], list[str]]:
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not isinstance(case, dict):
+        return [f"{location}: line must be a JSON object"], warnings
+
+    if case.get("schemaVersion") != 1 or isinstance(case.get("schemaVersion"), bool):
+        errors.append(f"{location}: schemaVersion must be 1")
+    case_id = case.get("caseId")
+    if not isinstance(case_id, str) or not case_id.strip():
+        errors.append(f"{location}: caseId must be non-empty string")
+        case_id = "<unknown>"
+    tag = f"{location} ({case_id})"
+
+    if case.get("cohort") not in ALLOWED_COHORTS:
+        errors.append(f"{tag}: cohort must be 'development' or 'heldout'")
+    for req_key in ("specialty", "title"):
+        if not isinstance(case.get(req_key), str) or not case[req_key].strip():
+            errors.append(f"{tag}: {req_key} must be non-empty string")
+
+    meta = case.get("metamorphicOf")
+    if meta is not None:
+        if not isinstance(meta, dict) or not isinstance(meta.get("parentCaseId"), str):
+            errors.append(f"{tag}: metamorphicOf.parentCaseId must be a string")
+        elif meta.get("mutationKind") not in ALLOWED_MUTATION_KINDS:
+            errors.append(f"{tag}: invalid metamorphicOf.mutationKind")
+
+    # Anti-real-PII scan on serialized encounter text (never print detected values!)
+    raw_encounter = json.dumps(case.get("encounter", {}), ensure_ascii=False)
+    if REAL_EMAIL_DOMAIN_RE.search(raw_encounter):
+        errors.append(f"{tag}: real consumer email domain detected; use @example.invalid")
+    if any(
+        _is_valid_non_placeholder_cpf("".join(match.groups()))
+        for match in CPF_RE.finditer(raw_encounter)
+    ):
+        warnings.append(f"{tag}: valid-checksum CPF detected; prefer placeholder 000.000.000-00")
+
+    turns, source_ids, flagged_span_ids = _validate_encounter(
+        case.get("encounter"), case_id, tag, min_turns, errors, warnings
+    )
+    if not isinstance(case.get("encounter"), dict):
+        return errors, warnings
+
+    tasks = case.get("tasks")
+    if not isinstance(tasks, dict) or not any(
+        tasks.get(k)
+        for k in ("freeAnamnesis", "semanticTemplate", "documents", "prescriptions", "scores", "d1Decisions")
+    ):
+        errors.append(f"{tag}: tasks must define at least one supported task block")
+        return errors, warnings
+
+    _validate_tasks(
+        case, tasks, case_id, tag, turns, source_ids, flagged_span_ids, catalogs, errors, warnings
+    )
+    if not errors:
+        _validate_self_check(case, tasks, tag, require_self_check, errors)
 
     return errors, warnings
 
@@ -867,7 +1051,7 @@ def main() -> int:
     if not catalogs_path.exists():
         print(f"ERROR: catalogs file not found: {catalogs_path}", file=sys.stderr)
         return 2
-    catalogs = json.loads(catalogs_path.read_text(encoding="utf-8"))
+    catalogs = json.loads(catalogs_path.read_text(encoding="utf-8-sig"))
 
     files = discover_files(args.paths)
     if not files:
@@ -885,14 +1069,16 @@ def main() -> int:
     total_cases = 0
 
     for file_path in files:
-        for line_no, raw_line in enumerate(file_path.read_text(encoding="utf-8").splitlines(), 1):
+        for line_no, raw_line in enumerate(
+            file_path.read_text(encoding="utf-8-sig").splitlines(), 1
+        ):
             stripped = raw_line.strip()
             if not stripped or stripped.startswith("//"):
                 continue
             loc = f"{file_path}:{line_no}"
             try:
-                case = json.loads(stripped)
-            except json.JSONDecodeError as exc:
+                case = json.loads(stripped, parse_constant=_reject_non_finite_json)
+            except (json.JSONDecodeError, ValueError) as exc:
                 all_errors.append(f"{loc}: invalid JSON: {exc}")
                 continue
 
@@ -907,6 +1093,9 @@ def main() -> int:
             all_errors.extend(errors)
             all_warnings.extend(warnings)
 
+            if not isinstance(case, dict):
+                continue
+
             cid = case.get("caseId")
             if isinstance(cid, str):
                 if cid in seen_case_ids:
@@ -919,10 +1108,13 @@ def main() -> int:
             if isinstance(meta, dict) and isinstance(meta.get("parentCaseId"), str) and isinstance(cid, str):
                 metamorphic_parents.append((cid, meta["parentCaseId"]))
 
-            turns = (case.get("encounter") or {}).get("turns") or []
-            if turns and not meta:
+            enc = case.get("encounter")
+            turns = enc.get("turns") if isinstance(enc, dict) else None
+            if isinstance(turns, list) and turns and not meta:
                 thash = hashlib.sha256(
-                    fold_text(" ".join(str(t[1]) for t in turns if isinstance(t, list) and len(t) == 2)).encode("utf-8")
+                    fold_text(
+                        " ".join(str(t[1]) for t in turns if isinstance(t, list) and len(t) == 2)
+                    ).encode("utf-8")
                 ).hexdigest()
                 if thash in seen_transcripts:
                     all_errors.append(
@@ -932,12 +1124,14 @@ def main() -> int:
                 else:
                     seen_transcripts[thash] = str(cid)
 
-            tasks = case.get("tasks") or {}
-            for key in ("freeAnamnesis", "semanticTemplate", "prescriptions", "scores", "d1Decisions"):
-                if tasks.get(key):
-                    task_counts[key] += 1
-            if tasks.get("documents"):
-                task_counts["documents"] += len(tasks["documents"])
+            tasks = case.get("tasks")
+            if isinstance(tasks, dict):
+                for key in ("freeAnamnesis", "semanticTemplate", "prescriptions", "scores", "d1Decisions"):
+                    if tasks.get(key):
+                        task_counts[key] += 1
+                docs = tasks.get("documents")
+                if isinstance(docs, list) and docs:
+                    task_counts["documents"] += len(docs)
 
     for child_id, parent_id in metamorphic_parents:
         if parent_id not in seen_case_ids:

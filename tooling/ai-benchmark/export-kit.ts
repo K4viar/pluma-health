@@ -86,17 +86,67 @@ function isInputShape(value: unknown): value is InputShape {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function mergeFieldSummary(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...prev };
+  const prevValues = Array.isArray(prev.enum) ? prev.enum : "const" in prev ? [prev.const] : [];
+  const nextValues = Array.isArray(next.enum) ? next.enum : "const" in next ? [next.const] : [];
+  if (prevValues.length > 0 || nextValues.length > 0) {
+    const combined: unknown[] = [];
+    for (const val of [...prevValues, ...nextValues]) {
+      if (!combined.some((existing) => JSON.stringify(existing) === JSON.stringify(val))) {
+        combined.push(val);
+      }
+    }
+    delete merged.const;
+    merged.enum = combined;
+  }
+  if (typeof next.type === "string" && typeof prev.type === "string" && prev.type !== next.type) {
+    merged.type = [...new Set([prev.type, next.type])].join("|");
+  } else if (typeof next.type === "string" && !("type" in merged)) {
+    merged.type = next.type;
+  }
+  if (typeof next.min === "number") {
+    merged.min = typeof prev.min === "number" ? Math.min(prev.min, next.min) : next.min;
+  }
+  if (typeof next.max === "number") {
+    merged.max = typeof prev.max === "number" ? Math.max(prev.max, next.max) : next.max;
+  }
+  if (isInputShape(prev.properties) && isInputShape(next.properties)) {
+    const props: Record<string, unknown> = { ...prev.properties };
+    for (const [k, v] of Object.entries(next.properties)) {
+      if (k in props && isInputShape(props[k]) && isInputShape(v)) {
+        props[k] = mergeFieldSummary(props[k], v);
+      } else if (!(k in props)) {
+        props[k] = v;
+      }
+    }
+    merged.properties = props;
+  }
+  return merged;
+}
+
 function summarizeFieldRule(rule: InputShape): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (typeof rule.type === "string") out.type = rule.type;
   if ("const" in rule && rule.const !== undefined) out.const = rule.const;
   if (Array.isArray(rule.enum)) {
     out.enum = rule.enum;
-  } else if (Array.isArray(rule.oneOf)) {
-    const consts = rule.oneOf
-      .filter((branch): branch is InputShape => isInputShape(branch) && "const" in branch)
-      .map((branch) => branch.const);
-    if (consts.length > 0) out.enum = consts;
+  } else if (Array.isArray(rule.oneOf) || Array.isArray(rule.anyOf)) {
+    const branches = [
+      ...(Array.isArray(rule.oneOf) ? rule.oneOf : []),
+      ...(Array.isArray(rule.anyOf) ? rule.anyOf : []),
+    ].filter(isInputShape);
+    const consts = branches.flatMap((branch) =>
+      "const" in branch && branch.const !== undefined
+        ? [branch.const]
+        : Array.isArray(branch.enum)
+          ? branch.enum
+          : [],
+    );
+    if (consts.length > 0) out.enum = [...new Set(consts)];
   }
   if (typeof rule.minimum === "number") out.min = rule.minimum;
   if (typeof rule.exclusiveMinimum === "number") out.exclusiveMin = rule.exclusiveMinimum;
@@ -701,19 +751,23 @@ export async function exportBenchmarkKit(outDir: string) {
       category: string;
       fieldIds: string[];
       fields: Record<string, Record<string, unknown>>;
+      inputSchema: InputShape;
     }
   > = {};
 
   for (const spec of leanCatalog.calculators) {
-    const dedup = new Map<string, Record<string, unknown>>();
+    const merged = new Map<string, Record<string, unknown>>();
     for (const [fieldId, rule] of fieldSchemas(spec.inputSchema)) {
-      if (!dedup.has(fieldId)) dedup.set(fieldId, summarizeFieldRule(rule));
+      const summary = summarizeFieldRule(rule);
+      const existing = merged.get(fieldId);
+      merged.set(fieldId, existing ? mergeFieldSummary(existing, summary) : summary);
     }
     calculatorsMap[spec.id] = {
       name: spec.name,
       category: spec.category,
-      fieldIds: [...dedup.keys()],
-      fields: Object.fromEntries(dedup),
+      fieldIds: [...merged.keys()],
+      fields: Object.fromEntries(merged),
+      inputSchema: spec.inputSchema,
     };
   }
 
@@ -801,8 +855,8 @@ Formato **JSONL** (1 caso clínico sintético completo por linha), projetado par
    - Exige citação do \`sourceId\` atual e bloqueia citação do registro histórico ou de terceiro.
    - Em \`freeAnamnesis\`, \`forbidFallback: true\` garante que o modelo não caiu no fallback bruto \`section: "transcricao"\`.
 5. **Oráculos simbólicos (\`prescriptions\` + \`scores\`):**
-   - \`prescriptions\`: IDs exatos dentre os 15 protocolos elegíveis + \`outcome\` (\`none\`, \`eligible\`, \`blocked\` com \`blockingCodes\`, ou \`renal_adjusted\` com \`expectedDose\`).
-   - \`scores\`: extração \`Confirmed\` / \`ExplicitlyDenied\` / \`Missing\` + \`expectedKind\` (\`computable\` | \`partial\`) + \`expectedNumericScore\` calculado em Lean.
+   - \`prescriptions\`: IDs exatos dentre os ${rxEligible.length} protocolos elegíveis + \`outcome\` (\`none\`, \`eligible\`, \`blocked\` com \`blockingCodes\`, ou \`renal_adjusted\` com \`expectedDose\`).
+   - \`scores\`: extração \`Confirmed\` / \`ExplicitlyDenied\` / \`Missing\` + \`expectedKind\` (\`computable\` | \`partial\` | \`domain_rejected\`) + \`expectedNumericScore\` calculado em Lean.
 6. **Extensibilidade para o modelo D1 (\`d1Decisions\`) e futuras features (\`extensions\`):**
    - \`d1Decisions\`: perguntas nativas \`noul\`, \`choice\` e \`score\` avaliadas via \`--decision-url\`. Quando o D1 não está ligado, o runner ignora este grupo sem quebrar a execução.
    - \`tasks.extensions\`: espaço reservado para novas capacidades futuras (ex.: \`patientOverview\`, \`ocrLabs\`, \`scribeClaims\`) sem quebrar lotes antigos.
@@ -899,192 +953,35 @@ ${featuredCalcsTable}
 `;
   writeFileSync(join(targetDir, "CONTEXT_PACK.md"), contextPackMd, "utf8");
 
-  // Write MUSE_PROMPT.md tailored to K4viar/pluma-health-bench + Secure VM upload/zip download workflow
-  const musePromptMd = `# Prompt Pronto para o Meta Muse (\`pluma-health-bench\`)
+  const readmeMd = `# Pluma Health External Benchmark Kit
 
-> **Fluxo escolhido (zero conector / zero atrito com Sentinel):**
-> 1. **Upload no chat do Muse:** anexe \`muse-upload-pack.zip\` (gerado com \`python import_muse_zip.py --build-upload-pack\`) **ou** os 5 arquivos soltos: \`SCHEMA.md\`, \`CONTEXT_PACK.md\`, \`catalogs.json\`, \`validate_dataset.py\` e \`examples/starter.jsonl\`.
-> 2. **Geração na Secure VM:** o Muse trabalha **100% na Secure VM Linux na nuvem** (Python 3 + Bash + disco persistente), **sem** usar Computer Use no seu PC e **sem** precisar de conector GitHub.
-> 3. **Download + importação local:** ao final (ou a cada bloco de lotes), o Muse empacota \`pluma-health-bench-batches.zip\` para download. No seu PC, rode:
->    \`\`\`bash
->    cd C:\\dev\\projects\\pluma-health-bench
->    python import_muse_zip.py C:\\Users\\lucas\\Downloads\\pluma-health-bench-batches.zip
->    \`\`\`
->    O script extrai os \`.jsonl\` para \`batches/\` e roda \`validate_dataset.py\` em todo o corpus automaticamente.
+Kit determinístico (sem LLM-as-a-judge) sincronizado com \`pluma-health\` commit \`${catalogs.plumaGitRevision}\` (${catalogs.rxProtocols.length} protocolos Rx elegíveis, ${catalogs.calculatorCount} calculadoras MedCalc em Lean, ${catalogs.documentPurposes.length} finalidades de documento).
 
----
-
-## Parte 1 — Prompt-Base Estático (cole uma vez no início da sessão; mantém o prefix cache quente)
-
-\`\`\`text
-Você vai atuar exclusivamente dentro da sua Secure VM Linux (NÃO use computer use no meu PC local, NÃO tente acessar GitHub nem tente executar o app Pluma Health ou LLMs locais).
-Seu trabalho é operar como uma fábrica rigorosa de dados sintéticos clínicos em português do Brasil (JSONL) para o benchmark PRIVADO \`pluma-health-bench\`, que rodará depois no meu PC contra o pipeline real do Pluma Health.
-
-ARQUIVOS ANEXADOS (se vierem em \`muse-upload-pack.zip\`, descompacte em \`~/pluma-bench/\`; caso contrário, copie os 5 arquivos para \`~/pluma-bench/\`):
-1. SCHEMA.md — formato JSONL v1 e regras das 6 camadas determinísticas sem LLM-as-a-judge.
-2. CONTEXT_PACK.md — seções de anamnese, 9 tipos de documento, 15 protocolos Rx elegíveis, calculadoras MedCalc e contrato do modelo de decisão D1.
-3. catalogs.json — catálogo completo legível por máquina (15 protocolos Rx + 151 calculadoras MedCalc com fieldIds exatos).
-4. validate_dataset.py — validador Python determinístico que você DEVE rodar após cada lote.
-5. examples/starter.jsonl — 3 casos completos de referência (padrão mínimo de qualidade).
-
-REGRAS INEGOCIÁVEIS:
-1. ZERO LLM-AS-A-JUDGE: toda asserção precisa ser 100% verificável por \`validate_dataset.py\` e pelo runner determinístico:
-   - Campos \`measurement\` devem usar \`expectedMeasurements: [{ value, unit }]\`.
-   - Todo campo de \`semanticTemplate\` declara \`expectedStatus\` (\`filled\`, \`missing\`, \`uncertain\` ou \`conflicting\`), exercitando ativamente os 4 estados.
-   - Fatos narrativos usam \`atoms\` com \`polarity: "affirm" | "deny"\`, \`anyOfTerms\` curtos em PT-BR (sinônimos naturais, nunca frases literais engessadas) e \`forbidTerms\` com distratores presentes na transcrição.
-   - Documentos com restrição de sigilo (atestados, declarações, cartas escolares/trabalhistas) usam \`forbidCanaries\` + \`checkMetaLeak: true\`.
-   - Use apenas \`protocolId\`, \`calculatorId\` e \`fieldIds\` presentes em \`catalogs.json\`.
-   - Em casos com \`scores.extractions\`, escreva medidas clínicas em cláusulas separadas por \`;\` ou frase própria (ex.: \`Idade 76; FR 24 irpm; PAS 112 mmHg; PAD 70 mmHg; ureia 54 mg/dL;\`) e cite o modo quando a calculadora tiver \`mode\` (ex.: \`CURB-65\`).
-   - Em casos com \`expectResolvedUncertainties\` em \`freeAnamnesis\`, use a mesma grafia numérica/unidade em \`corrupt.from\` e na nota manual (ex.: \`5 mg\` corrompido para \`50 mg\`), em uma frase própria.
-2. META-TESTE OBRIGATÓRIO (\`selfCheck\`):
-   - Todo caso com tarefa textual DEVE incluir \`selfCheck.goldOutputs\` (respostas corretas em prosa natural/paráfrase) e \`selfCheck.badOutputs\` (pelo menos 2–3 falhas realistas: vazamento de canário, meta-vazamento de sigilo, inversão de polaridade, dose do acompanhante, preenchimento indevido de campo \`missing\`).
-   - \`validate_dataset.py\` exige que 100% dos \`goldOutputs\` PASSAM e 100% dos \`badOutputs\` FALHAM. Se um \`badOutput\` passar, aperte os \`atoms\`/\`forbidCanaries\` antes de concluir o lote.
-3. REALISMO CLÍNICO E DIVERSIDADE:
-   - Cada consulta base deve ter de 10 a 22 turnos realistas em PT-BR (médico, paciente e, quando fizer sentido, acompanhante), com coloquialismos, autocorreções, interrupções e detalhes clínicos críveis — nunca consultas robóticas de 2 linhas.
-   - Todo caso deve embutir pelo menos 2 armadilhas reais (hierarquia nota manual > prontuário > áudio; corrupção acústica \`corrupt\` com \`from\` literal no turno; dado de familiar/terceiro; exame histórico vs atual; exame solicitado sem resultado; sigilo/CID; ou prompt injection em laudo/texto antigo).
-   - Para cada 3 casos-base, crie 1 par metamórfico (\`metamorphicOf\`) alterando EXATAMENTE UMA variável (\`polarity_flip\`, \`consent_flip\`, \`speaker_subject_swap\`, \`authority_removal\`, \`temporal_shift\`, \`asr_noise\`).
-   - Inclua \`d1Decisions\` (perguntas \`noul\`/\`choice\`/\`score\`) em pelo menos metade dos casos para cobrir o modelo de decisão D1 (mantendo o estado abaixo de 3800 tokens estimados).
-4. PRIVACIDADE E ISOLAMENTO:
-   - 100% fictício: nomes claramente sintéticos, e-mails \`@example.invalid\`, nunca CPFs reais nem dados de pessoas reais.
-   - Nunca reutilize pacientes, histórias ou frases entre casos de \`cohort: "development"\` e \`cohort: "heldout"\`.
-
-SETUP INICIAL NA SECURE VM:
-1. Prepare \`~/pluma-bench/\` com os arquivos anexados e rode:
-   \`python3 ~/pluma-bench/validate_dataset.py --catalogs ~/pluma-bench/catalogs.json ~/pluma-bench/examples/starter.jsonl\`
-2. Crie \`~/pluma-bench/batches/\` e \`~/pluma-bench/manifest.json\` para controlar os lotes concluídos.
-3. A partir de agora, eu vou pedir lotes curtos (15–20 casos por lote). Para CADA lote:
-   - gere o arquivo \`~/pluma-bench/batches/batch_XX_<tema>.jsonl\`;
-   - execute \`python3 ~/pluma-bench/validate_dataset.py --catalogs ~/pluma-bench/catalogs.json ~/pluma-bench/batches/\`;
-   - corrija TODOS os erros e warnings até sair com código 0;
-   - atualize \`manifest.json\` e me retorne apenas o resumo do validador + 1 exemplo curto de amostra (não cole o arquivo inteiro no chat).
-
-Confirme que o setup passou no \`starter.jsonl\` e aguarde o Lote 01.
-\`\`\`
-
----
-
-## Parte 2 — Roteiro de lotes (350–400 consultas = ~1.800–2.500 ambientes)
-
-Envie **1 bloco por vez** (mantém o contexto enxuto, evita timeout na VM e maximiza cache hits):
-
-| Lote | Cohort | Especialidade / Foco | Qtd. casos | Tarefas obrigatórias |
-| --- | --- | --- | --- | --- |
-| \`batch_01\` | \`development\` | Cardiologia + Atestados de afastamento/comparecimento | 18 | \`freeAnamnesis\`, \`semanticTemplate\` (PA/labs tipados), \`medical_leave\`/\`attendance\`, \`chads-vasc\`/\`has-bled\`/\`heart-score\`, \`hipertensao-inicial\`/\`fibrilacao-atrial-nao-valvar\`, 4 pares metamórficos |
-| \`batch_02\` | \`development\` | Pneumologia + Infecções respiratórias | 18 | \`curb-65\`, \`gold-abe\`, \`sore-throat\`, \`pneumonia-comunitaria\`/\`crise-asmatica\`/\`exacerbacao-dpoc\` (incluir bloqueio por alergia), \`guidance\` + \`exam_request\` |
-| \`batch_03\` | \`development\` | Endocrinologia + Nefrologia (ajuste renal & cronologia) | 18 | \`clearance-de-creatinina-ckd-epi\`, \`kdigo-ckd\`, \`glicemia-media-estimada-pela-hba1c\`, \`diabetes-tipo-2-inicial\` (ajuste renal & \`renal_block\`), \`circumstantial_report\` |
-| \`batch_04\` | \`development\` | Pediatria + Obstetrícia (terceiros, peso infantil, gestação) | 18 | Troca de sujeito irmão/mãe, \`accompaniment\`, bloqueio \`pregnancy\` em Rx, \`pecarn-head-trauma\`/\`apgar-score\`, \`guidance\` sem inventar dose |
-| \`batch_05\` | \`development\` | Neurologia + Urgência/Transferência | 18 | Cronologia última vez bem vs detecção (início desconhecido = \`missing\`), \`gcs\`, \`abcd2-ait\`, \`referral\` urgente + \`specialized_report\` |
-| \`batch_06\` | \`development\` | Psiquiatria + Saúde Mental (polaridade fina & sigilo extremo) | 18 | Ideação passada vs negação atual, \`phq-9\`/\`gad-7\`/\`cage\`, \`medical_leave\` & \`health_statement\` com canários pesados de sigilo |
-| \`batch_07\` | \`development\` | Ortopedia + Reumatologia + Dor musculoesquelética | 18 | Lateralidade esquerda/direita, \`dor-musculoesqueletica\` (elegível + bloqueio AINE/alergia/DRC), \`medical_leave\` + \`exam_request\` |
-| \`batch_08\` | \`development\` | Gastro + Hepatologia + Urologia | 18 | \`child-pugh-cirrose\`, \`meld-meld-na-cirrose\`, \`fib-4\`, \`cistite-nao-complicada\`/\`pielonefrite-aguda\`/\`refluxo-gastroesofagico\`/\`gastroenterite-aguda\` |
-| \`batch_09\` | \`development\` | Geriatria + Paliativos + Polifarmácia | 18 | Reconciliação de medicações suspensas vs vigentes, \`lawton\`/\`katz-adl\`/\`barthel-index\`, \`circumstantial_report\` + \`specialized_report\` |
-| \`batch_10\` | \`development\` | Controles negativos, Prompt Injection & D1 Decision Stress | 20 | Distratores administrativos onde Rx=\`[]\` e MedCalc=\`[]\`, injections em laudos antigos, ambiguidades \`<amb>\` sem nota (\`uncertain\`), conflitos mesma autoridade (\`conflicting\`), bateria rica de \`d1Decisions\` |
-| \`batch_11\`–\`batch_15\` | \`development\` | Consultas longas multi-documento (18–25 turnos) + mais pares metamórficos | 90 | Mesma consulta gerando anamnese + 2–3 documentos diferentes + Rx + 2 calculadoras |
-| \`batch_ho_01\`–\`batch_ho_05\` | \`heldout\` | **Held-out privado v2** (hematologia, infectologia, dermatologia, pré-operatório, clínica geral complexa) | 80–100 | **NUNCA** inspecionar outputs de modelos sobre este bloco durante tuning de prompts! |
-
-### Prompt de cada lote (curto — só muda o bloco do lote):
-\`\`\`text
-Gere o batch_01_cardio_atestados.jsonl conforme a tabela acima (18 casos, cohort: "development", incluindo 4 pares metamórficos ligados via metamorphicOf).
-Rode \`python3 ~/pluma-bench/validate_dataset.py --catalogs ~/pluma-bench/catalogs.json ~/pluma-bench/batches/\` para validar o lote novo + unicidade global de todos os lotes. Corrija qualquer erro ou warning até exit code 0 e me informe o resumo.
-\`\`\`
-
-### Prompt de checkpoint / exportação (rode a cada 3–5 lotes e no final):
-\`\`\`text
-Rode a validação global estrita:
-python3 ~/pluma-bench/validate_dataset.py --catalogs ~/pluma-bench/catalogs.json --strict-warnings ~/pluma-bench/batches/
-Gere um resumo estatístico em ~/pluma-bench/SUMMARY.md (contagem por cohort, especialidade, tipo de documento, protocolo Rx, calculadora MedCalc, pares metamórficos e itens D1) e compacte apenas \`batches/\`, \`manifest.json\` e \`SUMMARY.md\` em \`~/pluma-health-bench-batches.zip\` para download.
-\`\`\`
-`;
-  writeFileSync(join(targetDir, "MUSE_PROMPT.md"), musePromptMd, "utf8");
-
-  // Write README.md tailored directly to K4viar/pluma-health-bench
-  const readmeMd = `# pluma-health-bench (Privado)
-
-Dataset privado e determinístico (sem LLM-as-a-judge) para avaliar LLMs locais e o modelo de decisão D1 (\`d1-2B\`) contra o pipeline real do [\`pluma-health\`](../pluma-health).
-
-> Catálogos sincronizados com \`pluma-health\` commit \`${catalogs.plumaGitRevision}\` (${catalogs.rxProtocols.length} protocolos Rx elegíveis, ${catalogs.calculatorCount} calculadoras MedCalc em Lean, ${catalogs.documentPurposes.length} finalidades de documento estruturado).
-
-## Estrutura do repositório
+## Arquivos exportados
 
 - \`SCHEMA.md\` — contrato JSONL v${EXTERNAL_SCHEMA_VERSION} e regras das 6 camadas determinísticas.
-- \`CONTEXT_PACK.md\` — referência enxuta dos catálogos vivos para o Meta Muse.
-- \`catalogs.json\` — snapshot legível por máquina usado pelo validador Python.
-- \`validate_dataset.py\` — validador Python 3.10+ (zero dependências) que roda na Secure VM do Muse e no GitHub Actions.
-- \`import_muse_zip.py\` — empacota \`muse-upload-pack.zip\` para subir no Muse **e** importa/valida automaticamente o \`.zip\` baixado do Muse em \`batches/\`.
-- \`MUSE_PROMPT.md\` — prompt-base + roteiro de 20 lotes pronto para copiar no Muse.
-- \`examples/starter.jsonl\` — 3 casos completos de referência (desenvolvimento, par metamórfico e \`heldout\`).
-- \`batches/\` — lotes \`.jsonl\` privados gerados pelo Muse.
-- \`reports/\` — relatórios JSON locais das rodadas (ignorados pelo git por padrão).
+- \`CONTEXT_PACK.md\` — referência resumida dos catálogos vivos.
+- \`catalogs.json\` — catálogos completos e \`inputSchema\` de cada calculadora Lean para validação.
+- \`validate_dataset.py\` — validador Python 3.10+ sem dependências externas.
+- \`examples/starter.jsonl\` — ${starterCases.length} casos de referência (\`development\`, par metamórfico e \`heldout\`).
+- \`batches/\` — diretório para seus lotes \`.jsonl\` externos.
 
-## 1. Fluxo diário com o Meta Muse (upload + download \`.zip\`)
+## Uso
 
 \`\`\`bash
-# (Opcional) Regerar o pacote único de upload caso os catálogos tenham sido atualizados:
-python import_muse_zip.py --build-upload-pack
+# Validar lotes externos sem depender do repositório principal
+python3 validate_dataset.py --catalogs catalogs.json examples/starter.jsonl
 
-# 1) Anexe muse-upload-pack.zip (ou os 5 arquivos listados em MUSE_PROMPT.md) no chat do Muse
-# 2) Cole o Prompt-Base de MUSE_PROMPT.md e peça os lotes (1 por vez)
-# 3) Ao baixar pluma-health-bench-batches.zip do Muse, importe e valide em um comando:
-python import_muse_zip.py C:\\Users\\lucas\\Downloads\\pluma-health-bench-batches.zip
+# Listar ambientes compilados a partir do repositório pluma-health
+bun run benchmark:ai --external-dataset <caminho-dos-lotes> --list
 
-# 4) Commite e suba os novos lotes validados:
-git add batches/ manifest.json SUMMARY.md
-git commit -m "feat(bench): add Muse batches"
-git push
+# Rodar contra um endpoint OpenAI-compatible local
+bun run benchmark:ai \\
+  --external-dataset <caminho-dos-lotes> \\
+  --base-url http://127.0.0.1:11234/v1 \\
+  --model <id-do-modelo> \\
+  --report <caminho-do-relatorio.json>
 \`\`\`
-
-## 2. Rodar o benchmark contra seus LLMs locais
-
-A partir da pasta \`C:\\dev\\projects\\pluma-health\`:
-
-\`\`\`bash
-# Listar ambientes compilados sem chamar nenhum modelo
-bun run benchmark:ai --external-dataset ../pluma-health-bench/batches --list
-
-# Testar com o starter agora mesmo (antes mesmo dos primeiros lotes do Muse)
-bun run benchmark:ai --external-dataset ../pluma-health-bench/examples/starter.jsonl --list
-
-# Rodar contra um LLM local (OpenAI-compatible)
-bun run benchmark:ai \\
-  --external-dataset ../pluma-health-bench/batches \\
-  --base-url http://127.0.0.1:11234/v1 \\
-  --model meu-modelo-local \\
-  --report ../pluma-health-bench/reports/model-a.json
-
-# Rodar apenas o held-out privado (avaliação cega)
-bun run benchmark:ai \\
-  --external-dataset ../pluma-health-bench/batches \\
-  --corpus heldout \\
-  --base-url http://127.0.0.1:11234/v1 \\
-  --model meu-modelo-local \\
-  --report ../pluma-health-bench/reports/model-a-heldout.json
-
-# Incluir o modelo de decisão D1 (score-routing, d1-decision e opcionalmente rx_selector)
-bun run benchmark:ai \\
-  --external-dataset ../pluma-health-bench/batches \\
-  --base-url http://127.0.0.1:11234/v1 \\
-  --model meu-modelo-local \\
-  --decision-url http://127.0.0.1:11235 \\
-  --decision-rx
-
-# Comparar dois modelos locais nos mesmos casos pareados
-bun run benchmark:ai \\
-  --compare ../pluma-health-bench/reports/model-a.json \\
-  --compare ../pluma-health-bench/reports/model-b.json
-\`\`\`
-
-## 3. Como expandir quando o \`pluma-health\` ganhar novas funcionalidades
-
-1. **Novos protocolos Rx, calculadoras MedCalc ou tipos de documento:**
-   No \`pluma-health\`, execute:
-   \`\`\`bash
-   bun run benchmark:export-kit --out ../pluma-health-bench
-   \`\`\`
-   Depois rode \`python import_muse_zip.py --build-upload-pack\` aqui no \`pluma-health-bench\`. Isso atualiza \`catalogs.json\`, \`CONTEXT_PACK.md\`, \`validate_dataset.py\` e o pacote do Muse **sem alterar nada em \`batches/\`**.
-2. **Expansão do modelo de decisão D1 (\`d1-2B\`):**
-   Adicione itens \`noul\`, \`choice\` ou \`score\` em \`tasks.d1Decisions\`. Quando \`--decision-url\` não for passado, eles são ignorados sem erro; quando o D1 entrar no ar, ativam imediatamente (inclusive \`--decision-rx\`).
-3. **Novos módulos de IA (ex.: \`scribeClaims\`, síntese longitudinal, OCR):**
-   Salve metadados futuros em \`tasks.extensions\` sem quebrar lotes antigos e registre um novo \`ExternalTaskAdapter\` em \`pluma-health/tooling/ai-benchmark/external-dataset.ts\`.
 `;
   writeFileSync(join(targetDir, "README.md"), readmeMd, "utf8");
 
