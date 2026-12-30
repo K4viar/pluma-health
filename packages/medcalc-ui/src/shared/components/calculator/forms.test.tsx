@@ -337,6 +337,14 @@ describe("calculator form parsing and status contracts", () => {
     expect(qtcBoth.fieldErrors["rrMs"]).toContain("não ambos");
 
     // Bilirubin: zero valid (parity with Lean & Android), max 60 mg/dL, max 359 h, ambiguous thousands rejected
+    for (const raw of ["1e-999", "-1e-999", "0,1e-999", ".1e-999"]) {
+      expect(parseBilirubinValue(raw).value).toBeNull();
+      expect(parseBilirubinAgeHours(raw).value).toBeNull();
+      expect(parseBilirubinIntegerInput(raw, "Idade", { min: 0 }).value).toBeNull();
+    }
+    expect(parseBilirubinValue("0e-999")).toEqual({ value: 0 });
+    expect(parseBilirubinAgeHours("0,0e-999")).toEqual({ value: 0 });
+    expect(parseBilirubinValue("5e-324")).toEqual({ value: Number.MIN_VALUE });
     expect(parseBilirubinValue("0")).toEqual({ value: 0 });
     expect(parseBilirubinValue("12,5")).toEqual({ value: 12.5 });
     expect(parseBilirubinValue("60.1").value).toBeNull();

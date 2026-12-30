@@ -6,6 +6,8 @@ export function parseFiniteNumber(raw: string): number | null {
   if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(normalized)) return null;
 
   const value = Number(normalized);
+  // A nonzero mantissa that underflows is not a measured zero.
+  if (value === 0 && /^[+-]?[0.]*[1-9]/u.test(normalized)) return null;
   return Number.isFinite(value) ? value : null;
 }
 
