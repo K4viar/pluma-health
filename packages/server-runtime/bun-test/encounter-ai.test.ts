@@ -426,6 +426,11 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
         .join("\n");
       expect(wire).toContain("[PII_NAME_1] apresenta tosse");
       expect(wire).toContain("Referência interna: [PII_MRN_1]");
+      expect(wire).toContain("Idade: 80 anos");
+      expect(wire).toContain("Sexo: masculino");
+      expect(wire).toContain("Gestante: não");
+      expect(wire).toContain("Creatinina instável: não");
+      expect(wire).toContain("Terapia renal substitutiva: não");
       expect(wire).toContain("FC: 72 bpm");
       expect(wire).toContain("Peso: 54 kg");
       expect(wire).toContain("Creatinina: 1.1 mg/dL");
@@ -433,6 +438,8 @@ test("an active encounter sends new measurements to Cloud ZDR without patient id
         patientId,
         encounterId,
         vitalId,
+        "1950-01-01",
+        "93541134780",
         "patientId",
         "consultationId",
         "takenAt",

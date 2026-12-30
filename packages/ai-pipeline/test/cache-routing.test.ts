@@ -6,7 +6,10 @@ import {
   createLocalPrefixFetch,
   documentPrefixHint,
   incrementalEvidencePrefixHint,
+  makeLocalPrefixCapabilityCache,
+  rxPrefixHint,
   scorePrefixHint,
+  semanticPrefixHint,
 } from "../src/local-prefix-cache";
 
 const provider: CloudZdrProvider = {
@@ -388,4 +391,164 @@ test("disabled explicit prefix pinning forwards the original request without pro
     body: JSON.stringify(body),
   });
   expect(calls).toEqual([{ url: local.baseUrl + "/chat/completions", body }]);
+});
+
+test("Strata Qwen4 family and attachment-free document, semantic, and Rx prefixes are pinned at exact shared boundaries", async () => {
+  const longText = "Anotação clínica detalhada do paciente com medicações e exames. 🩺 ".repeat(50);
+  const docDraft = {
+    model: "qwen4-test",
+    messages: [
+      { role: "system", content: "Clinical document policy" },
+      {
+        role: "user",
+        content: JSON.stringify({
+          contextoLocal: { fontes: [{ numero: 1, trecho: longText }], preferencias: [] },
+          historico: [],
+          anexos: [],
+          solicitacao: "Redija relatório especializado.",
+          etapa: "rascunho",
+        }),
+      },
+    ],
+  };
+  const docReview = {
+    model: "qwen4-test",
+    messages: [
+      docDraft.messages[0]!,
+      {
+        role: "user",
+        content: JSON.stringify({
+          contextoLocal: { fontes: [{ numero: 1, trecho: longText }], preferencias: [] },
+          historico: [],
+          anexos: [],
+          solicitacao: "Redija atestado de afastamento.",
+          etapa: "revisao",
+          rascunho: { text: "Rascunho", sourceNumbers: [1] },
+        }),
+      },
+    ],
+  };
+  const docHint = documentPrefixHint(docDraft)!;
+  expect(docHint).toBeDefined();
+  expect(documentPrefixHint(docReview)).toEqual(docHint);
+  expect(Array.from(docDraft.messages[1]!.content).slice(0, docHint.chars).join("")).toBe(
+    Array.from(docReview.messages[1]!.content).slice(0, docHint.chars).join(""),
+  );
+
+  const semBase = {
+    estilo: "Objetivo",
+    documento: "Evolução clínica",
+    campos: [{ id: 1, label: "Conduta", instruction: "Descreva a conduta" }],
+    fontes: [{ id: 1, tipo: "manual_note", titulo: "Nota", texto: longText }],
+  };
+  const semDraft = {
+    model: "qwen4-test",
+    messages: [
+      { role: "system", content: "Shared semantic system" },
+      { role: "user", content: JSON.stringify({ ...semBase, etapa: "rascunho" }) },
+    ],
+  };
+  const semVerify = {
+    model: "qwen4-test",
+    messages: [
+      { role: "system", content: "Shared semantic system" },
+      {
+        role: "user",
+        content: JSON.stringify({ ...semBase, etapa: "verificacao", rascunhos: [{ id: 1 }] }),
+      },
+    ],
+  };
+  const semHint = semanticPrefixHint(semDraft)!;
+  expect(semHint).toBeDefined();
+  expect(semanticPrefixHint(semVerify)).toEqual(semHint);
+  expect(Array.from(semDraft.messages[1]!.content).slice(0, semHint.chars).join("")).toBe(
+    Array.from(semVerify.messages[1]!.content).slice(0, semHint.chars).join(""),
+  );
+
+  const rxStage1 = {
+    model: "qwen4-test",
+    messages: [
+      { role: "system", content: "Roteador de protocolos de prescrição clínica. Dados." },
+      { role: "user", content: `${longText}\nTarefa: Selecione IDs de grupos.\nCatálogo: []` },
+    ],
+  };
+  const rxStage2 = {
+    model: "qwen4-test",
+    messages: [
+      { role: "system", content: "Roteador de protocolos de prescrição clínica. Dados." },
+      {
+        role: "user",
+        content: `${longText}\nTarefa: Selecione protocolos.\nCatálogo: [{"id":"a"}]`,
+      },
+    ],
+  };
+  const rxHint = rxPrefixHint(rxStage1)!;
+  expect(rxHint).toEqual({ message: 1, chars: Array.from(longText).length });
+  expect(rxPrefixHint(rxStage2)).toEqual(rxHint);
+
+  const forwarded: unknown[] = [];
+  const qwenConfig: LocalProvider = {
+    kind: "local",
+    baseUrl: "http://127.0.0.1:8080/v1",
+    model: "qwen4-test",
+  };
+  const transport = createLocalPrefixFetch(qwenConfig, 10_000, async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.endsWith("/health")) {
+      return Response.json({ service: "strata", family: "qwen4", model: "qwen4-test" });
+    }
+    forwarded.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+    return Response.json({ ok: true });
+  });
+  for (const req of [docDraft, semDraft, rxStage1]) {
+    // eslint-disable-next-line no-await-in-loop -- Sequential calls verify shared /health probe caching.
+    await transport(qwenConfig.baseUrl + "/chat/completions", {
+      method: "POST",
+      body: JSON.stringify(req),
+    });
+  }
+  expect(forwarded).toEqual([
+    { ...docDraft, strata_prefix: docHint },
+    { ...semDraft, strata_prefix: semHint },
+    { ...rxStage1, strata_prefix: rxHint },
+  ]);
+
+  // Non-2xx /health failures are negative-cached for 5 s and shared across transports via capabilityCache.
+  const sharedCache = makeLocalPrefixCapabilityCache();
+  let failedHealthCalls = 0;
+  const failingFetcher = async (input: Parameters<typeof fetch>[0]) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.endsWith("/health")) {
+      failedHealthCalls++;
+      return new Response("service unavailable", { status: 503 });
+    }
+    return Response.json({ ok: true });
+  };
+  const firstTransport = createLocalPrefixFetch(
+    qwenConfig,
+    10_000,
+    failingFetcher,
+    undefined,
+    false,
+    true,
+    sharedCache,
+  );
+  const secondTransport = createLocalPrefixFetch(
+    qwenConfig,
+    10_000,
+    failingFetcher,
+    undefined,
+    false,
+    true,
+    sharedCache,
+  );
+  await firstTransport(qwenConfig.baseUrl + "/chat/completions", {
+    method: "POST",
+    body: JSON.stringify(docDraft),
+  });
+  await secondTransport(qwenConfig.baseUrl + "/chat/completions", {
+    method: "POST",
+    body: JSON.stringify(docDraft),
+  });
+  expect(failedHealthCalls).toBe(1);
 });

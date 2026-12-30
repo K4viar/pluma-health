@@ -96,7 +96,10 @@ test("mock dry-run exercises all 10 capability groups including document-rewrite
           }),
         );
       }
-      if (serialized.includes("Etapa 1: produza um rascunho")) {
+      if (
+        serialized.includes('\\"etapa\\":\\"rascunho\\"') &&
+        serialized.includes('\\"campos\\":')
+      ) {
         const count = serialized.includes("Evolução clínica") ? cases[0]!.fields.length : 1;
         return reply(
           JSON.stringify({
@@ -109,7 +112,7 @@ test("mock dry-run exercises all 10 capability groups including document-rewrite
           }),
         );
       }
-      if (serialized.includes("Etapa 2: audite semanticamente")) {
+      if (serialized.includes('\\"etapa\\":\\"verificacao\\"')) {
         const count = serialized.includes("Evolução clínica") ? cases[0]!.fields.length : 1;
         return reply(
           JSON.stringify({

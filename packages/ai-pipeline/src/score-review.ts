@@ -9,6 +9,9 @@ import { acousticSources, scoreEvidenceRef, type ScoreSource } from "./acoustic-
 import { acousticClause, reviewedAcousticClause, validateAcousticReview } from "./acoustic-review";
 import {
   createScoreEvidenceTextIndex,
+  hasContextualQualifier,
+  identifiesScoreClause,
+  normalizeQualifierText,
   type ScoreEvidenceTextIndex,
   type scoreEvidenceRules,
   supportsScoreEvidence,
@@ -28,7 +31,8 @@ function observations(
   index: ScoreEvidenceTextIndex = createScoreEvidenceTextIndex(),
 ) {
   const matches: { value: JsonValue; excerpt: string; source: ScoreSource }[] = [];
-  const choices: JsonValue[] = [true, false];
+  const acceptsBoolean = rules.some(({ rule }) => rule.type === "boolean");
+  const choices: JsonValue[] = acceptsBoolean ? [true, false] : [];
   const units = new Set<string>();
   for (const { terms, rule } of rules) {
     for (const [key, part] of fieldSchemas(rule)) {
@@ -48,10 +52,15 @@ function observations(
     if (Array.isArray(rule.enum))
       choices.push(...rule.enum.filter((item): item is string => typeof item === "string"));
   }
+  const uniqueChoices = [...new Set(choices)];
   for (const { excerpt, numbers } of index(text)) {
-    const measured = numbers.flatMap((value) => Array.from(units, (unit) => ({ value, unit })));
-    for (const value of new Set([...choices, ...numbers, ...measured])) {
-      if (supportsScoreEvidence(spec, field, rules, value, excerpt, text, index))
+    if (hasContextualQualifier(excerpt)) continue;
+    const uniqueNumbers = [...new Set(numbers)];
+    const measured = uniqueNumbers.flatMap((value) =>
+      Array.from(units, (unit) => ({ value, unit })),
+    );
+    for (const value of [...new Set([...uniqueChoices, ...uniqueNumbers]), ...measured]) {
+      if (identifiesScoreClause(spec, field, rules, value, excerpt))
         matches.push({ value, excerpt, source });
     }
   }
@@ -66,36 +75,100 @@ function sameObservationTime(a: string, b: string) {
   return Date.parse(a) === Date.parse(b);
 }
 
-const contextualAttributionOrRecency =
-  /\b(?:terceir[oa]s?|outra pessoa|nao (?:e |pertence a[o]? )?d[eo] paciente|pertence a[o]?|historia familiar|antecedente familiar|exame propri[oa]|(?:exame|resultado|valor|dado|relato)s? d[aeo] (?:mae|pai|irma|irmao|filh[oa]|espos[oa]|marido|conjuge|acompanhante|vizinh[oa]|familiar)|(?:mae|pai|irma|irmao|filh[oa]|espos[oa]|marido|conjuge|acompanhante|vizinh[oa]|familiar)(?:\s*[:=]|\b[^.;\n]{0,40}\b(?:teve|tinha|tem|apresenta|apresentou|trouxe|com|fez|relata|relatou))|desatualizad[oa]s?|antig[oa]s?|anterior(?:es|mente)?|ano passado|mes passado|ha \d+ (?:anos|meses)|nao (?:e |esta )?atual|desconsiderar|nao usar|aguard(?:ando|ar) nova coleta|pendente nova coleta|repetir exame|erro laboratorial|amostra hemolisada|hemolise|coleta incorreta|hipotese|hipotetic[oa]|exemplo|meta de|alvo de|valor de referencia|limite de referencia|suponha)(?![a-z0-9])/u;
+const nonManualWholeSourceHeader =
+  /^(?:exame|resultado|laudo|registro|valor|dado|medida|afericao)s?\s+(?:d[aeo]\s+\w+|antig[oa]s?|anterior(?:es)?|desatualizad[oa]s?)|^(?:hipotese\s*:|hipotetic[oa]|suponha|exemplo\s*:|desconsiderar|nao (?:e |pertence a[o]? )?d[eo] paciente|exame do acompanhante)|\bdesconsiderar\b/u;
 
-function hasContextualQualifier(text: string) {
-  return contextualAttributionOrRecency.test(
-    text
-      .normalize("NFKD")
-      .replace(/\p{Diacritic}/gu, "")
-      .toLowerCase()
-      .replace(/\s+/gu, " "),
+const manualLeadingQualifierHeader =
+  /^(?:(?:resultado|laudo)\s+(?:antig[oa]|desatualizad[oa])|exame do acompanhante|nao (?:e |pertence a[o]? )?d[eo] paciente)\.?$|^(?:hipotese\s*:|hipotetic[oa]|suponha|exemplo\s*:)/u;
+
+function sourceHasWholeSourceQualifier(source: ScoreSource, index: ScoreEvidenceTextIndex) {
+  const clauses = index(source.text);
+  if (!clauses.length) return false;
+  if (clauses.every(({ excerpt }) => hasContextualQualifier(excerpt))) return true;
+  if (source.sourceKind === "manual_note" || source.sourceKind === "clinician_input") {
+    const first = clauses[0]!.excerpt;
+    return (
+      hasContextualQualifier(first) &&
+      manualLeadingQualifierHeader.test(normalizeQualifierText(first))
+    );
+  }
+  return clauses.some(
+    ({ excerpt }) =>
+      hasContextualQualifier(excerpt) &&
+      nonManualWholeSourceHeader.test(normalizeQualifierText(excerpt)),
   );
 }
 
-function eligibleScoreSources(sources: readonly ScoreSource[]) {
+const SPECIFIC_LAB_ANALYTES =
+  /\b(?:hba1c|hemoglobina glicada|creatinina|ureia|bun|sodio|potassio|calcio|glicemia|glicose|hemoglobina|hematocrito|plaquetas?|leucocitos?|bilirrubina|albumina|inr|rni|troponina|colesterol|ldl|hdl|triglicerideos|tgo|tgp|ast|alt|pcr|tsh|ferritina|lactato|gasometria|pao2|urina|urocultura|fezes|coprocultura|escarro|biopsia|ecg|holter|tomografia|raio-x)\b/u;
+
+function manualInvalidatesField(
+  manualNotes: readonly ScoreSource[],
+  field: string,
+  fieldRules: NonNullable<ReturnType<Rules["get"]>>,
+  sourceKind: ScoreSource["sourceKind"],
+  index: ScoreEvidenceTextIndex,
+) {
+  const labels = new Set<string>(
+    fieldRules.flatMap(({ terms }) =>
+      [...terms.labels, ...terms.observations].filter((label) => label.length >= 2),
+    ),
+  );
+  // Add common clinical short forms for field-targeted lab/vital invalidation
+  if (/hba1c/iu.test(field)) labels.add("hba1c");
+  if (/creatinine/iu.test(field)) labels.add("creatinina");
+  if (/cholesterol|ldl|hdl|triglyceride/iu.test(field)) {
+    labels.add("colesterol");
+    labels.add("ldl");
+    labels.add("hdl");
+    labels.add("triglicerideos");
+    labels.add("perfil lipidico");
+  }
+  if (/systolic|diastolic|bp/iu.test(field)) {
+    labels.add("pressao arterial");
+    labels.add("pas");
+    labels.add("pad");
+  }
+  const labelPatterns = [...labels].map(
+    (label) => new RegExp(`(?<![a-z0-9])${RegExp.escape(label)}(?![a-z0-9])`, "u"),
+  );
+  for (const note of manualNotes) {
+    for (const { excerpt } of index(note.text)) {
+      if (!hasContextualQualifier(excerpt)) continue;
+      const norm = normalizeQualifierText(excerpt);
+      if (labelPatterns.some((pattern) => pattern.test(norm))) return true;
+      // Generic encounter-wide lab invalidation applies only to lab_result sources
+      // and only when no other specific lab analyte is named.
+      if (
+        sourceKind === "lab_result" &&
+        /\b(?:exames?|resultados?|coletas?|amostra)\b/u.test(norm) &&
+        /\b(?:desatualizad[oa]s?|aguard(?:ando|ar) nova coleta|pendente nova coleta|repetir exame|hemolisad[oa]|hemolise|coleta incorreta|erro laboratorial)\b/u.test(
+          norm,
+        ) &&
+        !SPECIFIC_LAB_ANALYTES.test(norm)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function eligibleScoreSources(sources: readonly ScoreSource[], index: ScoreEvidenceTextIndex) {
   const manual = sources.filter(
     ({ sourceKind }) => sourceKind === "manual_note" || sourceKind === "clinician_input",
   );
-  const manualSignalsQualifier = manual.some((source) => hasContextualQualifier(source.text));
-  const cleanManual = manual.filter((source) => !hasContextualQualifier(source.text));
-  const cleanStructured = manualSignalsQualifier
-    ? []
-    : sources.filter(
-        ({ sourceKind, text, exactScoreEvidence }) =>
-          exactScoreEvidence !== false &&
-          (sourceKind === "lab_result" ||
-            sourceKind === "vital_sign" ||
-            sourceKind === "structured_chart") &&
-          !hasContextualQualifier(text),
-      );
+  const cleanManual = manual.filter((source) => !sourceHasWholeSourceQualifier(source, index));
+  const cleanStructured = sources.filter(
+    (source) =>
+      source.exactScoreEvidence !== false &&
+      (source.sourceKind === "lab_result" ||
+        source.sourceKind === "vital_sign" ||
+        source.sourceKind === "structured_chart") &&
+      !sourceHasWholeSourceQualifier(source, index),
+  );
   return {
+    allManual: manual,
     manual: cleanManual,
     structured: cleanStructured,
     eligible: [
@@ -103,7 +176,7 @@ function eligibleScoreSources(sources: readonly ScoreSource[]) {
       ...cleanStructured,
       ...sources.filter(
         (source) =>
-          source.sourceKind === "audio_transcript" && !hasContextualQualifier(source.text),
+          source.sourceKind === "audio_transcript" && !sourceHasWholeSourceQualifier(source, index),
       ),
     ],
   };
@@ -111,32 +184,39 @@ function eligibleScoreSources(sources: readonly ScoreSource[]) {
 
 /** Recover explicit, validated observations from authoritative notes and structured clinical records.
  * Ambiguous same-authority observations must remain missing until reviewed.
- * Skip heuristic recovery when source or manual context signals third-party, outdated, or hypothetical data.
+ * Skip heuristic recovery when source or manual context invalidates the specific field or source.
  */
 function reconcileExplicitClinicianFields(
   spec: LeanCalculatorCatalogEntry,
   rules: Rules,
-  sources: readonly ScoreSource[],
+  eligibleSources: ReturnType<typeof eligibleScoreSources>,
   known: Map<string, Observed>,
   index: ScoreEvidenceTextIndex,
 ) {
-  const {
-    manual: cleanManual,
-    structured: cleanStructured,
-    eligible,
-  } = eligibleScoreSources(sources);
+  const { allManual, manual: cleanManual, structured: cleanStructured, eligible } = eligibleSources;
   const ineligibleFields = new Set<string>();
   // The same source admission policy applies to explicit model selections and
   // to deterministic recovery. A literal quotation is not enough to establish
-  // clinical applicability when the source has been invalidated.
+  // clinical applicability when the source or field has been invalidated.
   for (const [field, observation] of known) {
-    if (
-      !eligible.some(
-        (source) =>
-          source.sourceKind === observation.evidence.sourceKind &&
-          source.sourceId === observation.evidence.sourceId,
-      )
-    ) {
+    const fieldRules = rules.get(field);
+    const matchedSource = eligible.find(
+      (source) =>
+        source.sourceKind === observation.evidence.sourceKind &&
+        source.sourceId === observation.evidence.sourceId,
+    );
+    const excerptInvalid =
+      Boolean(observation.evidence.excerpt) &&
+      hasContextualQualifier(observation.evidence.excerpt!);
+    const isStructured =
+      observation.evidence.sourceKind === "lab_result" ||
+      observation.evidence.sourceKind === "vital_sign" ||
+      observation.evidence.sourceKind === "structured_chart";
+    const invalidatedByManual =
+      isStructured &&
+      fieldRules !== undefined &&
+      manualInvalidatesField(allManual, field, fieldRules, observation.evidence.sourceKind, index);
+    if (!matchedSource || excerptInvalid || invalidatedByManual) {
       known.delete(field);
       ineligibleFields.add(field);
     }
@@ -147,9 +227,12 @@ function reconcileExplicitClinicianFields(
     );
     const hits = manualHits.length
       ? manualHits
-      : cleanStructured.flatMap((source) =>
-          observations(spec, field, fieldRules, source, source.text, index),
-        );
+      : cleanStructured
+          .filter(
+            (source) =>
+              !manualInvalidatesField(allManual, field, fieldRules, source.sourceKind, index),
+          )
+          .flatMap((source) => observations(spec, field, fieldRules, source, source.text, index));
     const first = hits[0];
     if (!first) continue;
     if (hits.some((hit) => !sameValue(hit.value, first.value))) {
@@ -214,10 +297,21 @@ export function reviewScoreExtraction(
   },
   index: ScoreEvidenceTextIndex = createScoreEvidenceTextIndex(),
 ) {
-  const ineligibleFields = reconcileExplicitClinicianFields(spec, rules, sources, known, index);
+  const eligibleSources = eligibleScoreSources(sources, index);
+  const ineligibleFields = reconcileExplicitClinicianFields(
+    spec,
+    rules,
+    eligibleSources,
+    known,
+    index,
+  );
   const context = acousticSources(sources);
   if (!context.turns.length)
     return { pendingReview: [], resolvedByDoctorNoteIds: [], ineligibleFields };
+  const hybridOptions = { mode: "hybrid" as const, allRules: rules };
+  const higherPrioritySources = eligibleSources.eligible.filter(
+    ({ sourceKind }) => sourceKind !== "audio_transcript",
+  );
   const passages = context.turns.flatMap(
     (source) =>
       source.uncertainties
@@ -257,9 +351,28 @@ export function reviewScoreExtraction(
         if (observed.evidence.sourceId !== source.sourceId) return false;
         const value = observed.state === "Confirmed" ? observed.value : false;
         return (
-          supportsScoreEvidence(spec, field, fieldRules, value, original, original) &&
+          supportsScoreEvidence(
+            spec,
+            field,
+            fieldRules,
+            value,
+            original,
+            original,
+            index,
+            hybridOptions,
+          ) &&
           alternatives.some(
-            (clause) => !supportsScoreEvidence(spec, field, fieldRules, value, clause, clause),
+            (clause) =>
+              !supportsScoreEvidence(
+                spec,
+                field,
+                fieldRules,
+                value,
+                clause,
+                clause,
+                index,
+                hybridOptions,
+              ),
           )
         );
       }
@@ -279,8 +392,19 @@ export function reviewScoreExtraction(
       });
     });
     if (!matchingAudio.length && !reported.length) continue;
-    const higherPriority = eligibleScoreSources(sources)
-      .eligible.filter(({ sourceKind }) => sourceKind !== "audio_transcript")
+    const higherPriority = higherPrioritySources
+      .filter(
+        (source) =>
+          source.sourceKind === "manual_note" ||
+          source.sourceKind === "clinician_input" ||
+          !manualInvalidatesField(
+            eligibleSources.allManual,
+            field,
+            fieldRules,
+            source.sourceKind,
+            index,
+          ),
+      )
       .flatMap((source) => observations(spec, field, fieldRules, source, source.text, index));
     const priority = higherPriority.filter(
       ({ source }) =>
@@ -392,11 +516,30 @@ export function resolvedScoreFields(
       )
         return null;
       const observed = previous.state === "Confirmed" ? previous.value : false;
+      const hybridOptions = { mode: "hybrid" as const, allRules: rules };
       if (
         previous.state !== "Missing" &&
         previous.evidence.sourceId === source.sourceId &&
-        supportsScoreEvidence(spec, field, fieldRules, observed, before, before) &&
-        !supportsScoreEvidence(spec, field, fieldRules, observed, after, after)
+        supportsScoreEvidence(
+          spec,
+          field,
+          fieldRules,
+          observed,
+          before,
+          before,
+          undefined,
+          hybridOptions,
+        ) &&
+        !supportsScoreEvidence(
+          spec,
+          field,
+          fieldRules,
+          observed,
+          after,
+          after,
+          undefined,
+          hybridOptions,
+        )
       )
         return null;
     }
