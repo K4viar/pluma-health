@@ -110,7 +110,9 @@ test("native calculator tool propagates typed execute failures without masking t
     }
   }
 
-  const missingToolCall = new MockLanguageModelV4({ doGenerate: [make("sem ferramenta")] });
+  const missingToolCall = new MockLanguageModelV4({
+    doGenerate: [make("sem ferramenta"), make("ainda sem ferramenta")],
+  });
   const missingExit = await Effect.runPromiseExit(
     requestCalculatorTool(
       missingToolCall,
@@ -126,4 +128,41 @@ test("native calculator tool propagates typed execute failures without masking t
     expect(error._tag).toBe("Success");
     if (error._tag === "Success") expect(error.success).toBeInstanceOf(AiPipelineError);
   }
+});
+
+test("native calculator tool performs one bounded schema-repair retry and preserves typed execute failures without retrying", async () => {
+  const repaired = new MockLanguageModelV4({
+    doGenerate: [
+      {
+        ...make(""),
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "calc-bad",
+            toolName: "calcular",
+            input: '{"value":"not-an-int"}',
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+      },
+      {
+        ...make(""),
+        content: [
+          { type: "tool-call", toolCallId: "calc-ok", toolName: "calcular", input: '{"value":7}' },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+      },
+    ],
+  });
+  const value = await Effect.runPromise(
+    requestCalculatorTool(
+      repaired,
+      Schema.Struct({ value: Schema.Int }),
+      "Use the tool.",
+      "Value 7.",
+      ({ value: n }) => Effect.succeed(n * 3),
+    ),
+  );
+  expect(value).toBe(21);
+  expect(repaired.doGenerateCalls).toHaveLength(2);
 });

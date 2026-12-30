@@ -158,8 +158,7 @@ function chartContext(
   const contextPii: AssistantContext["contextPii"] = { clinicianNames: [repo.context.actor.name] };
   const sources: AssistantCitation[] = [];
   const semanticSources: SemanticSource[] = [];
-  if (!patient)
-    return { labSource: null, sources, contextPii, ...(semantic && { semanticSources }) };
+  if (!patient) return { labSource: null, sources, contextPii, semanticSources };
   const add = (
     sourceKind: AssistantCitation["sourceKind"],
     sourceId: string,
@@ -170,7 +169,7 @@ function chartContext(
   ) => {
     if (!excerpt.trim()) return;
     sources.push({ sourceKind, sourceId, title, excerpt: excerpt.slice(0, 5000) });
-    if (semantic && sourceKind === "chart")
+    if (sourceKind === "chart")
       semanticSources.push({
         title,
         text: excerpt,
@@ -207,7 +206,7 @@ function chartContext(
         `Trecho da transcrição (${turn.speaker}, ${turn.recordedAt})`,
         reviewedTurnText(turn),
       );
-    if (semantic) semanticSources.push(...turns.map(semanticTranscriptSource));
+    semanticSources.push(...turns.map(semanticTranscriptSource));
   }
   const summary = repo.structured.summary(patient.id);
   if (summary)
@@ -272,7 +271,7 @@ function chartContext(
     sources,
     labSource: labReceipt(repo.context, patient.id, timeline),
     contextPii: patientPii(repo, patient),
-    ...(semantic && { semanticSources }),
+    semanticSources,
   };
 }
 

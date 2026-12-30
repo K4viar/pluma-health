@@ -139,8 +139,37 @@ const uncertainNote =
   /\b(?:duvida|talvez|possivel|suspeita|avaliar se|considerar|investigar|confirmar se)\b/u;
 const functionWord =
   /^(?:a|o|as|os|um|uma|e|em|de|do|da|dos|das|por|com|para|que|se|ao|isso|mais|mesmo)$/u;
+const genericDoseAnchor =
+  /^(?:dose|doses|valor|valores|comprimido|comprimidos|capsula|capsulas|gota|gotas|vezes|dia|dias|hora|horas|noite|manha|tarde|atual|atualizada|confirmada|confirmado|mantida|mantido|prescrita|prescrito|receita|uso|usar|toma|tomar|tomando|iniciar|iniciado|aumentar|reduzir|passar|para|com|de|em)$/u;
 const historical =
-  /\b(?:previo|previa|antigamente|anteriormente|suspenso|suspensa|suspendeu|suspender|planeja|planejado)\b/u;
+  /\b(?:previo|previa|previamente|antigamente|anteriormente|usava|tomava|suspenso|suspensa|suspendeu|suspender|planeja|planejado)\b/u;
+
+function anchorBeforeQuantity(text: string, quantityTerm: string): string | undefined {
+  const tokens = text.split(" ").filter(Boolean);
+  const qtyTokens = quantityTerm.split(" ").filter(Boolean);
+  if (!qtyTokens.length) return undefined;
+  for (let i = 1; i <= tokens.length - qtyTokens.length; i++) {
+    let matches = true;
+    for (let j = 0; j < qtyTokens.length; j++) {
+      if (tokens[i + j] !== qtyTokens[j]) {
+        matches = false;
+        break;
+      }
+    }
+    if (!matches) continue;
+    const prev = tokens[i - 1]!;
+    if (
+      prev.length >= 4 &&
+      !numeric.test(prev) &&
+      !unit.test(prev) &&
+      !functionWord.test(prev) &&
+      !genericDoseAnchor.test(prev)
+    ) {
+      return prev;
+    }
+  }
+  return undefined;
+}
 
 function clauses(text: string) {
   return text
@@ -149,9 +178,60 @@ function clauses(text: string) {
     .filter(Boolean);
 }
 
+function subclauses(text: string) {
+  return text
+    .split(/(?<!\d),(?!\d)/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function localAcousticSubclause(
+  turn: AcousticTurn,
+  span: AcousticUncertainty,
+  replacement?: string,
+) {
+  const clause = clauseBounds(turn, span);
+  const at = location(turn, span);
+  if (!clause || !at) return acousticClause(turn, span, replacement);
+  const chars = Array.from(turn.text);
+  const raw = chars.slice(clause[0], clause[1]).join("");
+  const relStart = at[0] - clause[0];
+  const relEnd = at[1] - clause[0];
+  const rawChars = Array.from(raw);
+  let start = 0;
+  let end = rawChars.length;
+  for (let i = relStart - 1; i >= 0; i--) {
+    if (
+      rawChars[i] === "," &&
+      !(/\d/u.test(rawChars[i - 1] ?? "") && /\d/u.test(rawChars[i + 1] ?? ""))
+    ) {
+      start = i + 1;
+      break;
+    }
+  }
+  for (let i = relEnd; i < rawChars.length; i++) {
+    if (
+      rawChars[i] === "," &&
+      !(/\d/u.test(rawChars[i - 1] ?? "") && /\d/u.test(rawChars[i + 1] ?? ""))
+    ) {
+      end = i;
+      break;
+    }
+  }
+  if (replacement === undefined) return rawChars.slice(start, end).join("").trim();
+  return [
+    rawChars.slice(start, relStart).join(""),
+    replacement,
+    rawChars.slice(relEnd, end).join(""),
+  ]
+    .join("")
+    .trim();
+}
+
 function verifyNote(turn: AcousticTurn, span: AcousticUncertainty, notes: readonly string[]) {
   const source = claim(acousticClause(turn, span));
   if (!source) return undefined;
+  const localSource = claim(localAcousticSubclause(turn, span));
   const matches = new Map<string, string>();
   const contradictory = new Set<string>();
   const candidates = new Set(choices(span));
@@ -174,6 +254,7 @@ function verifyNote(turn: AcousticTurn, span: AcousticUncertainty, notes: readon
     const term = claim(candidate);
     if (functionWord.test(term)) continue;
     const corrected = claim(acousticClause(turn, span, candidate));
+    const localCorrected = claim(localAcousticSubclause(turn, span, candidate));
     const doseInSource = dose.exec(source)?.[0];
     const quantity = numeric.test(term) || unit.test(term);
     const otherWords = claim(acousticClause(turn, span, "")).split(" ");
@@ -186,11 +267,40 @@ function verifyNote(turn: AcousticTurn, span: AcousticUncertainty, notes: readon
     )
       continue;
     const expectedUnit =
+      localCorrected.split(" ").find((word) => unit.test(word)) ??
       corrected.split(" ").find((word) => unit.test(word)) ??
       source.split(" ").find((word) => unit.test(word));
+    const anchor = quantity ? anchorBeforeQuantity(localCorrected, term) : undefined;
     for (const note of notes) {
       const words = claim(note);
       const exactClaim = corrected !== term && contains(words, corrected);
+      const matchingNotePart =
+        quantity && anchor !== undefined
+          ? subclauses(note)
+              .map(claim)
+              .find(
+                (part) =>
+                  contains(part, anchor + " " + term) &&
+                  !Array.from(candidates).some((other) => {
+                    const otherTerm = claim(other);
+                    return otherTerm !== term && contains(part, anchor + " " + otherTerm);
+                  }),
+              )
+          : undefined;
+      const sameAnchorQuantity =
+        matchingNotePart !== undefined &&
+        (expectedUnit === undefined || contains(matchingNotePart, expectedUnit)) &&
+        nonPatient.test(matchingNotePart) === nonPatient.test(localSource) &&
+        historical.test(matchingNotePart) === historical.test(localSource) &&
+        !uncertainNote.test(matchingNotePart);
+      if (sameAnchorQuantity) {
+        if (negative.test(matchingNotePart) !== negative.test(localCorrected)) {
+          contradictory.add(candidate);
+          continue;
+        }
+        matches.set(candidate, note);
+        continue;
+      }
       if (
         (!contains(words, term) && !exactClaim) ||
         (quantity && expectedUnit !== undefined && !contains(words, expectedUnit)) ||
@@ -448,4 +558,85 @@ export function protectNoteFacts(
     return manual.size ? Array.from(manual).join(" ") : revisedSentence;
   });
   return { text: replacements.size ? revised.join(" ") : content, replacements };
+}
+
+const drugDosePattern =
+  /(?<![\p{L}\p{N}])([\p{L}]{4,})\s+(\d+(?:[.,]\d+)?\s*(?:mg|mcg|g|ml|ui|unidades?))(?![\p{L}\p{N}])/giu;
+
+function canonicalDoseKey(raw: string): string {
+  const normalized = normalize(raw).replaceAll(",", ".");
+  const match = /^(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|ui|unidades?)$/u.exec(normalized);
+  if (!match) return normalized;
+  const value = Number(match[1]);
+  const u = match[2]!.startsWith("unidade") ? "ui" : match[2]!;
+  return `${Number.isFinite(value) ? String(value) : match[1]} ${u}`;
+}
+
+function extractDrugDoses(text: string): { drug: string; dose: string; key: string }[] {
+  const out: { drug: string; dose: string; key: string }[] = [];
+  for (const match of text.matchAll(drugDosePattern)) {
+    const drug = normalize(match[1]!);
+    if (functionWord.test(drug) || genericDoseAnchor.test(drug)) continue;
+    const rawDose = match[2]!.trim().replaceAll(/\s+/gu, " ");
+    out.push({ drug, dose: rawDose, key: canonicalDoseKey(rawDose) });
+  }
+  return out;
+}
+
+/** Deterministically protect active manual-note medication doses against conflicting
+ * doses from lower-authority transcripts (even when no acoustic uncertainty flag was emitted). */
+export function protectManualNoteDoses(
+  content: string,
+  manualNotes: readonly string[],
+  competingTexts: readonly string[],
+): string {
+  if (!content.trim() || !manualNotes.length || !competingTexts.length) return content;
+  const manualByDrug = new Map<string, { dose: string; key: string } | "ambiguous">();
+  for (const note of manualNotes) {
+    for (const clause of clauses(note)) {
+      for (const part of subclauses(clause)) {
+        const folded = claim(part);
+        if (
+          nonPatient.test(folded) ||
+          historical.test(folded) ||
+          uncertainNote.test(folded) ||
+          negative.test(folded)
+        )
+          continue;
+        for (const hit of extractDrugDoses(part)) {
+          const prev = manualByDrug.get(hit.drug);
+          if (prev === "ambiguous") continue;
+          if (prev && prev.key !== hit.key) manualByDrug.set(hit.drug, "ambiguous");
+          else manualByDrug.set(hit.drug, { dose: hit.dose, key: hit.key });
+        }
+      }
+    }
+  }
+  if (!manualByDrug.size) return content;
+  const conflictingByDrug = new Map<string, Set<string>>();
+  for (const text of competingTexts) {
+    for (const hit of extractDrugDoses(text)) {
+      const manual = manualByDrug.get(hit.drug);
+      if (!manual || manual === "ambiguous" || manual.key === hit.key) continue;
+      const set = conflictingByDrug.get(hit.drug) ?? new Set<string>();
+      set.add(hit.key);
+      conflictingByDrug.set(hit.drug, set);
+    }
+  }
+  if (!conflictingByDrug.size) return content;
+  return content
+    .split(/(?<=[.!?;,\n])(?<!\d[.,])/u)
+    .map((segment) => {
+      const folded = claim(segment);
+      if (nonPatient.test(folded) || historical.test(folded)) return segment;
+      return segment.replaceAll(drugDosePattern, (full, rawDrug: string, rawDose: string) => {
+        const drug = normalize(rawDrug);
+        const manual = manualByDrug.get(drug);
+        if (!manual || manual === "ambiguous") return full;
+        const conflicts = conflictingByDrug.get(drug);
+        if (!conflicts?.has(canonicalDoseKey(rawDose))) return full;
+        return `${rawDrug} ${manual.dose}`;
+      });
+    })
+    .join("");
 }

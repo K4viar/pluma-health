@@ -114,6 +114,61 @@ export function rxPatient({
   };
 }
 
+export function patientRegistrationEvidence(chart: ReturnType<typeof encounterClinicalChart>) {
+  const rx = rxPatient(chart);
+  const lines: string[] = [];
+  if (rx.ageYears !== undefined) lines.push(`Idade: ${rx.ageYears} anos`);
+  if (rx.sex === "female") lines.push("Sexo: feminino");
+  else if (rx.sex === "male") lines.push("Sexo: masculino");
+  if (rx.pregnant !== undefined) lines.push(`Gestante: ${rx.pregnant ? "sim" : "não"}`);
+  if (rx.lactating !== undefined) lines.push(`Lactante: ${rx.lactating ? "sim" : "não"}`);
+  if (rx.unstableCreatinine !== undefined)
+    lines.push(`Creatinina instável: ${rx.unstableCreatinine ? "sim" : "não"}`);
+  if (rx.kidneyReplacementTherapy !== undefined)
+    lines.push(`Terapia renal substitutiva: ${rx.kidneyReplacementTherapy ? "sim" : "não"}`);
+
+  const currentVital = chart.vitals.findLast(
+    (entry) => entry.consultationId === chart.encounter.id,
+  );
+  const priorAnthropometrics: {
+    readonly id: string;
+    readonly takenAt: string;
+    readonly text: string;
+  }[] = [];
+  if (currentVital?.weightKg == null) {
+    const priorWeight = chart.vitals.findLast((entry) => entry.weightKg != null);
+    if (priorWeight?.weightKg != null) {
+      priorAnthropometrics.push({
+        id: priorWeight.id,
+        takenAt: priorWeight.takenAt,
+        text: `Peso: ${priorWeight.weightKg} kg`,
+      });
+    }
+  }
+  if (currentVital?.heightCm == null) {
+    const priorHeight = chart.vitals.findLast((entry) => entry.heightCm != null);
+    if (priorHeight?.heightCm != null) {
+      const sameEntry = priorAnthropometrics.find((entry) => entry.id === priorHeight.id);
+      if (sameEntry) {
+        priorAnthropometrics[priorAnthropometrics.indexOf(sameEntry)] = {
+          ...sameEntry,
+          text: `${sameEntry.text}\nAltura: ${priorHeight.heightCm} cm`,
+        };
+      } else {
+        priorAnthropometrics.push({
+          id: priorHeight.id,
+          takenAt: priorHeight.takenAt,
+          text: `Altura: ${priorHeight.heightCm} cm`,
+        });
+      }
+    }
+  }
+  return {
+    demographicsText: lines.join("\n"),
+    priorAnthropometrics,
+  };
+}
+
 export function prescriptionAmendmentPatientFromContext(
   context: ClinicalContext,
   encounterId: string,

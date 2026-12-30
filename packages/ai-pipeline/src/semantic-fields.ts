@@ -8,9 +8,10 @@ import type { AssistantEffort } from "@pluma/contracts/ai/assistant";
 import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { AcousticTurn } from "./acoustic-review";
 import { serializeAcousticTurn, reviewedTurnText } from "./acoustic-review";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema, SchemaGetter } from "effect";
 import type { InjectedModel } from "./model-registry";
 import { requestObject } from "./model-output";
+import { toJsonSchema } from "@pluma/contracts/schema-export";
 import { selectDraftEvidence } from "./draft-retrieval";
 
 export interface SemanticSource {
@@ -19,6 +20,7 @@ export interface SemanticSource {
   readonly text: string;
   readonly speaker?: TranscriptSpeaker;
   readonly uncertaintyIds?: readonly string[];
+  readonly acousticTurn?: AcousticTurn;
 }
 export interface SemanticField {
   readonly key: string;
@@ -50,11 +52,36 @@ export function semanticTranscriptSource(
     ...(turn.speaker && { speaker: turn.speaker }),
     uncertaintyIds:
       turn.uncertainties?.filter((s) => !s.status || s.status === "open").map((s) => s.id) ?? [],
+    ...(turn.uncertainties?.length && { acousticTurn: turn }),
   };
 }
 
 const numbers = Schema.Array(Schema.Int);
 const fieldStatusSchema = Schema.Literals(["filled", "missing", "uncertain", "conflicting"]);
+const observedKindLiteral = Schema.Literals([
+  "narrative",
+  "observation",
+  "measurement",
+  "result",
+  "status",
+  "absent",
+]);
+const decodeTypedValueOption = Schema.decodeUnknownOption(SemanticFieldValue);
+const tolerantTypedValue = Schema.Unknown.pipe(
+  Schema.decodeTo(Schema.UndefinedOr(SemanticFieldValue), {
+    decode: SchemaGetter.transform((raw) => {
+      if (raw === null || raw === undefined) return undefined;
+      return Option.getOrUndefined(decodeTypedValueOption(raw));
+    }),
+    encode: SchemaGetter.passthrough(),
+  }),
+);
+const tolerantObservedKind = Schema.NullOr(observedKindLiteral).pipe(
+  Schema.decodeTo(Schema.UndefinedOr(observedKindLiteral), {
+    decode: SchemaGetter.transform((raw) => (raw === null ? undefined : raw)),
+    encode: SchemaGetter.transform((value) => (value === undefined ? null : value)),
+  }),
+);
 const fieldDraft = Schema.Struct({
   id: Schema.Int,
   status: fieldStatusSchema,
@@ -62,13 +89,43 @@ const fieldDraft = Schema.Struct({
   sources: numbers,
 });
 const draftSchema = Schema.Struct({ fields: Schema.Array(fieldDraft) });
-const verifiedSchema = Schema.Struct({
+const strictVerifiedSchema = Schema.Struct({
   fields: Schema.Array(
     Schema.Struct({
       typedValue: Schema.optional(SemanticFieldValue),
-      observedKind: Schema.optional(
-        Schema.Literals(["narrative", "observation", "measurement", "result", "status", "absent"]),
+      observedKind: Schema.optional(observedKindLiteral),
+      fulfillment: Schema.Literals(["complete", "useful_partial", "absent", "unrelated"]),
+      ...fieldDraft.fields,
+      reason: Schema.String,
+      conflicts: Schema.Array(Schema.Struct({ preferred: Schema.Int, competing: Schema.Int })),
+      uncertainties: Schema.Array(Schema.String),
+    }),
+  ),
+});
+const verifiedOutputJsonSchema = toJsonSchema(strictVerifiedSchema);
+const twoPassWireSchema = Schema.Struct({
+  fields: Schema.Array(
+    Schema.Struct({
+      ...fieldDraft.fields,
+      typedValue: Schema.optional(SemanticFieldValue),
+      observedKind: Schema.optional(observedKindLiteral),
+      fulfillment: Schema.optional(
+        Schema.Literals(["complete", "useful_partial", "absent", "unrelated"]),
       ),
+      reason: Schema.optional(Schema.String),
+      conflicts: Schema.optional(
+        Schema.Array(Schema.Struct({ preferred: Schema.Int, competing: Schema.Int })),
+      ),
+      uncertainties: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
+});
+const twoPassOutputJsonSchema = toJsonSchema(twoPassWireSchema);
+const verifiedSchema = Schema.Struct({
+  fields: Schema.Array(
+    Schema.Struct({
+      typedValue: Schema.optional(tolerantTypedValue),
+      observedKind: Schema.optional(tolerantObservedKind),
       fulfillment: Schema.Literals(["complete", "useful_partial", "absent", "unrelated"]),
       ...fieldDraft.fields,
       reason: Schema.String,
@@ -212,36 +269,47 @@ export function generateSemanticFields(
         ? context
         : { ...context, fontes: draftIndexes.map((index) => sourceData[index]!) };
 
+    // Shared system prompt and wire JSON schema across draft and verification stages preserve
+    // an exact KV cache prefix through {estilo, documento, campos, fontes} while keeping both
+    // passes independent and strictly validated at decode time.
+    const twoPassSystem =
+      policy +
+      "\nSe etapa for rascunho: produza um rascunho para cada campo com id, status, text e sources (IDs das fontes), omitindo campos exclusivos da etapa verificacao; inclua os dados essenciais solicitados sem criar seções extras." +
+      "\nSe etapa for verificacao: audite semanticamente cada rascunho contra TODAS as fontes, inclusive as que o rascunho omitiu. Corrija apenas erros ou omissões relevantes; preserve o texto se estiver correto, mesmo com estilo diferente. Verifique negações, sujeito, tempo, doses, números e propósito. Antes de decidir status e text, classifique fulfillment: complete = responde ao pedido; useful_partial = responde a parte útil do próprio pedido; absent = dado pedido não está documentado; unrelated = fatos verdadeiros mas não respondem ao pedido. Ausência de resultado, procedimento não realizado e resultado de exame anterior não preenchem um pedido de resultado atual. Uma medida de uma função não responde ao pedido de medida de outra função. Para absent ou unrelated, text deve ser vazio e status missing. Retorne a versão final integral por campo, mesmo quando mantida. Não use mera coincidência de palavras. Inclua obrigatoriamente em cada item id, status, text, sources, fulfillment, reason (breve em português), conflicts (lista de objetos preferred/competing quando fontes realmente divergem sobre o mesmo fato, ou lista vazia) e uncertainties (lista de IDs literais de ambiguidades abertas que ainda afetam o campo, ou lista vazia). Se conflito não resolvido, status conflicting; se ambiguidade não resolvida, uncertain; se falta o dado pedido, missing. Nesses três casos text vazio e omita typedValue. Para filled, use fontes que sustentam a versão final e não liste dúvidas já resolvidas. Retorne todos os campos uma vez.";
+
     // The verifier sees the original sources, not just the draft's selected citations. It can restore omissions.
     const draft = input.experimentalSinglePass
       ? { fields: [] }
       : yield* requestObject(
           model,
           draftSchema,
-          policy +
-            "\nEtapa 1: produza um rascunho para cada campo. Retorne fields com id, status, text, sources (IDs das fontes). Inclua os dados essenciais solicitados; não crie seções extras.",
-          JSON.stringify(draftContext),
+          twoPassSystem,
+          JSON.stringify({ ...draftContext, etapa: "rascunho" }),
           {
             maxOutputTokens: Math.min(3000, 1000 + input.fields.length * 320),
             stripUnknownFields: true,
+            outputSchema: twoPassOutputJsonSchema,
           },
         );
     const initial = draft.fields.filter((f) => fields.some((x) => x.id === f.id));
     const verified = yield* requestObject(
       model,
       verifiedSchema,
-      policy +
-        (input.experimentalSinglePass
-          ? "\nProduza e verifique semanticamente cada campo diretamente contra todas as fontes. "
-          : "\nEtapa 2: audite semanticamente cada rascunho") +
-        (input.experimentalSinglePass
-          ? ""
-          : " contra TODAS as fontes, inclusive as que o rascunho omitiu. Corrija apenas erros ou omissões relevantes; preserve o texto se estiver correto, mesmo com estilo diferente.") +
-        " Verifique negações, sujeito, tempo, doses, números e propósito. Antes de decidir status e text, classifique fulfillment: complete = responde ao pedido; useful_partial = responde a parte útil do próprio pedido; absent = dado pedido não está documentado; unrelated = fatos verdadeiros mas não respondem ao pedido. Ausência de resultado, procedimento não realizado e resultado de exame anterior não preenchem um pedido de resultado atual. Uma medida de uma função não responde ao pedido de medida de outra função. Para absent ou unrelated, text deve ser vazio e status missing. Retorne a versão final integral por campo, mesmo quando mantida. Não use mera coincidência de palavras. Use reason breve em português, conflicts com IDs preferred/competing quando fontes realmente divergem sobre o mesmo fato; uncertainties com IDs literais de ambiguidades abertas que ainda afetam o campo. Se conflito não resolvido, status conflicting; se ambiguidade não resolvida, uncertain; se falta o dado pedido, missing. Nesses três casos text vazio. Para filled, use fontes que sustentam a versão final e não liste dúvidas já resolvidas. Retorne todos os campos uma vez.",
-      JSON.stringify(input.experimentalSinglePass ? context : { ...context, rascunhos: initial }),
+      input.experimentalSinglePass
+        ? policy +
+            "\nProduza e verifique semanticamente cada campo diretamente contra todas as fontes. Verifique negações, sujeito, tempo, doses, números e propósito. Antes de decidir status e text, classifique fulfillment: complete = responde ao pedido; useful_partial = responde a parte útil do próprio pedido; absent = dado pedido não está documentado; unrelated = fatos verdadeiros mas não respondem ao pedido. Ausência de resultado, procedimento não realizado e resultado de exame anterior não preenchem um pedido de resultado atual. Uma medida de uma função não responde ao pedido de medida de outra função. Para absent ou unrelated, text deve ser vazio e status missing. Retorne a versão final integral por campo, mesmo quando mantida. Não use mera coincidência de palavras. Use reason breve em português, conflicts com IDs preferred/competing quando fontes realmente divergem sobre o mesmo fato; uncertainties com IDs literais de ambiguidades abertas que ainda afetam o campo. Se conflito não resolvido, status conflicting; se ambiguidade não resolvida, uncertain; se falta o dado pedido, missing. Nesses três casos text vazio e omita typedValue. Para filled, use fontes que sustentam a versão final e não liste dúvidas já resolvidas. Retorne todos os campos uma vez."
+        : twoPassSystem,
+      JSON.stringify(
+        input.experimentalSinglePass
+          ? context
+          : { ...context, etapa: "verificacao", rascunhos: initial },
+      ),
       {
         maxOutputTokens: Math.min(3200, 1200 + input.fields.length * 340),
         stripUnknownFields: true,
+        outputSchema: input.experimentalSinglePass
+          ? verifiedOutputJsonSchema
+          : twoPassOutputJsonSchema,
       },
     ).pipe(Effect.catchTag("AiPipelineError", () => Effect.succeed(undefined)));
     if (!verified)
@@ -338,6 +406,7 @@ export function generateSemanticFields(
       {
         maxOutputTokens: Math.min(3000, 1000 + candidates.length * 340),
         stripUnknownFields: true,
+        outputSchema: verifiedOutputJsonSchema,
       },
     ).pipe(Effect.catchTag("AiPipelineError", () => Effect.succeed(undefined)));
     if (!rechecked) return results;

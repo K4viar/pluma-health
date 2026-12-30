@@ -9,6 +9,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import {
   ModelRegistry,
   makeModelRegistry,
+  protectManualNoteDoses,
   reviewedTurnText,
   ScribeService,
   ScribeServiceLive,
@@ -587,4 +588,65 @@ test("Scribe does not emit manually contradicted claims into draft sections even
   expect(result.sections["História"]).toBeUndefined();
   const held = result.grounding?.claims.find((claim) => claim.text === "Nega alergias.");
   expect(held).toMatchObject({ status: "held", reason: "manual_precedence" });
+});
+
+test("concise manual medication note resolves verbose transcript dose errors and guards unflagged dose conflicts", () => {
+  const turn = {
+    turnId: TranscriptTurnId.make("t-apix"),
+    text: "A anticoagulação confirmada é apixabana 50 mg duas vezes ao dia, com varfarina suspensa.",
+    startedAtMs: 0,
+    uncertainties: [span("amb-dose", "50 mg", "5 mg", 40)],
+  };
+  const resolved = validateAcousticReview({
+    turns: [turn],
+    manualNotes: ["Apixabana 5 mg duas vezes ao dia."],
+    targets: [],
+  });
+  expect(resolved.noteChoices).toEqual({ "amb-dose": "5 mg" });
+
+  // Historical or third-party subclauses around the ambiguous span must NOT be overwritten.
+  const historicalTurn = {
+    turnId: TranscriptTurnId.make("t-hist"),
+    text: "Antes usava apixabana 50 mg, hoje iniciou varfarina.",
+    startedAtMs: 0,
+    uncertainties: [span("amb-hist", "50 mg", "5 mg", 22)],
+  };
+  expect(
+    validateAcousticReview({
+      turns: [historicalTurn],
+      manualNotes: ["Apixabana 5 mg duas vezes ao dia."],
+      targets: [],
+    }).noteChoices,
+  ).toEqual({});
+
+  const familyTurn = {
+    turnId: TranscriptTurnId.make("t-fam"),
+    text: "Mãe usa apixabana 50 mg, paciente nega uso.",
+    startedAtMs: 0,
+    uncertainties: [span("amb-fam", "50 mg", "5 mg", 18)],
+  };
+  expect(
+    validateAcousticReview({
+      turns: [familyTurn],
+      manualNotes: ["Apixabana 5 mg duas vezes ao dia."],
+      targets: [],
+    }).noteChoices,
+  ).toEqual({});
+
+  // Unflagged transcript dose conflicts are deterministically corrected in active clauses,
+  // even when another drug is suspended after a comma, without touching truly historical clauses.
+  expect(
+    protectManualNoteDoses(
+      "Anticoagulação em uso com apixabana 50 mg duas vezes ao dia, com varfarina suspensa.",
+      ["Apixabana 5 mg duas vezes ao dia."],
+      ["A anticoagulação confirmada é apixabana 50 mg duas vezes ao dia."],
+    ),
+  ).toBe("Anticoagulação em uso com apixabana 5 mg duas vezes ao dia, com varfarina suspensa.");
+  expect(
+    protectManualNoteDoses(
+      "Anteriormente usava apixabana 50 mg, ajustada hoje para apixabana 5 mg.",
+      ["Apixabana 5 mg duas vezes ao dia."],
+      ["A anticoagulação confirmada é apixabana 50 mg duas vezes ao dia."],
+    ),
+  ).toBe("Anteriormente usava apixabana 50 mg, ajustada hoje para apixabana 5 mg.");
 });

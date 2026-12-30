@@ -13,6 +13,7 @@ import {
 import type { EvidenceRef } from "@pluma/contracts/primitives/provenance";
 import type { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors";
 import { jsonValueSchema } from "@pluma/contracts/shared";
+import { toJsonSchema } from "@pluma/contracts/schema-export";
 import {
   calculateEffect,
   calculatorRegistry,
@@ -90,26 +91,46 @@ const quote = {
   pendingReview: modelAudioReviewFields.pendingReview,
 };
 const plainQuote = { field: quote.field, sourceIndex: quote.sourceIndex, excerpt: quote.excerpt };
+const optionalDeniedValue = Schema.optional(Schema.NullOr(Schema.Literal(false)));
+const missingEntry = Schema.Struct({
+  field: Schema.NonEmptyString,
+  state: Schema.Literal("Missing"),
+  sourceIndex: Schema.optional(Schema.NullOr(Schema.Int)),
+  excerpt: Schema.optional(Schema.NullOr(Schema.String)),
+  value: Schema.optional(Schema.Unknown),
+});
 const plainExtraction = Schema.Struct({
   fields: Schema.Array(
     Schema.Union([
       Schema.Struct({ ...plainQuote, state: Schema.Literal("Confirmed"), value: jsonValueSchema }),
-      Schema.Struct({ ...plainQuote, state: Schema.Literal("ExplicitlyDenied") }),
+      Schema.Struct({
+        ...plainQuote,
+        state: Schema.Literal("ExplicitlyDenied"),
+        value: optionalDeniedValue,
+      }),
+      missingEntry,
     ]),
   ),
 });
-const extraction = Schema.Struct({
+const strictExtraction = Schema.Struct({
   ...modelAudioReviewFields,
   fields: Schema.Array(
     Schema.Union([
       Schema.Struct({ ...quote, state: Schema.Literal("Confirmed"), value: jsonValueSchema }),
-      Schema.Struct({ ...quote, state: Schema.Literal("ExplicitlyDenied") }),
+      Schema.Struct({
+        ...quote,
+        state: Schema.Literal("ExplicitlyDenied"),
+        value: optionalDeniedValue,
+      }),
+      missingEntry,
     ]),
   ),
 });
+const strictExtractionJsonSchema = toJsonSchema(strictExtraction);
+const extraction = strictExtraction;
 // The tool only needs the selected instrument's permitted fields and values.
 // Branch-dependent requirements and evidence are still enforced locally;
-// all field entries remain optional at extraction time.
+// Missing rows and null values on ExplicitlyDenied are tolerated and ignored downstream.
 function compactExtractionSchema(fieldIds: readonly string[]): JSONSchema7 {
   return {
     type: "object",
@@ -121,21 +142,31 @@ function compactExtractionSchema(fieldIds: readonly string[]): JSONSchema7 {
         items: {
           type: "object",
           additionalProperties: false,
-          required: ["field", "sourceIndex", "excerpt", "state"],
+          required: ["field", "state"],
           properties: {
             field: { type: "string", enum: [...fieldIds] },
-            sourceIndex: { type: "integer", minimum: 0 },
-            excerpt: { type: "string", minLength: 1 },
-            state: { enum: ["Confirmed", "ExplicitlyDenied"] },
+            sourceIndex: { type: ["integer", "null"], minimum: 0 },
+            excerpt: { type: ["string", "null"] },
+            state: { enum: ["Confirmed", "ExplicitlyDenied", "Missing"] },
             value: {
               description:
-                "Valor documentado conforme o esquema da calculadora; omitido para ExplicitlyDenied.",
-              type: ["number", "string", "boolean", "object", "array"],
+                "Valor documentado conforme o esquema da calculadora; omitido ou null para ExplicitlyDenied/Missing.",
+              type: ["number", "string", "boolean", "object", "array", "null"],
             },
           },
           anyOf: [
-            { properties: { state: { const: "Confirmed" } }, required: ["value"] },
-            { properties: { state: { const: "ExplicitlyDenied" } } },
+            {
+              properties: { state: { const: "Confirmed" } },
+              required: ["field", "sourceIndex", "excerpt", "state", "value"],
+            },
+            {
+              properties: { state: { const: "ExplicitlyDenied" } },
+              required: ["field", "sourceIndex", "excerpt", "state"],
+            },
+            {
+              properties: { state: { const: "Missing" } },
+              required: ["field", "state"],
+            },
           ],
         },
       },
@@ -574,9 +605,16 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                     string,
                     Exclude<TriStateField, { state: "Missing" }>
                   >();
-                  for (const candidate of [...candidates.fields].toSorted(
-                    (a, b) => a.sourceIndex - b.sourceIndex,
-                  )) {
+                  for (const candidate of candidates.fields
+                    .filter(
+                      (
+                        item,
+                      ): item is Exclude<
+                        (typeof candidates.fields)[number],
+                        { readonly state: "Missing" }
+                      > => item.state !== "Missing",
+                    )
+                    .toSorted((a, b) => a.sourceIndex - b.sourceIndex)) {
                     const { field, sourceIndex, excerpt } = candidate;
                     const presented = reviewedSources[sourceIndex];
                     const scoreValue = candidate.state === "Confirmed" ? candidate.value : false;
@@ -595,6 +633,7 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                                 excerpt,
                                 item.text,
                                 evidenceIndex,
+                                { mode: "hybrid", allRules: evidenceRules },
                               ),
                           ) ?? presented)
                         : presented;
@@ -623,6 +662,7 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                         ? reviewedTurnText(source)
                         : source.text,
                       evidenceIndex,
+                      { mode: "hybrid", allRules: evidenceRules },
                     );
                     if (!supportingClause) continue;
                     const evidence = scoreEvidenceRef(source, supportingClause);
@@ -749,7 +789,9 @@ export function scorePipelineLayer(adapter?: ClinicalEngineAdapter) {
                 name: calculatorToolName(entry.id),
                 description:
                   "Envia valores documentados e evidências para avaliação clínica local.",
-                inputSchema: hasAudioAmbiguities ? undefined : compactExtractionSchema(fieldIds),
+                inputSchema: hasAudioAmbiguities
+                  ? strictExtractionJsonSchema
+                  : compactExtractionSchema(fieldIds),
                 fieldIds,
                 execute,
                 candidateSchema,

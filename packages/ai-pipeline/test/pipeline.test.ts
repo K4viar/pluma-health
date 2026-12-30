@@ -2900,3 +2900,491 @@ test("QTc extraction holds conflicting FC+RR alternatives for explicit clinician
     await adapter.dispose?.();
   }
 });
+
+test("score extraction ignores emitted Missing rows and null ExplicitlyDenied values while keeping fail-closed missing evidence", async () => {
+  const model = responses({
+    fields: [
+      { field: "ageYears", sourceIndex: 0, excerpt: "Idade 70", state: "Confirmed", value: 70 },
+      {
+        field: "confusion",
+        sourceIndex: 0,
+        excerpt: "Nega confusão mental",
+        state: "ExplicitlyDenied",
+        value: null,
+      },
+      { field: "urea", sourceIndex: 0, excerpt: "não coletada", state: "Missing", value: null },
+    ],
+  });
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model }, nativeCalculatorTools: false }),
+    );
+    const [card] = await Effect.runPromise(
+      Effect.flatMap(ScorePipeline, (s) =>
+        s.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "note-1",
+                text: "Idade 70. Nega confusão mental. Ureia não coletada.",
+              },
+            ],
+          },
+          ["curb-65"],
+        ),
+      ).pipe(Effect.provide(scorePipelineLayer(adapter).pipe(Layer.provide(registry)))),
+    );
+    expect(card?.kind).toBe("partial");
+    expect(card?.fields.ageYears).toMatchObject({ state: "Confirmed", value: 70 });
+    expect(card?.fields.confusion).toMatchObject({ state: "ExplicitlyDenied" });
+    expect(card?.fields.urea).toMatchObject({
+      state: "Missing",
+      evidence: { sourceId: null, checkedSources: ["manual_note:note-1"] },
+    });
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("hybrid score evidence accepts natural Portuguese prose and scopes manual invalidations without wiping unrelated vitals", async () => {
+  const model = responses(
+    {
+      fields: [
+        confirmed("hypertension", true, "Hipertensão, diabetes tipo 2 e infarto prévio."),
+        confirmed("diabetes", true, "Hipertensão, diabetes tipo 2 e infarto prévio."),
+        confirmed("vascularDisease", true, "Hipertensão, diabetes tipo 2 e infarto prévio."),
+        {
+          field: "congestiveHeartFailure",
+          sourceIndex: 0,
+          excerpt: "Nega insuficiência cardíaca.",
+          state: "ExplicitlyDenied",
+        },
+        {
+          field: "strokeTia",
+          sourceIndex: 0,
+          excerpt: "Nega AVC ou AIT.",
+          state: "ExplicitlyDenied",
+        },
+        { ...confirmed("ageGroup", "65-74", "idade setenta e dois anos"), sourceIndex: 1 },
+        { ...confirmed("sex", "male", "sexo masculino"), sourceIndex: 1 },
+      ],
+    },
+    {
+      fields: [
+        {
+          ...confirmed("systolicBpMmHg", 118, "Pressão arterial sistólica 118 mmHg"),
+          sourceIndex: 1,
+        },
+        {
+          ...confirmed("diastolicBpMmHg", 74, "pressão arterial diastólica 74 mmHg."),
+          sourceIndex: 1,
+        },
+      ],
+    },
+  );
+  const adapter = createNativeLeanEngineAdapter();
+  try {
+    const registry = Layer.succeed(
+      ModelRegistry,
+      makeModelRegistry({}, { models: { score_extractor: model }, nativeCalculatorTools: false }),
+    );
+    const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+    const [chads, pam] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const a = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "avaliacao",
+                text: "Fibrilação atrial não valvar. Hipertensão, diabetes tipo 2 e infarto prévio. Nega insuficiência cardíaca. Nega AVC ou AIT.",
+              },
+              {
+                sourceKind: "audio_transcript",
+                sourceId: "turn-1",
+                text: "Para os escores: idade setenta e dois anos; sexo masculino.",
+              },
+            ],
+          },
+          ["chads-vasc"],
+        );
+        const b = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              {
+                sourceKind: "manual_note",
+                sourceId: "contato",
+                text: "E-mail enzo.exemplo@example.invalid para resultado de exame.",
+              },
+              {
+                sourceKind: "vital_sign",
+                sourceId: "vital-pa",
+                text: "Pressão arterial sistólica 118 mmHg; pressão arterial diastólica 74 mmHg.",
+                observedAt: "2026-06-03",
+              },
+            ],
+          },
+          ["pressao-arterial-media-pam"],
+        );
+        return [a[0], b[0]];
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(chads?.kind).toBe("computable");
+    expect(chads?.kind === "computable" && chads.numericScore).toBe(4);
+    expect(pam?.kind).toBe("computable");
+    expect(pam?.fields.systolicBpMmHg).toMatchObject({ state: "Confirmed", value: 118 });
+    expect(pam?.fields.diastolicBpMmHg).toMatchObject({ state: "Confirmed", value: 74 });
+  } finally {
+    await adapter.dispose?.();
+  }
+});
+
+test("prescription routing shares an identical system prompt and leading context across group and protocol stages", async () => {
+  const model = responses(
+    { ids: ["outpatient:endocrinologia-e-eletrolitos"] },
+    { ids: ["diabetes-tipo-2-inicial"] },
+  );
+  const registry = Layer.succeed(
+    ModelRegistry,
+    makeModelRegistry({}, { models: { rx_selector: model } }),
+  );
+  const proposals = await Effect.runPromise(
+    Effect.flatMap(RxSuggestionPipeline, (rx) =>
+      rx.propose({
+        clinicalContext: "Paciente com diabetes tipo 2 recém-diagnosticado em ambulatório.",
+        patient: {
+          patientId,
+          encounterId,
+          ageYears: 52,
+          sex: "male",
+          serumCreatinineMgDl: 0.9,
+          activeAllergies: [],
+          activeMedications: [],
+        },
+        now: date,
+      }),
+    ).pipe(
+      Effect.provide(
+        RxSuggestionPipelineLive.pipe(Layer.provide(RxProtocolPortLive), Layer.provide(registry)),
+      ),
+    ),
+  );
+  expect(proposals.map((p) => p.protocolId)).toEqual([ProtocolId.make("diabetes-tipo-2-inicial")]);
+  expect(model.doGenerateCalls).toHaveLength(2);
+  const [stage1, stage2] = model.doGenerateCalls;
+  expect(stage1?.prompt[0]).toEqual(stage2?.prompt[0]);
+  const user1 =
+    stage1?.prompt[1]?.role === "user" && stage1.prompt[1].content[0]?.type === "text"
+      ? stage1.prompt[1].content[0].text
+      : "";
+  const user2 =
+    stage2?.prompt[1]?.role === "user" && stage2.prompt[1].content[0]?.type === "text"
+      ? stage2.prompt[1].content[0].text
+      : "";
+  const prefix = user1.slice(0, user1.indexOf("\nTarefa: "));
+  expect(prefix).toBe("Paciente com diabetes tipo 2 recém-diagnosticado em ambulatório.");
+  expect(user2.startsWith(prefix + "\nTarefa: ")).toBe(true);
+});
+
+test("semantic Scribe preserves custom manualSources IDs in proposal evidence", async () => {
+  const model = responses(
+    { fields: [{ id: 1, status: "filled", text: "Pneumonia estável.", sources: [1] }] },
+    {
+      fields: [
+        {
+          id: 1,
+          status: "filled",
+          text: "Pneumonia comunitária estável.",
+          sources: [1],
+          fulfillment: "complete",
+          reason: "Anotação manual direta.",
+          conflicts: [],
+          uncertainties: [],
+        },
+      ],
+    },
+  );
+  const registry = Layer.succeed(
+    ModelRegistry,
+    makeModelRegistry({}, { models: { scribe: model } }),
+  );
+  const proposal = await Effect.runPromise(
+    Effect.flatMap(ScribeService, (scribe) =>
+      scribe.draft({
+        encounterId,
+        patientId,
+        manualSections: { Avaliação: "Pneumonia comunitária estável." },
+        manualSources: [
+          {
+            title: "Avaliação médica manual",
+            text: "Pneumonia comunitária estável.",
+            ref: {
+              sourceKind: "manual_note",
+              sourceId: "custom-manual-avaliacao-id",
+              excerpt: "Pneumonia comunitária estável.",
+            },
+          },
+        ],
+        structuredChartSections: {},
+        transcriptTurns: [],
+        templateSections: ["diagnostico"],
+        templateFieldInstructions: { diagnostico: "Diagnóstico provável" },
+      }),
+    ).pipe(Effect.provide(ScribeServiceLive.pipe(Layer.provide(registry)))),
+  );
+  expect(proposal.evidence.map((ref) => ref.sourceId)).toEqual(["custom-manual-avaliacao-id"]);
+});
+
+test("ScorePipeline prioritizes higher-authority QTc FC over audio RR, holds same-priority FC+RR as partial, and verifies registration demographics", async () => {
+  const adapter = createNativeLeanEngineAdapter();
+  const model = responses(
+    {
+      fields: [
+        {
+          field: "ageYears",
+          state: "Confirmed",
+          value: 59,
+          sourceIndex: 0,
+          excerpt: "Idade: 59 anos",
+        },
+        {
+          field: "sex",
+          state: "Confirmed",
+          value: "male",
+          sourceIndex: 0,
+          excerpt: "Sexo: masculino",
+        },
+        { field: "qtMs", state: "Confirmed", value: 480, sourceIndex: 1, excerpt: "QT 480 ms" },
+        {
+          field: "qrsDurationMs",
+          state: "Confirmed",
+          value: 110,
+          sourceIndex: 1,
+          excerpt: "QRS 110 ms",
+        },
+        { field: "heartRate", state: "Confirmed", value: 42, sourceIndex: 1, excerpt: "FC 42 bpm" },
+        { field: "rrMs", state: "Confirmed", value: 1428, sourceIndex: 2, excerpt: "RR 1428 ms" },
+        {
+          field: "rhythmContext",
+          state: "Confirmed",
+          value: "regular-unpaced",
+          sourceIndex: 1,
+          excerpt: "ritmo regular sem marca-passo",
+        },
+      ],
+    },
+    {
+      fields: [
+        {
+          field: "ageYears",
+          state: "Confirmed",
+          value: 59,
+          sourceIndex: 0,
+          excerpt: "Idade: 59 anos",
+        },
+        {
+          field: "sex",
+          state: "Confirmed",
+          value: "male",
+          sourceIndex: 0,
+          excerpt: "Sexo: masculino",
+        },
+        { field: "qtMs", state: "Confirmed", value: 480, sourceIndex: 1, excerpt: "QT 480 ms" },
+        {
+          field: "qrsDurationMs",
+          state: "Confirmed",
+          value: 110,
+          sourceIndex: 1,
+          excerpt: "QRS 110 ms",
+        },
+        {
+          field: "heartRate",
+          state: "Confirmed",
+          value: 120,
+          sourceIndex: 1,
+          excerpt: "FC 120 bpm",
+        },
+        { field: "rrMs", state: "Confirmed", value: 1428, sourceIndex: 1, excerpt: "RR 1428 ms" },
+        {
+          field: "rhythmContext",
+          state: "Confirmed",
+          value: "regular-unpaced",
+          sourceIndex: 1,
+          excerpt: "ritmo regular sem marca-passo",
+        },
+      ],
+    },
+    {
+      fields: [
+        {
+          field: "ageYears",
+          state: "Confirmed",
+          value: 72,
+          sourceIndex: 0,
+          excerpt: "Idade: 72 anos",
+        },
+        {
+          field: "sex",
+          state: "Confirmed",
+          value: "female",
+          sourceIndex: 0,
+          excerpt: "Sexo: feminino",
+        },
+        {
+          field: "isPregnant",
+          state: "ExplicitlyDenied",
+          value: null,
+          sourceIndex: 0,
+          excerpt: "Gestante: não",
+        },
+        {
+          field: "hasUnstableCreatinine",
+          state: "ExplicitlyDenied",
+          value: null,
+          sourceIndex: 0,
+          excerpt: "Creatinina instável: não",
+        },
+        {
+          field: "serumCreatinineMgDl",
+          state: "Confirmed",
+          value: 1.0,
+          sourceIndex: 1,
+          excerpt: "Creatinina sérica: 1,0 mg/dL",
+        },
+      ],
+    },
+    {
+      fields: [
+        {
+          field: "ageOver65",
+          state: "Confirmed",
+          value: true,
+          sourceIndex: 0,
+          excerpt: "Idade: 72 anos",
+        },
+      ],
+    },
+    {
+      fields: [
+        {
+          field: "ageOver65",
+          state: "Confirmed",
+          value: true,
+          sourceIndex: 0,
+          excerpt: "Idade: 65 anos",
+        },
+      ],
+    },
+  );
+  const registry = Layer.succeed(
+    ModelRegistry,
+    makeModelRegistry({}, { models: { score_extractor: model }, nativeCalculatorTools: false }),
+  );
+  const layer = scorePipelineLayer(adapter).pipe(Layer.provide(registry));
+  try {
+    const [qtcOk, qtcConflict, ckd, hbOver, hbBoundary] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const score = yield* ScorePipeline;
+        const reg59 = {
+          sourceKind: "structured_chart" as const,
+          sourceId: "reg-59",
+          text: "Idade: 59 anos\nSexo: masculino",
+        };
+        const a = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              reg59,
+              {
+                sourceKind: "structured_chart",
+                sourceId: "ecg-ok",
+                text: "QT 480 ms; QRS 110 ms; FC 42 bpm; ritmo regular sem marca-passo.",
+              },
+              {
+                sourceKind: "audio_transcript",
+                sourceId: "turn-rr",
+                text: "RR 1428 ms.",
+              },
+            ],
+          },
+          ["qtc"],
+        );
+        const b = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              reg59,
+              {
+                sourceKind: "structured_chart",
+                sourceId: "ecg-bad",
+                text: "QT 480 ms; QRS 110 ms; FC 120 bpm; RR 1428 ms; ritmo regular sem marca-passo.",
+              },
+            ],
+          },
+          ["qtc"],
+        );
+        const reg72 = {
+          sourceKind: "structured_chart" as const,
+          sourceId: "reg-72",
+          text: "Idade: 72 anos\nSexo: feminino\nGestante: não\nCreatinina instável: não",
+        };
+        const c = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              reg72,
+              {
+                sourceKind: "lab_result",
+                sourceId: "lab-cr",
+                text: "Creatinina sérica: 1,0 mg/dL.",
+              },
+            ],
+          },
+          ["clearance-de-creatinina-ckd-epi"],
+        );
+        const d = yield* score.extractCalculators({ encounterId, patientId, sources: [reg72] }, [
+          "has-bled",
+        ]);
+        const e = yield* score.extractCalculators(
+          {
+            encounterId,
+            patientId,
+            sources: [
+              { sourceKind: "structured_chart", sourceId: "reg-65", text: "Idade: 65 anos" },
+            ],
+          },
+          ["has-bled"],
+        );
+        return [a[0], b[0], c[0], d[0], e[0]];
+      }).pipe(Effect.provide(layer)),
+    );
+    expect(qtcOk?.kind).toBe("computable");
+    expect(qtcOk?.fields.heartRate).toMatchObject({ state: "Confirmed", value: 42 });
+    expect(qtcOk?.fields.rrMs).toMatchObject({ state: "Missing" });
+    expect(qtcConflict?.kind).toBe("partial");
+    expect(qtcConflict?.kind === "partial" && qtcConflict.missingFields).toEqual([
+      "heartRate",
+      "rrMs",
+    ]);
+    expect(ckd?.kind).toBe("computable");
+    expect(ckd?.fields.isPregnant).toMatchObject({ state: "ExplicitlyDenied" });
+    expect(hbOver?.fields.ageOver65).toMatchObject({ state: "Confirmed", value: true });
+    // Strictly > 65: age 65 cannot be confirmed as ageOver65=true
+    expect(hbBoundary?.fields.ageOver65).toMatchObject({ state: "Missing" });
+  } finally {
+    await adapter.dispose?.();
+  }
+});

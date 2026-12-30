@@ -50,11 +50,15 @@ const liveInvariantAdapters = {
               textResponse(
                 JSON.stringify({
                   ids: [
-                    prompt.some(
-                      (message) =>
-                        message.role === "system" &&
-                        message.content.startsWith("Selecione IDs de grupos"),
-                    )
+                    prompt.some((message) => {
+                      const text =
+                        typeof message.content === "string"
+                          ? message.content
+                          : message.content
+                              .map((part) => (part.type === "text" ? part.text : ""))
+                              .join("\n");
+                      return text.includes("Tarefa: Selecione IDs de grupos");
+                    })
                       ? "outpatient:pneumologia"
                       : "crise-asmatica",
                   ],

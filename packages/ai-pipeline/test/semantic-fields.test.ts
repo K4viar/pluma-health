@@ -330,3 +330,63 @@ test("typed fields render verified measurements and reject status masquerading a
   expect(result[1]).toMatchObject({ status: "missing", text: "" });
   expect(result[2]).toMatchObject({ status: "filled", text: "Não realizado" });
 });
+
+test("semantic draft and verification share an exact prefix and tolerate null typedValue without weakening fail-closed checks", async () => {
+  const model = modelFor(
+    {
+      fields: [
+        { id: 1, status: "filled", text: "50 mg", sources: [1] },
+        { id: 2, status: "filled", text: "Retorno em 14 dias.", sources: [1] },
+        { id: 3, status: "missing", text: "", sources: [] },
+      ],
+    },
+    {
+      fields: [
+        {
+          ...field(1, "Losartana 50 mg.", [1]),
+          observedKind: "measurement",
+          typedValue: null,
+        },
+        {
+          ...field(2, "Retorno em 14 dias.", [1]),
+          observedKind: null,
+          typedValue: {},
+        },
+        {
+          ...field(3, "", [], "missing"),
+          observedKind: "absent",
+          typedValue: null,
+        },
+      ],
+    },
+  );
+  const result = await Effect.runPromise(
+    generateSemanticFields(model, {
+      fields: [
+        { ...fields[0]!, kind: "measurement" },
+        fields[1]!,
+        { ...fields[2]!, kind: "status" },
+      ],
+      sources: [manual, audio],
+    }),
+  );
+  // Typed measurement with null typedValue still fails closed to missing, while untyped & missing
+  // fields with null/{} typedValue no longer crash the whole verification pass.
+  expect(result[0]).toMatchObject({ status: "missing", text: "" });
+  expect(result[1]).toMatchObject({ status: "filled", text: "Retorno em 14 dias." });
+  expect(result[2]).toMatchObject({ status: "missing", text: "" });
+  const [draftCall, verifyCall] = model.doGenerateCalls;
+  expect(draftCall?.prompt[0]).toEqual(verifyCall?.prompt[0]);
+  expect(draftCall?.responseFormat).toEqual(verifyCall?.responseFormat);
+  const draftUser =
+    draftCall?.prompt[1]?.role === "user" && draftCall.prompt[1].content[0]?.type === "text"
+      ? draftCall.prompt[1].content[0].text
+      : "";
+  const verifyUser =
+    verifyCall?.prompt[1]?.role === "user" && verifyCall.prompt[1].content[0]?.type === "text"
+      ? verifyCall.prompt[1].content[0].text
+      : "";
+  const draftPrefix = draftUser.slice(0, draftUser.indexOf(',"etapa":'));
+  expect(draftPrefix.length).toBeGreaterThan(100);
+  expect(verifyUser.startsWith(draftPrefix + ',"etapa":"verificacao",')).toBe(true);
+});

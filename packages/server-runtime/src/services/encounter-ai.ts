@@ -72,6 +72,7 @@ import { requireEncounterAi } from "../native-clinical/encounters";
 
 import {
   encounterClinicalChart,
+  patientRegistrationEvidence,
   rxPatient,
   prescriptionAmendmentPatientFromContext,
 } from "../native-clinical/prescription-context";
@@ -161,6 +162,7 @@ function encounterEvidence(
     ...(note && { nota: note }),
   };
   const vital = chart.vitals.findLast((entry) => entry.consultationId === encounter.id);
+  const registration = patientRegistrationEvidence(chart);
   const noteRevision = {
     aiChoiceAt: encounter.aiPreferenceRecordedAt ?? null,
     updatedAt: encounter.updatedAt,
@@ -172,6 +174,7 @@ function encounterEvidence(
       .update(
         stableJsonStringify([
           patient.id,
+          registration,
           manualSections,
           summaryRecord?.revision.factId,
           chart.labs,
@@ -214,6 +217,7 @@ function encounterEvidence(
     summary: summaryRecord?.entity,
     manualSections,
     vital,
+    registration,
     noteRevision,
     clinicalEvidenceDigest,
     openAcousticIds,
@@ -237,6 +241,7 @@ function collect(
     summary,
     manualSections,
     vital,
+    registration,
     noteRevision,
     clinicalEvidenceDigest,
     openAcousticIds,
@@ -293,6 +298,15 @@ function collect(
       sourceId: id,
       text: Object.values(protectedTemplate ? semanticManualSections : manualSections).join("\n"),
     },
+    ...(registration.demographicsText
+      ? [
+          {
+            sourceKind: "structured_chart" as const,
+            sourceId: `${patient.id}:registration`,
+            text: registration.demographicsText,
+          },
+        ]
+      : []),
     {
       sourceKind: "structured_chart",
       sourceId: patient.id,
@@ -312,6 +326,12 @@ function collect(
           },
         ]
       : []),
+    ...registration.priorAnthropometrics.map((entry) => ({
+      sourceKind: "vital_sign" as const,
+      sourceId: entry.id,
+      text: entry.text,
+      observedAt: entry.takenAt,
+    })),
     ...turns.map(({ turnId, text, startedAtMs, uncertainties, speaker, recordedAt }) => ({
       sourceKind: "audio_transcript" as const,
       sourceId: turnId,
@@ -356,7 +376,9 @@ function collect(
             ? "Resultado laboratorial"
             : source.sourceKind === "vital_sign"
               ? "Sinais vitais"
-              : "Resumo clínico",
+              : source.sourceId.endsWith(":registration")
+                ? "Cadastro do paciente"
+                : "Resumo clínico",
         text: source.text,
         ref: {
           sourceKind: source.sourceKind,
@@ -1243,7 +1265,7 @@ const makeEncounterAi = Effect.gen(function* () {
           const stored = lookup(repo, id, command.proposalId);
           if (!session || stored.sessionId !== session)
             throw new AppError("Proposta de outra sessão. Gere novamente.", 409);
-          const saved = find(repo, id, command.proposalId);
+          const saved = stored.proposal;
           if (!("protocolId" in saved) || saved.patientId !== patient.patientId)
             throw new AppError("Proposta de prescrição indisponível.", 404);
           return { saved, patient, vaultId: vaultAccessId(repo.context.vault) };

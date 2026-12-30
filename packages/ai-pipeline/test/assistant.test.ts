@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CloudZdrProvider } from "@pluma/contracts/ai/provider-config";
+import type { AcousticUncertainty } from "@pluma/contracts/realtime/audio-stream";
 import { MockLanguageModelV4 } from "ai/test";
 import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import { AiPipelineError } from "../src/model-output";
@@ -9,6 +10,7 @@ import {
   type AssistantResponseInput,
 } from "../src/assistant";
 import { makeModelRegistry, ModelRegistry, type InjectedModel } from "../src/model-registry";
+import { semanticTranscriptSource } from "../src/semantic-fields";
 
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
@@ -553,4 +555,129 @@ test("stable assistant layout preserves exact physician dialogue, source indices
     titulo: source.title,
     trecho: source.excerpt,
   });
+});
+
+test("document quick action enforces manual-note authority, shares draft/review system prompt, and protects conflicting transcript doses", async () => {
+  const manualCitation = {
+    sourceKind: "chart" as const,
+    sourceId: "manual-conduta",
+    title: "Conduta",
+    excerpt: "Apixabana 5 mg duas vezes ao dia.",
+  };
+  const chartCitation = {
+    sourceKind: "chart" as const,
+    sourceId: "chart-resumo",
+    title: "Resumo",
+    excerpt: "Fibrilação atrial não valvar.",
+  };
+  const transcriptText =
+    "A anticoagulação confirmada é apixabana 50 mg duas vezes ao dia, com varfarina suspensa.";
+  const transcriptCitation = {
+    sourceKind: "transcript" as const,
+    sourceId: "turn-3",
+    title: "Transcrição (clinician)",
+    excerpt: transcriptText,
+  };
+  const amb: AcousticUncertainty = {
+    id: "amb-dose",
+    kind: "substitution",
+    surfaceText: "50 mg",
+    alternatives: [{ text: "5 mg", supportCount: 2, beamSize: 5, deltaScore: 0.1 }],
+    wordConfidence: 0.42,
+    triggerReasons: ["tight_beam_tie"],
+    startMs: 1000,
+    endMs: 2000,
+    startChar: 40,
+    endChar: 45,
+    status: "open",
+  };
+  const baseSemantic = [
+    {
+      title: manualCitation.title,
+      text: manualCitation.excerpt,
+      ref: {
+        sourceKind: "manual_note" as const,
+        sourceId: manualCitation.sourceId,
+        excerpt: manualCitation.excerpt,
+      },
+    },
+    {
+      title: chartCitation.title,
+      text: chartCitation.excerpt,
+      ref: {
+        sourceKind: "structured_chart" as const,
+        sourceId: chartCitation.sourceId,
+        excerpt: chartCitation.excerpt,
+      },
+    },
+  ];
+
+  // 1. Flagged transcript dose error is resolved before the model reads it, draft & review share
+  // an identical system prompt, and even if the model hallucinates 50 mg it is corrected to 5 mg.
+  const flaggedModel = new MockLanguageModelV4({
+    doGenerate: [
+      generated(
+        JSON.stringify({ text: "Paciente usa apixabana 50 mg 12/12h.", sourceNumbers: [1] }),
+      ),
+      generated(
+        JSON.stringify({ text: "Paciente usa apixabana 50 mg 12/12h.", sourceNumbers: [1] }),
+      ),
+    ],
+  });
+  const flaggedResult = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.respond({
+        ...input,
+        quickAction: "documents",
+        sources: [manualCitation, chartCitation, transcriptCitation],
+        semanticSources: [
+          ...baseSemantic,
+          semanticTranscriptSource({
+            turnId: "turn-3",
+            text: transcriptText,
+            uncertainties: [amb],
+          }),
+        ],
+      }),
+    ).pipe(Effect.provide(layer(flaggedModel))),
+  );
+  expect(flaggedResult.content).toBe("Paciente usa apixabana 5 mg 12/12h.");
+  const [draftCall, reviewCall] = flaggedModel.doGenerateCalls;
+  expect(draftCall?.prompt[0]).toEqual(reviewCall?.prompt[0]);
+  const draftUserText =
+    draftCall?.prompt[1]?.role === "user" && draftCall.prompt[1].content[0]?.type === "text"
+      ? draftCall.prompt[1].content[0].text
+      : "";
+  const draftPayload = JSON.parse(draftUserText);
+  expect(
+    draftPayload.contextoLocal.fontes.map((f: { autoridade?: string }) => f.autoridade),
+  ).toEqual(["anotacao_manual", "prontuario_estruturado", "transcricao_audio"]);
+  expect(draftPayload.contextoLocal.fontes[2].trecho).toContain("apixabana 5 mg");
+  expect(draftPayload.contextoLocal.fontes[2].trecho).not.toContain("50 mg");
+
+  // 2. Unflagged transcript dose error is ALSO deterministically guarded against manual-note dose.
+  const unflaggedModel = new MockLanguageModelV4({
+    doGenerate: [
+      generated(
+        JSON.stringify({ text: "Manter apixabana 50 mg duas vezes ao dia.", sourceNumbers: [1] }),
+      ),
+      generated(
+        JSON.stringify({ text: "Manter apixabana 50 mg duas vezes ao dia.", sourceNumbers: [1] }),
+      ),
+    ],
+  });
+  const unflaggedResult = await Effect.runPromise(
+    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      service.respond({
+        ...input,
+        quickAction: "documents",
+        sources: [manualCitation, chartCitation, transcriptCitation],
+        semanticSources: [
+          ...baseSemantic,
+          semanticTranscriptSource({ turnId: "turn-3", text: transcriptText }),
+        ],
+      }),
+    ).pipe(Effect.provide(layer(unflaggedModel))),
+  );
+  expect(unflaggedResult.content).toBe("Manter apixabana 5 mg duas vezes ao dia.");
 });
