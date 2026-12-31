@@ -234,7 +234,7 @@ class ImpactTests(unittest.TestCase):
         workflow = (impact.ROOT / ".github/workflows/ci.yml").read_text()
         gate = workflow.split("  release-gate:\n", 1)[1]
         code = textwrap.dedent(gate.split("python3 - <<'PY'\n", 1)[1].rsplit("\n          PY", 1)[0])
-        keys = ("static", "worker", "python", "lean", "build", "test", "e2e", "android")
+        keys = ("static", "worker", "python", "lean", "build", "standalone", "test", "e2e", "android")
         outputs = {key: "true" if key == "test" else "false" for key in keys}
         needs = {"plan": {"result": "success", "outputs": outputs}, **{key: {"result": "success" if key == "test" else "skipped"} for key in keys}}
         def status(draft="false"):
@@ -261,6 +261,27 @@ class ImpactTests(unittest.TestCase):
         self.assertTrue(p["e2e"])
         self.assertFalse(p["test"])
         self.assertEqual([job["name"] for job in p["e2e_matrix"]["include"] if job["ocr"]], ["ocr"])
+
+    def test_lpt_sharding_separates_heaviest_e2e_and_integration_specs(self):
+        p = plan("README.md", full=True)
+        e2e_shards = [set(job["files"]) for job in p["e2e_matrix"]["include"] if not job["ocr"]]
+        self.assertGreaterEqual(len(e2e_shards), 6)
+        heaviest_e2e = {
+            "quality/e2e/medcalc-hub-and-clinical-workflows.spec.ts",
+            "quality/e2e/native-vault.spec.ts",
+            "quality/e2e/patient-clinical-flow.spec.ts",
+        }
+        for shard in e2e_shards:
+            self.assertLessEqual(len(shard & heaviest_e2e), 1)
+        int_shards = [set(job["files"]) for job in p["test_matrix"]["include"] if job["name"].startswith("integration-")]
+        self.assertGreaterEqual(len(int_shards), 4)
+        heaviest_int = {
+            "apps/server/test/native-encounter.test.ts",
+            "apps/server/bun-test/native-backup-api.test.ts",
+            "apps/android/test/clinical-integration.test.ts",
+        }
+        for shard in int_shards:
+            self.assertLessEqual(len(shard & heaviest_int), 1)
 
 
 if __name__ == "__main__":

@@ -67,6 +67,22 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
+      - name: Exclude CI workspace and caches from Windows Defender real-time scanning
+        shell: pwsh
+        run: |
+          try {
+            $paths = @(
+              $env:GITHUB_WORKSPACE,
+              $env:RUNNER_TEMP,
+              (Join-Path $env:USERPROFILE '.bun'),
+              (Join-Path $env:LOCALAPPDATA 'electron'),
+              (Join-Path $env:LOCALAPPDATA 'electron-builder')
+            ) | Where-Object { $_ }
+            Add-MpPreference -ExclusionPath $paths -ErrorAction Stop
+            Write-Host "Added Windows Defender exclusions for CI directories."
+          } catch {
+            Write-Host "Skipping Defender exclusions: $_"
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -157,6 +173,14 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
         run: bun run verify:os-smoke
+      - name: Cache Electron and electron-builder downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-builder-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/package.json', 'package.json') }}
+          restore-keys: electron-builder-${{ runner.os }}-${{ runner.arch }}-
       - name: Package Windows installer
         shell: bash
         env:
@@ -165,6 +189,7 @@ jobs:
           CSC_LINK: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && secrets.CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && secrets.CSC_KEY_PASSWORD || '' }}
           PLUMA_REQUIRE_DESKTOP_SIGNATURE: ${{ github.repository == 'K4viar/pluma-health' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.trusted-tag.outputs.verified == 'true' && vars.PLUMA_REQUIRE_DESKTOP_SIGNATURE || 'false' }}
+          PR_FAST_COMPRESSION: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') }}
         run: |
           set -euo pipefail
           version=$(bun -p 'require("./apps/desktop/package.json").version')
@@ -183,7 +208,12 @@ jobs:
             export CSC_IDENTITY_AUTO_DISCOVERY="false"
           fi
           output/release/pluma-health.exe --version | grep -F "Pluma Health $version / Bun "
-          bun run package:desktop
+          if [[ "$PR_FAST_COMPRESSION" == true ]]; then
+            bunx electron-builder@26.18.0 --config packaging/electron-builder.yml --win --x64 --publish never -c.compression=store
+            bun tooling/desktop-package-report.ts output/desktop
+          else
+            bun run package:desktop
+          fi
           shopt -s nullglob
           files=(output/desktop/*.exe)
           test "${#files[@]}" -eq 1
@@ -237,6 +267,12 @@ jobs:
               }
             }
           }
+      - name: Cache pinned prior Windows installer for upgrade probe
+        if: steps.upgrade.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pluma-prior-installer
+          key: prior-win-installer-4c7a26614d8cd75e7d67e42d625332d385d760eb0249f22511e238c79b28cae7
       - name: Replace published installer with candidate and open synthetic vault
         if: steps.upgrade.outputs.run == 'true'
         timeout-minutes: 7
@@ -253,11 +289,15 @@ jobs:
           $env:PLUMA_DESKTOP_EXECUTABLE = Join-Path $target 'Pluma Health.exe'
           try {
             New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
-            $previous = Join-Path $env:RUNNER_TEMP 'Pluma-Health-0.0.5-alpha-windows-x64.exe'
+            $cacheDir = Join-Path $env:USERPROFILE '.cache/pluma-prior-installer'
+            New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+            $previous = Join-Path $cacheDir 'Pluma-Health-0.0.5-alpha-windows-x64.exe'
             $url = 'https://github.com/K4viar/pluma-health/releases/download/v0.0.5-alpha/Pluma-Health-0.0.5-alpha-windows-x64.exe'
-            curl.exe --fail --location --silent --show-error --retry 2 -o $previous $url
-            if ($LASTEXITCODE -ne 0) { throw 'Pinned published upgrade fixture unavailable' }
             $pinned = '4c7a26614d8cd75e7d67e42d625332d385d760eb0249f22511e238c79b28cae7'
+            if (-not (Test-Path -LiteralPath $previous) -or (Get-FileHash $previous -Algorithm SHA256).Hash -ne $pinned) {
+              curl.exe --fail --location --silent --show-error --retry 2 -o $previous $url
+              if ($LASTEXITCODE -ne 0) { throw 'Pinned published upgrade fixture unavailable' }
+            }
             if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne $pinned) { throw 'Prior installer digest differs' }
             $prior = Start-Process -FilePath $previous -ArgumentList '/S', "/D=$target" -Wait -PassThru
             if ($prior.ExitCode -ne 0) { throw 'Prior Windows installer failed' }

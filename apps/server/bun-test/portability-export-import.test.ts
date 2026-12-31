@@ -69,7 +69,7 @@ function sha256Hex(bytes: Uint8Array | string): string {
 
 describe("portability export and import routes", () => {
   test("exports v2 charts with recipient redaction and byte-identical signed PDF+P7S ZIP bundles", async () => {
-    const fixture = await createNativeHttpFixture();
+    const fixture = await createNativeHttpFixture({ freshVault: true });
     try {
       const patient = await fixture.patient("93541134780");
 
