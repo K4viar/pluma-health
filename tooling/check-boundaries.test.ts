@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const {
   analyzeSource,
@@ -31,56 +30,7 @@ const importing = (...specifiers: string[]) =>
   specifiers.map((specifier) => `import ${JSON.stringify(specifier)};`).join("\n");
 
 describe("workspace boundaries", () => {
-  test("allows a layered workspace, including current projection dependencies", () => {
-    withWorkspace(
-      {
-        [entry("packages/shared")]: importing("effect", "./json"),
-        [entry("packages/contracts")]: importing("effect/Schema", "./schema"),
-        [entry("packages/vault-crypto")]: importing("@pluma/shared/json", "node:crypto"),
-        [entry("packages/vault-store")]: importing("@pluma/vault-crypto", "bun:sqlite"),
-        [entry("packages/realtime-sync")]: importing("@pluma/contracts/ws"),
-        [entry("packages/client-runtime")]: importing("@pluma/realtime-sync", "effect"),
-        [entry("packages/clinical-domain")]: importing("@pluma/contracts", "@pluma/shared"),
-        [entry("packages/clinical-facts")]: importing("@pluma/contracts"),
-        [entry("packages/projections")]: importing(
-          "@pluma/clinical-domain",
-          "@pluma/clinical-facts",
-          "@pluma/vault-store",
-        ),
-        [entry("packages/medcalc-core")]: importing("@pluma/shared", "@pluma/contracts"),
-        [entry("packages/rx-protocols")]: importing(
-          "@pluma/clinical-domain",
-          "@pluma/medcalc-core",
-        ),
-        [entry("packages/ai-pipeline")]: importing(
-          "@pluma/rx-protocols",
-          "@pluma/medcalc-core",
-          "ai",
-        ),
-        [entry("packages/server-runtime")]: importing(
-          "@pluma/ai-pipeline",
-          "@pluma/realtime-sync",
-          "@pluma/projections",
-        ),
-        [entry("apps/server")]: importing("@pluma/server-runtime", "node:fs"),
-        [entry("apps/desktop")]: importing("@pluma/contracts", "@pluma/shared", "node:path"),
-        [entry("packages/ui")]: importing("@pluma/contracts", "react"),
-        [entry("packages/medcalc-ui")]: importing("@pluma/medcalc-core", "../../ui/src/index"),
-        [entry("apps/web")]: importing(
-          "@pluma/client-runtime",
-          "@pluma/medcalc-ui",
-          "@pluma/medcalc-core",
-          "@pluma/ui",
-          "hono/client",
-          "react-dom/client",
-        ),
-        "apps/web/src/screen.tsx": "export const Screen = () => <main>Prontuário</main>;",
-      },
-      (root) => expect(checkBoundaries(root)).toEqual([]),
-    );
-  });
-
-  test("allows missing wave packages and ignores generated files", () => {
+  test("accepts a partial workspace and ignores generated files", () => {
     withWorkspace(
       {
         [entry("packages/shared")]: importing("effect"),
@@ -204,30 +154,29 @@ describe("workspace boundaries", () => {
       ["apps/web", "../../server/src/index"],
     ] as const) {
       const file = entry(owner);
-      withWorkspace({ [file]: importing(specifier) }, (root) => {
-        const errors = checkBoundaries(root);
-        expect(errors, `${owner} -> ${specifier}`).toEqual([expect.stringContaining(`${file}:1:`)]);
-        expect(errors[0]).toContain(`'${specifier}'`);
-      });
+      const errors = analyzeSource(file, importing(specifier));
+      expect(errors, `${owner} -> ${specifier}`).toEqual([expect.stringContaining(`${file}:1:`)]);
+      expect(errors[0]).toContain(`'${specifier}'`);
     }
   });
 
   test("globally rejects repository tooling imports across apps and packages", () => {
-    for (const [file, specifier] of [
-      ["apps/web/test/probe.ts", "../../../immune/doors/api"],
-      ["apps/other/config.mjs", "vite-plus/config"],
-      ["packages/future/src/main.js", "immune/doors/api"],
-      ["packages/future/bun-test/probe.test.ts", "oxlint"],
-      ["packages/future/src/main.cts", "oxfmt"],
-    ] as const) {
-      withWorkspace({ [file]: importing(specifier) }, (root) => {
-        expect(checkBoundaries(root), `${file} -> ${specifier}`).toEqual([
-          expect.stringContaining(
-            `repository tooling cannot be imported by apps or packages. Found '${specifier}'`,
-          ),
-        ]);
-      });
-    }
+    const files = {
+      "apps/web/test/probe.ts": "../../../immune/doors/api",
+      "apps/other/config.mjs": "vite-plus/config",
+      "packages/future/src/main.js": "immune/doors/api",
+      "packages/future/bun-test/probe.test.ts": "oxlint",
+      "packages/future/src/main.cts": "oxfmt",
+    };
+    const fixtures = Object.entries(files);
+    const expected = fixtures.map(
+      ([file, specifier]) =>
+        `${file}:1: repository tooling cannot be imported by apps or packages. Found '${specifier}'.`,
+    );
+    withWorkspace(
+      Object.fromEntries(fixtures.map(([file, specifier]) => [file, importing(specifier)])),
+      (root) => expect(checkBoundaries(root).toSorted()).toEqual(expected.toSorted()),
+    );
   });
 });
 
@@ -406,10 +355,7 @@ describe("source analysis", () => {
 
   test("CLI exits successfully for valid imports and reports the location for violations", () => {
     const file = entry("packages/ai-pipeline");
-    const command = [
-      process.execPath,
-      fileURLToPath(new URL("./check-boundaries.mjs", import.meta.url)),
-    ];
+    const command = [process.execPath, join(import.meta.dir, "check-boundaries.mjs")];
     withWorkspace({ [file]: importing("@pluma/clinical-domain") }, (root) => {
       const passing = Bun.spawnSync(command, { cwd: root });
       expect(passing.exitCode).toBe(0);

@@ -3,52 +3,12 @@ name: Native smoke
 on:
   workflow_call:
   push:
-    tags:
-      - v*
-  workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches:
-      - main
-      - dev
+    tags: ["v*"]
+    branches: [main]
     paths:
-      - ".bun-version"
-      - "bun.lock"
-      - "package.json"
-      - "packages/server-runtime/src/vault/**"
-      - "apps/desktop/**"
-      - "apps/web/src/features/settings/local-resource*.ts*"
-      - "apps/server/src/local-resource-routes.ts"
-      - "packages/server-runtime/src/services/local-resources/**"
-      - "apps/local-ai/portable/**"
-      - "packaging/electron-builder.yml"
-      - "packaging/native-resources.cjs"
-      - "packaging/windows/**"
-      - "docs/design/pluma-health-logo.svg"
-      - "packaging/uninstall.nsh"
-      - "apps/server/package.json"
-      - "apps/server/src/server.ts"
-      - "apps/server/src/telemetry/**"
-      - "apps/server/src/device-*.ts"
-      - "apps/server/bun-test/device-*.test.ts"
-      - "packages/contracts/src/ai/device-execution.ts"
-      - "packages/server-runtime/src/services/nemotron-transcription.ts"
-      - "quality/e2e-bridge/**"
-      - "apps/server/bun-test/analytics.test.ts"
-      - "apps/server/bun-test/standalone-telemetry.test.ts"
-      - "tooling/telemetry-relay*.ts"
-      - "apps/server/src/native-maintenance.ts"
-      - "quality/e2e-desktop/**"
-      - "quality/e2e/helpers.ts"
-      - "tooling/build-standalone.ts"
-      - "tooling/desktop-package-report.ts"
-      - "tooling/portable-resources.ts"
-      - "tooling/os-native-smoke.ts"
-      - ".github/workflows/os-native-verify.yml"
-      - ".github/workflows/android-release.yml"
-      - "quality/performance/release-probe.ts"
-      - "quality/performance/packaged-clinic.ts"
-      - "tooling/release_candidate*.py"
+      - formal/medcalc-lean/**
+      - .github/actions/setup-windows-lean/action.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -61,8 +21,18 @@ env:
   ELAN_VERSION: v4.4.0
 
 jobs:
+  warm-lean:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-windows-lean
+
   smoke:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     name: smoke (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 30
@@ -97,61 +67,14 @@ jobs:
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
           git merge-base --is-ancestor HEAD origin/main
           echo "verified=true" >> "$GITHUB_OUTPUT"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: .bun-version
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22.23.3
+      - uses: ./.github/actions/setup-workspace
       - name: Test release preflight without credentials or real artifacts
         run: python -B tooling/release_candidate_test.py
-      - name: Cache Bun packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-version') }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bun-version') }}-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
       - name: Verify portable telemetry privacy
         env:
           PLUMA_TELEMETRY_ENABLED: "false"
         run: bun test apps/server/bun-test/analytics.test.ts tooling/telemetry-relay.test.ts
-      - name: Cache the native Lean executable
-        id: lean-engine
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: formal/medcalc-lean/.lake/build/bin/medcalc_native.exe
-          key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean') }}
-      - name: Install elan and the pinned Lean toolchain on Windows
-        if: steps.lean-engine.outputs.cache-hit != 'true'
-        shell: pwsh
-        working-directory: formal/medcalc-lean
-        run: |
-          $bin = Join-Path $HOME '.elan/bin'
-          $elan = Join-Path $bin 'elan.exe'
-          if (-not (Test-Path $elan)) {
-            $stage = Join-Path $env:RUNNER_TEMP 'elan-install'
-            New-Item -ItemType Directory -Path $stage | Out-Null
-            $archive = Join-Path $stage 'elan.zip'
-            $base = "https://github.com/leanprover/elan/releases/download/$env:ELAN_VERSION"
-            $expectedSha256 = '63f50605424284927799702347e2bdbd99d017b9d80ae083c65ee2189c4caf75'
-            Invoke-WebRequest "$base/elan-x86_64-pc-windows-msvc.zip" -OutFile $archive
-            $actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $archive).Hash.ToLowerInvariant()
-            if ($actualSha256 -ne $expectedSha256) {
-              throw "elan archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
-            }
-            Expand-Archive $archive $stage
-            & (Join-Path $stage 'elan-init.exe') -y --no-modify-path --default-toolchain none
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          & $elan toolchain install (Get-Content lean-toolchain -Raw).Trim()
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $bin >> $env:GITHUB_PATH
-      - name: Build native Lean engine
-        if: steps.lean-engine.outputs.cache-hit != 'true'
-        working-directory: formal/medcalc-lean
-        run: lake build medcalc_native
+      - uses: ./.github/actions/setup-windows-lean
       - name: Verify device execution contracts and speech transport
         run: bun test apps/server/bun-test/device-execution-worker.test.ts apps/server/bun-test/device-transcription.test.ts apps/server/bun-test/device-nemotron-protocol.test.ts apps/server/bun-test/device-delegation.test.ts apps/server/bun-test/device-clinical-integration.test.ts
       - name: Build standalone server and desktop host
@@ -226,21 +149,6 @@ jobs:
           fi
           printf 'v%s\n%s\n' "$version" "$(git rev-parse HEAD)" > output/release-artifacts/source.txt
           (cd output/release-artifacts && sha256sum -- "$artifact" > SHA256SUMS-desktop-windows-x64.txt)
-      - name: Select release-upgrade probe
-        id: upgrade
-        shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          run=true
-          if [[ "$EVENT" == pull_request && "$GITHUB_HEAD_REF" != release/* ]]; then
-            if git cat-file -e "$BASE^{commit}" && git diff --quiet "$BASE" HEAD -- .github/workflows/os-native-verify.yml .github/workflows/android-release.yml tooling/release_candidate.py quality/performance/release-probe.ts quality/performance/packaged-clinic.ts packaging; then
-              run=false
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Install and smoke test Windows production executable
         timeout-minutes: 5
         shell: pwsh
@@ -268,13 +176,13 @@ jobs:
             }
           }
       - name: Cache pinned prior Windows installer for upgrade probe
-        if: steps.upgrade.outputs.run == 'true'
+        if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/pluma-prior-installer
           key: prior-win-installer-4c7a26614d8cd75e7d67e42d625332d385d760eb0249f22511e238c79b28cae7
       - name: Replace published installer with candidate and open synthetic vault
-        if: steps.upgrade.outputs.run == 'true'
+        if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
         timeout-minutes: 7
         shell: pwsh
         env:
@@ -325,7 +233,7 @@ jobs:
             }
           }
       - name: Upload synthetic upgrade evidence (no profile or vault)
-        if: steps.upgrade.outputs.run == 'true' && success()
+        if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: candidate-windows-evidence

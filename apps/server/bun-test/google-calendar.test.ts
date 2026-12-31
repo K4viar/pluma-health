@@ -10,7 +10,12 @@ import {
   syntheticBusyEvent,
   syntheticCalendar,
 } from "../../../quality/fixtures/google-calendar";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  extractCookie,
+  readJson,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 import {
   googleCalendarConsentSchema,
   googleCalendarIntegrationSchema,
@@ -125,7 +130,7 @@ test("authorizes without a callback cookie, consumes state once, refreshes concu
   const fake = startFakeGoogleCalendar(date);
   const api = await createNativeHttpFixture({ googleCalendar: fake.options(fakeRedirect) });
   try {
-    expect((await api.send(route + "/connect", "POST", undefined, "")).status).toBe(401);
+    await api.expectStatus(401, route + "/connect", "POST", undefined, "");
     const discarded = await consent(api);
     const callback = await consent(api);
     expect((await discarded()).headers.get("location")).toBe(route + "/incomplete");
@@ -164,7 +169,7 @@ test("authorizes without a callback cookie, consumes state once, refreshes concu
           )
         : undefined,
     );
-    expect((await api.send(route + "/calendars")).status).toBe(409);
+    await api.expectStatus(409, route + "/calendars");
     const expired = await status(api);
     expect(expired.status).toBe("token_expired");
     expect(expired.lastError).not.toContain("SYNTHETIC_RAW_PROVIDER_ERROR");
@@ -172,17 +177,14 @@ test("authorizes without a callback cookie, consumes state once, refreshes concu
     await json(await api.send(route + "/disconnect", "POST"));
     expect(fake.requests.filter(({ url }) => url.pathname === "/revoke")).toHaveLength(1);
     expect((await status(api)).status).toBe("disconnected");
-    expect((await api.send(route + "/calendars")).status).toBe(409);
+    await api.expectStatus(409, route + "/calendars");
 
     const revoked = await consent(api);
     const login = await api.send("/api/auth/sign-in/password", "POST", {
       email: api.admin.email,
       password: api.admin.password,
     });
-    const secondCookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const secondCookie = extractCookie(login);
     expect((await api.send("/api/auth/sign-out", "POST")).ok).toBe(true);
     expect((await revoked()).headers.get("location")).toBe(route + "/incomplete");
     expect((await status(api, secondCookie)).status).toBe("error");
@@ -307,7 +309,7 @@ test("applies every page atomically, recovers from 410, synchronizes owned mirro
     );
     expect(imported).toHaveLength(3);
     expect(JSON.stringify(imported)).not.toContain("SYNTHETIC_PRIVATE_GOOGLE");
-    expect((await api.send("/api/schedule/blocks/" + imported[0]?.id, "DELETE")).status).toBe(409);
+    await api.expectStatus(409, "/api/schedule/blocks/" + imported[0]?.id, "DELETE");
     const collision = await json(
       await api.send("/api/schedule/conflicts", "POST", {
         clinicianUserId: clinician,
@@ -332,7 +334,7 @@ test("applies every page atomically, recovers from 410, synchronizes owned mirro
 
     async function moveWithReview(startsAt: string) {
       const endpoint = "/api/appointments/" + created.appointment.id;
-      expect((await api.send(endpoint, "PATCH", { startsAt })).status).toBe(409);
+      await api.expectStatus(409, endpoint, "PATCH", { startsAt });
       const response = await api.send("/api/schedule/conflicts", "POST", {
         clinicianUserId: clinician,
         startsAt,
@@ -340,9 +342,7 @@ test("applies every page atomically, recovers from 410, synchronizes owned mirro
         appointmentId: created.appointment.id,
       });
       expect(response.ok).toBe(true);
-      const reviewed = Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(
-        await response.json(),
-      );
+      const reviewed = await readJson(Schema.Array(scheduleConflictSchema), response);
       expect(reviewed.some(({ kind }) => kind === "google_calendar")).toBe(true);
       await json(
         await api.send(endpoint, "PATCH", {
@@ -516,7 +516,7 @@ test("a vault lock invalidates OAuth state and prevents an in-flight sync from a
     await json(await api.send("/api/vault/lock", "POST", {}));
     expect(fake.signals.at(-1)?.aborted).toBe(true);
     release.resolve();
-    expect((await api.send(route)).status).toBe(423);
+    await api.expectStatus(423, route);
     await json(
       await api.send("/api/vault/unlock", "POST", { passphrase: nativeSyntheticPassphrase }),
     );
@@ -524,10 +524,7 @@ test("a vault lock invalidates OAuth state and prevents an in-flight sync from a
       email: api.admin.email,
       password: api.admin.password,
     });
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(login);
     expect((await status(api, cookie)).binding?.lastSyncedAt).toBeNull();
     expect(
       await json(await api.send("/api/schedule/blocks?scope=all", "GET", undefined, cookie)),

@@ -41,7 +41,8 @@ test("an open workstation adopts a shorter inactivity limit set by another works
         data.inactivityTimeoutMinutes === 5
       );
     });
-    await idlePage.clock.runFor(2_000);
+    // Advance through the connected workstation's status poll, then verify the real response.
+    await idlePage.clock.fastForward(30_000);
     await updatedStatus;
     await idlePage.clock.runFor(100);
     const help = idlePage.getByRole("button", { name: "Ajuda", exact: true });

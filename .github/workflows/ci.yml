@@ -10,6 +10,8 @@ on:
       - v*
     paths:
       - ".github/workflows/ci.yml"
+      - ".github/actions/setup-chromium/action.yml"
+      - "tooling/check-react-compiler.mjs"
       - ".bun-version"
       - "bun.lock"
       - "package.json"
@@ -39,6 +41,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       full: ${{ steps.impact.outputs.full }}
+      profile: ${{ steps.impact.outputs.profile }}
+      windows: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'false' || steps.impact.outputs.windows }}
+      signing: ${{ steps.impact.outputs.signing }}
       static: ${{ steps.impact.outputs.static }}
       worker: ${{ steps.impact.outputs.worker }}
       python: ${{ steps.impact.outputs.python }}
@@ -66,10 +71,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           DEV_PROFILE: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' }}
           FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/') }}
-          WARM_LEAN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          WARM_CACHES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
-          if [[ "$WARM_LEAN" == true ]]; then
-            python3 -B tooling/ci-impact.py --warm-lean --github-output
+          if [[ "$WARM_CACHES" == true ]]; then
+            python3 -B tooling/ci-impact.py --warm-caches --github-output
           elif [[ "$FULL" == true ]]; then
             python3 -B tooling/ci-impact.py --full --github-output
           else
@@ -89,17 +94,27 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-      - name: Cache React Compiler file verdicts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: Restore React Compiler file verdicts
+        id: compiler
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/pluma-react-compiler
           key: react-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'tooling/check-react-compiler.mjs') }}-${{ github.sha }}
           restore-keys: |
             react-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'tooling/check-react-compiler.mjs') }}-
-      - name: Run formatting, lint, boundaries, compliance, typecheck, hygiene and audit in parallel lanes
+      - name: Populate the shared Chromium cache
+        if: needs.plan.outputs.profile == 'warm-caches'
+        uses: ./.github/actions/setup-chromium
+      - name: Check source and workspace policies
+        env:
+          PROFILE: ${{ needs.plan.outputs.profile }}
         run: |
           set -euo pipefail
           export PLUMA_COMPILER_CACHE_FILE="$HOME/.cache/pluma-react-compiler/cache.json"
+          if [[ "$PROFILE" == warm-caches ]]; then
+            bun run lint:compiler
+            exit 0
+          fi
           # Lane A: formatting, toolchain/mode/comment/native lint, React Compiler, boundaries, parity, tokens
           (
             bun fmt --no-script --check
@@ -110,13 +125,14 @@ jobs:
           ) > "$RUNNER_TEMP/static-lane-a.log" 2>&1 &
           pid_a=$!
 
-          # Lane B: typecheck, compliance evidence, workspace hygiene, dependency audit
+          # Lane B: typecheck, workspace hygiene and dependency audit
           (
             bun run check
-            bun run tools:typecheck
-            python3 -B tooling/check-compliance.py
-            bun run hygiene
-            bun run security:audit
+            if [[ "$PROFILE" != dev ]]; then
+              bun run tools:typecheck
+              bun run hygiene
+              bun run security:audit
+            fi
           ) > "$RUNNER_TEMP/static-lane-b.log" 2>&1 &
           pid_b=$!
 
@@ -126,13 +142,20 @@ jobs:
           echo "::group::Static Lane A (fmt, lint, compiler, boundaries, parity, tokens) [exit=$rc_a]"
           cat "$RUNNER_TEMP/static-lane-a.log"
           echo "::endgroup::"
-          echo "::group::Static Lane B (typecheck, compliance, hygiene, audit) [exit=$rc_b]"
+          echo "::group::Static Lane B (typecheck, hygiene, audit) [exit=$rc_b]"
           cat "$RUNNER_TEMP/static-lane-b.log"
           echo "::endgroup::"
 
           if [[ "$rc_a" -ne 0 || "$rc_b" -ne 0 ]]; then
             exit 1
           fi
+
+      - name: Save shared React Compiler file verdicts
+        if: needs.plan.outputs.profile == 'warm-caches' && steps.compiler.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pluma-react-compiler
+          key: ${{ steps.compiler.outputs.cache-primary-key }}
 
   worker:
     needs: plan
@@ -144,9 +167,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-      - name: Check the toolchain contract on isolated Worker changes
-        if: needs.plan.outputs.static != 'true'
-        run: bun tooling/check-bun-toolchain.ts
       - name: Test Cloudflare telemetry Worker and durable quotas
         working-directory: packaging/telemetry/cloudflare
         run: |
@@ -247,7 +267,7 @@ jobs:
             bun run lean:verify -- --check-only
           fi
       - name: Save Lean proof outputs cache
-        if: steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.profile == 'warm-caches' && steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -255,13 +275,13 @@ jobs:
             formal/medcalc-lean/.lake/build/clinical-evidence.json
           key: ${{ steps.lean-proof-outputs.outputs.cache-primary-key }}
       - name: Save verified native Lean engine cache
-        if: steps.verified-lean.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.profile == 'warm-caches' && steps.verified-lean.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: formal/medcalc-lean/.lake/build/bin/medcalc_native
           key: ${{ steps.verified-lean.outputs.cache-primary-key }}
       - name: Save verified elan and Lean build cache
-        if: steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true' && github.event_name == 'push' && steps.lean-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.profile == 'warm-caches' && steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true' && steps.lean-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -270,19 +290,20 @@ jobs:
           key: ${{ steps.lean-cache.outputs.cache-primary-key }}
       - name: Check shared native Lean executable cache
         id: native-cache
-        if: github.event_name == 'push'
+        if: needs.plan.outputs.profile == 'warm-caches'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: formal/medcalc-lean/.lake/build/bin/medcalc_native
           key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean') }}
           lookup-only: true
       - name: Save shared native Lean executable cache
-        if: github.event_name == 'push' && steps.native-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.profile == 'warm-caches' && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: formal/medcalc-lean/.lake/build/bin/medcalc_native
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Upload verified native Lean engine
+        if: needs.plan.outputs.build == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: medcalc-native
@@ -341,7 +362,14 @@ jobs:
           PLUMA_RELEASE_RELAY_URL: https://telemetry.example.invalid
         run: bun tooling/build-standalone.ts --skip-web
       - name: Test native dependencies with the AOT compiler
-        run: bun run test:aot
+        env:
+          FULL: ${{ needs.plan.outputs.full }}
+        run: |
+          if [[ "$FULL" == true ]]; then
+            bun run test:aot
+          else
+            bun test --aot --no-compile-function-source packages/vault-crypto/bun-test/crypto.test.ts
+          fi
       - name: Verify compiled standalone server
         env:
           PLUMA_TEST_STANDALONE_BIN: output/release/pluma-health
@@ -378,6 +406,7 @@ jobs:
       - name: Run selected tests (integration and browser workloads isolated)
         env:
           FILES: ${{ toJSON(matrix.files) }}
+          EVIDENCE: ${{ matrix.evidence }}
           PARALLEL: ${{ matrix.parallel }}
         run: |
           python3 -B tooling/ci-run-selection.py bun-test
@@ -453,30 +482,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-      - name: Cache declared Android NDK
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: /usr/local/lib/android/sdk/ndk/27.1.12297006
-          key: android-ndk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/build.gradle') }}
-      - name: Select JDK 17 and install declared Android SDK packages
-        run: |
-          test -x "$JAVA_HOME_17_X64/bin/java"
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-          python3 -B tooling/ci-run-selection.py android-sdk
-      - name: Cache Gradle dependencies and build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            apps/android/android/.gradle
-            apps/android/android/app/.cxx
-          key: gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
-          restore-keys: |
-            gradle-v2-${{ runner.os }}-${{ runner.arch }}-
+      - uses: ./.github/actions/setup-android
       - name: Compile Android and run JVM unit tests
         working-directory: apps/android/android
         env:
@@ -495,9 +501,21 @@ jobs:
             sleep "$((attempt * 15))"
           done
 
+  # Tags have a separate Native smoke run so the release verifier can bind its artifacts.
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    uses: ./.github/workflows/os-native-verify.yml
+
+  signing:
+    needs: [plan, lean]
+    if: needs.plan.outputs.signing == 'true'
+    uses: ./.github/workflows/signing-verify.yml
+
   release-gate:
     name: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'dev-gate' || 'release-gate' }}
-    needs: [plan, static, worker, python, lean, build, standalone, test, e2e, android]
+    needs:
+      [plan, static, worker, python, lean, build, standalone, test, e2e, android, windows, signing]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

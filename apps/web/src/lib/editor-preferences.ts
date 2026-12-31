@@ -17,7 +17,7 @@ export type ClinicalMacro = {
   revision?: string;
 };
 
-export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
+const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
   fontSize: "normal",
   lineHeight: "normal",
   readingWidth: "full",

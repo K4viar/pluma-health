@@ -1,8 +1,5 @@
 import { auditEventListOutputSchema } from "@pluma/contracts/audit";
-import {
-  clinicalFormDraftOutputSchema,
-  consultationOutputSchema,
-} from "@pluma/contracts/consultation";
+import { clinicalFormDraftOutputSchema } from "@pluma/contracts/consultation";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { EventBusService } from "@pluma/server-runtime/events";
@@ -10,6 +7,8 @@ import { userListOutputSchema } from "@pluma/contracts/auth";
 import { serverWebSocketMessageSchema, webSocketTicketPath } from "@pluma/contracts/ws";
 import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
 import {
+  extractCookie,
+  readJson,
   createNativeHttpFixture,
   issueWebSocketProtocol,
   nativeSyntheticPassphrase,
@@ -27,12 +26,6 @@ async function fixture() {
   const api = await createNativeHttpFixture();
   fixtures.push(api);
   return api;
-}
-function cookie(response: Response) {
-  return response.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
 }
 async function connection(
   api: Awaited<ReturnType<typeof fixture>>,
@@ -104,7 +97,7 @@ test("native WebSocket authenticates a real session and only broadcasts committe
       message.event.entityId === patient.id,
   );
   expect(changed.type).toBe("server.event");
-  expect((await api.send("/api/patients/" + patient.id)).status).toBe(200);
+  await api.expectStatus(200, "/api/patients/" + patient.id);
   expect(JSON.stringify(owner.messages)).not.toContain(patient.fullName);
   const account = {
     name: "Leitora WebSocket",
@@ -112,20 +105,16 @@ test("native WebSocket authenticates a real session and only broadcasts committe
     password: "SYNTHETIC_WS_VIEWER_PASSWORD",
     role: "viewer",
   };
-  const created = await api.send("/api/users", "POST", account);
-  expect(created.status).toBe(201);
-  const viewerId = Schema.decodeUnknownSync(userListOutputSchema)(await created.json()).users[0]!
-    .id;
+  const viewerId = (await api.read(userListOutputSchema, 201, "/api/users", "POST", account))
+    .users[0]!.id;
   const viewerLogin = await api.send(
     "/api/auth/sign-in/password",
     "POST",
     { email: account.email, password: account.password },
     "",
   );
-  const viewer = await connection(api, cookie(viewerLogin));
-  expect(
-    (await api.send("/api/vault/security", "PATCH", { inactivityTimeoutMinutes: 5 })).status,
-  ).toBe(200);
+  const viewer = await connection(api, extractCookie(viewerLogin));
+  await api.expectStatus(200, "/api/vault/security", "PATCH", { inactivityTimeoutMinutes: 5 });
   await Promise.all(
     [owner, viewer].map((client) =>
       client.wait(
@@ -154,14 +143,10 @@ test("native WebSocket authenticates a real session and only broadcasts committe
       (message) => message.type === "server.event" && message.event.type === "audit.appended",
     ),
   ).toBe(false);
-  expect(
-    (
-      await api.send("/api/users/" + viewerId + "/reset-password", "POST", {
-        newPassword: "SYNTHETIC_WS_REPLACEMENT_PASSWORD",
-        reason: "Revogação sintética solicitada",
-      })
-    ).status,
-  ).toBe(200);
+  await api.expectStatus(200, "/api/users/" + viewerId + "/reset-password", "POST", {
+    newPassword: "SYNTHETIC_WS_REPLACEMENT_PASSWORD",
+    reason: "Revogação sintética solicitada",
+  });
   expect((await viewer.closed).code).toBe(1008);
   const viewerSecondLogin = await api.send(
     "/api/auth/sign-in/password",
@@ -169,23 +154,21 @@ test("native WebSocket authenticates a real session and only broadcasts committe
     { email: account.email, password: "SYNTHETIC_WS_REPLACEMENT_PASSWORD" },
     "",
   );
-  const viewerSecondCookie = cookie(viewerSecondLogin);
+  const viewerSecondCookie = extractCookie(viewerSecondLogin);
   const viewerSecond = await connection(api, viewerSecondCookie);
-  expect((await api.send("/api/auth/lock-session", "POST", {}, viewerSecondCookie)).status).toBe(
-    200,
-  );
+  await api.expectStatus(200, "/api/auth/lock-session", "POST", {}, viewerSecondCookie);
   expect((await viewerSecond.closed).code).toBe(1008);
   owner.socket.send(JSON.stringify({ type: "ping", nonce: "vault-still-open" }));
   await owner.wait((message) => message.type === "pong" && message.nonce === "vault-still-open");
   expect((await (await api.send("/api/vault/status")).json()).state).toBe("unlocked");
-  expect((await api.send("/api/vault/lock", "POST", {})).status).toBe(200);
+  await api.expectStatus(200, "/api/vault/lock", "POST", {});
   expect((await owner.closed).code).toBe(1008);
 }, 20000);
 
 test("WebSocket refuses bad credentials, origins, protocols and enforces single-use ticket binding across locks", async () => {
   const api = await fixture();
   const credentials = api.cookie;
-  const otherCredentials = cookie(
+  const otherCredentials = extractCookie(
     await api.send(
       "/api/auth/sign-in/password",
       "POST",
@@ -249,7 +232,7 @@ test("draft notices reach only their author's clients and reveal no draft conten
   const author = await connection(api, api.cookie);
   const peer = await connection(
     api,
-    cookie(
+    extractCookie(
       await api.send(
         "/api/auth/sign-in/password",
         "POST",
@@ -267,10 +250,10 @@ test("draft notices reach only their author's clients and reveal no draft conten
     password: "SYNTHETIC_DRAFT_PEER_PASSWORD",
     role: "clinician",
   };
-  expect((await api.send("/api/users", "POST", account)).status).toBe(201);
+  await api.expectStatus(201, "/api/users", "POST", account);
   const outsider = await connection(
     api,
-    cookie(
+    extractCookie(
       await api.send(
         "/api/auth/sign-in/password",
         "POST",
@@ -283,8 +266,8 @@ test("draft notices reach only their author's clients and reveal no draft conten
     ),
   );
   const auditAccount = { ...account, email: "audit-only@example.invalid", role: "admin" };
-  expect((await api.send("/api/users", "POST", auditAccount)).status).toBe(201);
-  const auditCookie = cookie(
+  await api.expectStatus(201, "/api/users", "POST", auditAccount);
+  const auditCookie = extractCookie(
     await api.send(
       "/api/auth/sign-in/password",
       "POST",
@@ -297,16 +280,13 @@ test("draft notices reach only their author's clients and reveal no draft conten
   );
   const auditor = await connection(api, auditCookie);
   const patient = await api.patient();
-  const response = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
-  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await response.json(),
-  );
+  const consultation = await api.startConsultation({ patientId: patient.id });
   const path = "/api/consultations/" + consultation.id + "/form-drafts/vitals";
   const saved = await api.send(path, "PATCH", {
     expectedRevision: null,
     payload: { note: "SYNTHETIC_DRAFT_CONTENT" },
   });
-  const { draft } = Schema.decodeUnknownSync(clinicalFormDraftOutputSchema)(await saved.json());
+  const { draft } = await readJson(clinicalFormDraftOutputSchema, saved);
   if (!draft) throw new Error("Expected synthetic draft");
   const draftEvent = (message: ServerWebSocketMessage) =>
     message.type === "server.event" &&
@@ -350,8 +330,9 @@ test("draft notices reach only their author's clients and reveal no draft conten
     throw new Error("Expected deletion audit notice");
   const deletedId = deletedNotice.event.auditEventId;
   expect(deletedNotice.event).toEqual({ type: "audit.appended", auditEventId: deletedId });
-  const audit = Schema.decodeUnknownSync(auditEventListOutputSchema)(
-    await (await api.send("/api/audit-events", "GET", undefined, auditCookie)).json(),
+  const audit = await readJson(
+    auditEventListOutputSchema,
+    await api.send("/api/audit-events", "GET", undefined, auditCookie),
   );
   for (const [id, nativeType] of [
     [draft.revision, "ClinicalFormDraftSaved.v1"],

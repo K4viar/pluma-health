@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { patientDocumentListOutputSchema } from "@pluma/contracts/patient-document";
 import { NativePatientOutputSchema, type NativeActor } from "@pluma/contracts/native-patient";
 import { prescriptionOutputSchema, type Prescription } from "@pluma/contracts/prescription";
@@ -34,7 +34,11 @@ import {
   syntheticPrescriptionContent,
   syntheticReviewWarnings,
 } from "../../../quality/fixtures/document-review";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  readJson,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 type Fixture = Awaited<ReturnType<typeof createNativeHttpFixture>>;
 async function setupProviderPatient(api: Fixture) {
@@ -50,7 +54,7 @@ async function setupProviderPatient(api: Fixture) {
     },
   });
   expect(response.status, await response.clone().text()).toBe(201);
-  return Schema.decodeUnknownSync(NativePatientOutputSchema)(await response.json()).patient;
+  return (await readJson(NativePatientOutputSchema, response)).patient;
 }
 async function prepareRx(
   api: Fixture,
@@ -346,9 +350,7 @@ test("regulated and unresolved prescriptions stay internal and never reach even 
       ),
     ).toEqual([]);
     const docs = await api.send(`/api/patient-documents?patientId=${patient.id}`);
-    expect(
-      Schema.decodeUnknownSync(patientDocumentListOutputSchema)(await docs.json()).patientDocuments,
-    ).toEqual([]);
+    expect((await readJson(patientDocumentListOutputSchema, docs)).patientDocuments).toEqual([]);
   } finally {
     await api.close();
   }
@@ -450,17 +452,11 @@ test("HTTP external adapter preserves consent and HTTPS transport but cannot fur
       expectedSourceHead: prescription.sourceHead,
     };
     const prefix = `/api/prescriptions/${prescription.id}/external/sandbox-rx`;
-    expect(
-      (await api.send(prefix + "/draft", "POST", { ...baseBody, confirmed: false })).status,
-    ).toBe(400);
-    expect(
-      (
-        await api.send(prefix + "/draft", "POST", {
-          ...baseBody,
-          expectedSourceHead: "Z".repeat(43),
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(400, prefix + "/draft", "POST", { ...baseBody, confirmed: false });
+    await api.expectStatus(409, prefix + "/draft", "POST", {
+      ...baseBody,
+      expectedSourceHead: "Z".repeat(43),
+    });
     expect(operations).toEqual([]);
     const draftRes = await api.send(prefix + "/draft", "POST", baseBody);
     expect(draftRes.status).toBe(201);
@@ -469,19 +465,16 @@ test("HTTP external adapter preserves consent and HTTPS transport but cannot fur
     const pendingStatus = await api.send(prefix + "/status", "POST", baseBody);
     expect(pendingStatus.status).toBe(200);
     expect(await pendingStatus.json()).toEqual({ status: "pending" });
-    expect((await api.send(prefix + "/fetch-signed", "POST", baseBody)).status).toBe(409);
+    await api.expectStatus(409, prefix + "/fetch-signed", "POST", baseBody);
     signed = true;
     const signedStatus = await api.send(prefix + "/status", "POST", baseBody);
     expect(signedStatus.status).toBe(200);
     expect(await signedStatus.json()).toEqual({ status: "signed" });
-    expect((await api.send(prefix + "/fetch-signed", "POST", baseBody)).status).toBe(409);
+    await api.expectStatus(409, prefix + "/fetch-signed", "POST", baseBody);
     expect(operations).toHaveLength(3);
     expect(operations.some((path) => path.endsWith("/signed-artifact"))).toBe(false);
     const docsRes = await api.send(`/api/patient-documents?patientId=${patient.id}`, "GET");
-    expect(
-      Schema.decodeUnknownSync(patientDocumentListOutputSchema)(await docsRes.json())
-        .patientDocuments,
-    ).toEqual([]);
+    expect((await readJson(patientDocumentListOutputSchema, docsRes)).patientDocuments).toEqual([]);
     const audit = (await api.clinicalFacts()).filter(
       ({ content }) => content.type === "ExternalPrescriptionTransmissionAuthorized.v1",
     );
@@ -584,10 +577,9 @@ test("external provider refuses a prescription with pending peer amendments even
       if (!projected) throw new Error("Expected common clinical ancestor.");
       expect(vault.readStreamConflict(projected.streamId)?.alternatives).toHaveLength(2);
     });
-    const current = await api.send("/api/prescriptions/" + original.id);
-    expect(current.status).toBe(200);
     expect(
-      Schema.decodeUnknownSync(prescriptionOutputSchema)(await current.json()).prescription,
+      (await api.read(prescriptionOutputSchema, 200, "/api/prescriptions/" + original.id))
+        .prescription,
     ).toMatchObject({
       sourceHead: original.sourceHead,
       updatedAt: original.updatedAt,

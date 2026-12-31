@@ -2,12 +2,15 @@ import { Schema } from "effect";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { EncounterTranscript } from "@pluma/contracts/realtime/encounter-api";
 import {
+  createManualPairingToken,
   createPatientAndOpen,
   installSyntheticMicrophone,
   setupFirstAdmin,
+  vaultRecoveryPassphrase,
   signIn,
   signInAsAdmin,
 } from "./helpers";
+import { test as sharedTest } from "@playwright/test";
 import { expect, test } from "./native-fixture";
 import { startClinicalAiFixture, transcript } from "./clinical-ai-fixture";
 
@@ -34,7 +37,7 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     const api = (path: string) => native.apiUrl + path;
     const headers = { Origin: native.webUrl };
 
-    await setupFirstAdmin(desktop);
+    await setupFirstAdmin(desktop, { auditOnboarding: false });
     await signInAsAdmin(desktop);
 
     const clinician = {
@@ -233,3 +236,68 @@ test("phone microphone mode follows open consultations, syncs recording bidirect
     await Promise.allSettled([desktopContext.close(), phoneContext.close(), ai.close()]);
   }
 });
+
+sharedTest(
+  "blocks phone QR on loopback and opens Microphone Mode after manual pairing",
+  async ({ browser, page, baseURL }) => {
+    await signInAsAdmin(page);
+
+    const status = page.getByTestId("header-status-dot");
+    const connectDialog = page.getByRole("dialog", { name: "Conectar celular ao servidor" });
+    await status.click();
+    await page.getByRole("button", { name: "Conectar celular (QR)", exact: true }).click();
+    await expect(connectDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(connectDialog).toBeHidden();
+    await expect(status).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await status.scrollIntoViewIfNeeded();
+    await status.press("Enter");
+    await page.getByRole("button", { name: "Conectar celular (QR)", exact: true }).press("Enter");
+    await expect(connectDialog.getByTestId("generate-connect-qr")).toHaveCount(0);
+    await expect(connectDialog.getByTestId("server-connect-link")).toHaveCount(0);
+    await connectDialog.getByRole("link", { name: "Configurar acesso local e Tailscale" }).click();
+    await expect(connectDialog).toBeHidden();
+    await expect(page).toHaveURL(/\/settings\?section=access$/u);
+    await expect(
+      page.getByText("Acesso restrito a este computador", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId("open-server-connect-qr")).toHaveCount(0);
+    const tailscale = page.getByRole("region", { name: "Configurar Tailscale HTTPS" });
+    await tailscale.getByLabel("Porta HTTPS no Tailscale").fill("4443");
+    await expect(tailscale).toContainText(
+      /tailscale serve --bg --https=4443 http:\/\/127\.0\.0\.1:\d+/u,
+    );
+
+    const token = await createManualPairingToken(page, "Celular E2E");
+
+    const phoneContext = await browser.newContext({
+      ...(baseURL ? { baseURL } : {}),
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    try {
+      const phone = await phoneContext.newPage();
+      await phone.goto("/pairing");
+      await expect(phone.getByTestId("pairing-page")).toBeVisible();
+      await expect(phone).toHaveURL(/\/pairing$/u);
+      await phone.getByRole("tab", { name: "Tenho o token" }).click();
+      await phone.getByLabel("Token de pareamento").fill(token);
+      await phone.getByRole("button", { name: "Validar e conectar" }).click();
+      await expect(phone.getByTestId("pairing-success")).toBeVisible();
+
+      await phone.getByRole("link", { name: /Entrar e usar como microfone/u }).click();
+      await expect(phone).toHaveURL(/\/login\?next=%2Fmicrophone/u);
+      const profileGroup = phone.getByRole("radiogroup", { name: "Perfis locais" });
+      if (await profileGroup.isVisible().catch(() => false)) {
+        await profileGroup.getByRole("radio", { name: /Dra\. E2E/u }).click();
+      }
+      await phone.getByLabel("Senha do perfil", { exact: true }).fill(vaultRecoveryPassphrase);
+      await phone.getByRole("button", { name: "Entrar", exact: true }).click();
+      await expect(phone.getByTestId("microphone-mode-page")).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await phoneContext.close();
+    }
+  },
+);

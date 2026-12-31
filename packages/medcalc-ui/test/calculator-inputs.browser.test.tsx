@@ -18,8 +18,9 @@ async function textArea(input: Locator) {
   });
 }
 
+const fixture = calculatorBrowser("calculator-inputs");
+
 describe("number input unit layout", () => {
-  const fixture = calculatorBrowser("number-input");
   let css: string;
 
   beforeAll(async () => {
@@ -37,7 +38,7 @@ describe("number input unit layout", () => {
     if (sheet?.type !== "asset" || typeof sheet.source !== "string")
       throw new Error("Missing Web stylesheet");
     css = sheet.source;
-  });
+  }, 20_000);
 
   it("fits and updates the visible unit in default and compact fields", async () => {
     for (const size of ["default", "compact"] as const) {
@@ -46,10 +47,10 @@ describe("number input unit layout", () => {
         await page.addStyleTag({ content: css });
         const input = page.getByRole("textbox", { name: "Medida" });
         const select = page.getByRole("combobox", { name: "Unidade" });
+        await expectBrowser(input).toHaveCSS("font-weight", "500");
         async function availableWidth(unit: string) {
           await select.selectOption(unit);
           await expectBrowser(input).toHaveAccessibleDescription(`Unidade: ${unit}`);
-          await expectBrowser(input).toHaveCSS("font-weight", "500");
           const area = await textArea(input);
           const label = await page.getByText(unit, { exact: true }).evaluate((node) => {
             const glyphs = document.createRange();
@@ -75,12 +76,41 @@ describe("number input unit layout", () => {
         await select.selectOption("");
         await expectBrowser(page.getByText("mg/dL", { exact: true })).toHaveCount(0);
         await expectBrowser(input).toHaveValue("123,45");
-        await expectBrowser(input).toHaveCSS("font-weight", "500");
         const area = await textArea(input);
         expect(area.right - area.left).toBeGreaterThan(short);
       } finally {
         await page.close();
       }
     }
-  });
+  }, 20_000);
+});
+
+const calendars = [
+  { kind: "date", value: "2027-12-31", display: "31/12/2027" },
+  { kind: "date-time", value: "2027-12-31T12:00", display: "31/12/2027 12:00" },
+];
+
+describe("CalculatorDatePicker", () => {
+  it("commits native and typed selections for date and date-time pickers", async () => {
+    for (const calendar of calendars) {
+      const page = await fixture.page(`#${calendar.kind}`);
+      try {
+        await page.getByRole("textbox", { name: "Data", exact: true }).waitFor({ timeout: 10_000 });
+        await page.getByLabel("Data no seletor nativo").fill(calendar.value);
+        const text = page.getByRole("textbox", { name: "Data", exact: true });
+        const confirmed = page.getByRole("status", { name: "Data confirmada" });
+        await expectBrowser(text).toHaveValue(calendar.display);
+        await expectBrowser(confirmed).toHaveText(calendar.value);
+
+        await page.reload();
+        await text.waitFor({ timeout: 10_000 });
+        await text.fill(calendar.display);
+        await expectBrowser(confirmed).toBeEmpty();
+        await text.press("Tab");
+        await expectBrowser(confirmed).toHaveText(calendar.value);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 30_000);
 });

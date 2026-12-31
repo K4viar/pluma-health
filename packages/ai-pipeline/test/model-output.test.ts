@@ -5,19 +5,11 @@ import { MockLanguageModelV4 } from "ai/test";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { AiPipelineError, requestObject, requestCalculatorTool } from "../src/model-output";
 
-const make = (text: string) => ({
-  content: [{ type: "text" as const, text }],
-  finishReason: { unified: "stop" as const, raw: "stop" },
-  usage: {
-    inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
-    outputTokens: { total: 10, text: 10, reasoning: undefined },
-  },
-  warnings: [],
-});
+import { textResponse } from "./fixtures";
 
 test("one bounded structured-output repair reuses source context without trusting malformed output", async () => {
   const model = new MockLanguageModelV4({
-    doGenerate: [make("invalid JSON"), make('{"value":42}')],
+    doGenerate: [textResponse("invalid JSON"), textResponse('{"value":42}')],
   });
   const result = await Effect.runPromise(
     requestObject(
@@ -34,7 +26,7 @@ test("one bounded structured-output repair reuses source context without trustin
 
 test("experimental initial reasoning is not retained on schema repair", async () => {
   const model = new MockLanguageModelV4({
-    doGenerate: [make("invalid JSON"), make('{"value":42}')],
+    doGenerate: [textResponse("invalid JSON"), textResponse('{"value":42}')],
   });
   expect(
     await Effect.runPromise(
@@ -55,7 +47,7 @@ test("native calculator tool returns the canonical tool output instead of model 
   const model = new MockLanguageModelV4({
     doGenerate: [
       {
-        ...make(""),
+        ...textResponse(""),
         content: [
           { type: "tool-call", toolCallId: "calc-1", toolName: "calcular", input: '{"value":42}' },
         ],
@@ -80,7 +72,7 @@ test("native calculator tool propagates typed execute failures without masking t
   const model = new MockLanguageModelV4({
     doGenerate: [
       {
-        ...make(""),
+        ...textResponse(""),
         content: [
           { type: "tool-call", toolCallId: "calc-1", toolName: "calcular", input: '{"value":42}' },
         ],
@@ -112,7 +104,7 @@ test("native calculator tool propagates typed execute failures without masking t
   }
 
   const missingToolCall = new MockLanguageModelV4({
-    doGenerate: [make("sem ferramenta"), make("ainda sem ferramenta")],
+    doGenerate: [textResponse("sem ferramenta"), textResponse("ainda sem ferramenta")],
   });
   const missingExit = await Effect.runPromiseExit(
     requestCalculatorTool(
@@ -135,7 +127,7 @@ test("native calculator tool performs one bounded schema-repair retry and preser
   const repaired = new MockLanguageModelV4({
     doGenerate: [
       {
-        ...make(""),
+        ...textResponse(""),
         content: [
           {
             type: "tool-call",
@@ -147,7 +139,7 @@ test("native calculator tool performs one bounded schema-repair retry and preser
         finishReason: { unified: "tool-calls", raw: "tool_calls" },
       },
       {
-        ...make(""),
+        ...textResponse(""),
         content: [
           { type: "tool-call", toolCallId: "calc-ok", toolName: "calcular", input: '{"value":7}' },
         ],
@@ -236,7 +228,7 @@ test("native calculator tool redacts provider/parse PHI from errors and does not
   const defectModel = new MockLanguageModelV4({
     doGenerate: [
       {
-        ...make(""),
+        ...textResponse(""),
         content: [
           { type: "tool-call", toolCallId: "calc-1", toolName: "calcular", input: '{"value":7}' },
         ],

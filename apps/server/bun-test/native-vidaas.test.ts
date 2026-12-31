@@ -1,12 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  createHash,
-  createPrivateKey,
-  privateEncrypt,
-  sign,
-  X509Certificate,
-  constants,
-} from "node:crypto";
+import { createHash, privateEncrypt, sign, constants } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { join } from "node:path";
 import { readdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
@@ -39,6 +32,8 @@ import { unlockA1, unlockA1File } from "../src/native-local-certificate";
 import fixture from "./fixtures/synthetic-pades.json";
 import {
   configureSigningProfessional,
+  createSyntheticWindowsSigningFixture,
+  syntheticSigningMaterial,
   reviewSigningDraft,
   prepareSigningAttempt,
 } from "./signing-review-helpers";
@@ -48,11 +43,7 @@ test.each(["operator", "self-enrollment", "qr"])(
   async (mode) => {
     const qr = mode === "qr";
     const selfEnrollment = mode !== "operator";
-    const trust = {
-      roots: [Buffer.from(fixture.root, "base64")],
-      intermediates: [],
-      crls: [Buffer.from(fixture.fresh, "base64")],
-    };
+    const { cert, key, trust } = syntheticSigningMaterial();
     let discoveries = 0;
     let primaryReads = 0;
     let config: VidaasConfiguration | null = null;
@@ -80,12 +71,6 @@ test.each(["operator", "self-enrollment", "qr"])(
       const vaultId = await api.runtime.runPromise(
         Effect.flatMap(VaultLifecycleService, (s) => s.withVault((v) => Effect.succeed(v.vaultId))),
       );
-      const cert = new X509Certificate(Buffer.from(fixture.leaf, "base64"));
-      const key = createPrivateKey({
-        key: Buffer.from(fixture.testPrivateKey, "base64"),
-        format: "der",
-        type: "pkcs8",
-      });
       let calls = 0,
         challenge = "";
       let onSign: (() => Promise<void>) | undefined;
@@ -227,16 +212,12 @@ test.each(["operator", "self-enrollment", "qr"])(
         bound: false,
       });
       expect(primaryReads).toBe(1);
-      expect(
-        (
-          await api.send("/api/settings", "PATCH", {
-            clinicName: "Synthetic Clinic",
-            clinicAddress: "Synthetic Address",
-            clinicPhone: "555-0100",
-            documentFooter: "Synthetic Footer",
-          })
-        ).status,
-      ).toBe(200);
+      await api.expectStatus(200, "/api/settings", "PATCH", {
+        clinicName: "Synthetic Clinic",
+        clinicAddress: "Synthetic Address",
+        clinicPhone: "555-0100",
+        documentFooter: "Synthetic Footer",
+      });
       const letterheadResponse = await api.send("/api/letterheads", "POST", {
         name: "Synthetic letterhead",
         clinicName: "Synthetic Clinic",
@@ -278,7 +259,7 @@ test.each(["operator", "self-enrollment", "qr"])(
         expectedSourceHead: draft.sourceHead,
         confirmIdentityBinding: true,
       };
-      expect((await api.send("/api/vidaas/prepare", "POST", input)).status).toBe(409);
+      await api.expectStatus(409, "/api/vidaas/prepare", "POST", input);
       const approved = await reviewSigningDraft(
         api.send,
         patient.id,
@@ -293,30 +274,22 @@ test.each(["operator", "self-enrollment", "qr"])(
         expectedUpdatedAt: approved.updatedAt,
         expectedSourceHead: approved.sourceHead,
       };
-      expect(
-        (
-          await api.send("/api/vidaas/prepare", "POST", {
-            ...approvedInput,
-            pdfBase64: fixture.pdfBase64,
-          })
-        ).status,
-      ).toBe(400);
-      expect(
-        (
-          await api.send("/api/vidaas/prepare", "POST", {
-            ...approvedInput,
-            confirmIdentityBinding: undefined,
-          })
-        ).status,
-      ).toBe(409);
+      await api.expectStatus(400, "/api/vidaas/prepare", "POST", {
+        ...approvedInput,
+        pdfBase64: fixture.pdfBase64,
+      });
+      await api.expectStatus(409, "/api/vidaas/prepare", "POST", {
+        ...approvedInput,
+        confirmIdentityBinding: undefined,
+      });
       if (selfEnrollment) {
-        expect((await api.send("/api/vidaas/prepare", "POST", approvedInput)).status).toBe(503);
+        await api.expectStatus(503, "/api/vidaas/prepare", "POST", approvedInput);
         config = { ...config, selfEnrollment: false };
         expect((await (await api.send("/api/vidaas/status")).json()).available).toBe(false);
-        expect(
-          (await api.send("/api/vidaas/prepare", "POST", { ...approvedInput, cpf: "12345678909" }))
-            .status,
-        ).toBe(503);
+        await api.expectStatus(503, "/api/vidaas/prepare", "POST", {
+          ...approvedInput,
+          cpf: "12345678909",
+        });
         config = { ...config, selfEnrollment: true };
       }
       const prepare = () =>
@@ -329,14 +302,12 @@ test.each(["operator", "self-enrollment", "qr"])(
         const denied = await prepare();
         const deniedReview = await prepareSigningAttempt(api.send, denied);
         const deniedPath = deniedReview.path;
-        expect((await api.send(deniedPath + "/begin", "POST", deniedReview.reviewed)).status).toBe(
-          200,
-        );
+        await api.expectStatus(200, deniedPath + "/begin", "POST", deniedReview.reviewed);
         qrStatus = "denied";
         expect(await (await api.send(deniedPath + "/poll", "POST", {})).json()).toEqual({
           status: "denied",
         });
-        expect((await api.send(deniedPath + "/finish", "POST", {})).status).toBe(404);
+        await api.expectStatus(404, deniedPath + "/finish", "POST", {});
         expect(qrSigns).toBe(0);
         expect(clears).toBe(1);
         expect((await (await api.send("/api/vidaas/status")).json()).bound).toBe(false);
@@ -345,11 +316,9 @@ test.each(["operator", "self-enrollment", "qr"])(
         const cancelled = await prepare();
         const cancelledReview = await prepareSigningAttempt(api.send, cancelled);
         const cancelledPath = cancelledReview.path;
-        expect(
-          (await api.send(cancelledPath + "/begin", "POST", cancelledReview.reviewed)).status,
-        ).toBe(200);
-        expect((await api.send(cancelledPath, "DELETE")).status).toBe(200);
-        expect((await api.send(cancelledPath + "/poll", "POST", {})).status).toBe(404);
+        await api.expectStatus(200, cancelledPath + "/begin", "POST", cancelledReview.reviewed);
+        await api.expectStatus(200, cancelledPath, "DELETE");
+        await api.expectStatus(404, cancelledPath + "/poll", "POST", {});
         expect(clears).toBe(2);
       }
       const abandoned = await prepare();
@@ -358,7 +327,7 @@ test.each(["operator", "self-enrollment", "qr"])(
       const abandonedPath = abandonedReview.path;
       if (!selfEnrollment) {
         config = { ...config, trust: { ...trust, crls: [Buffer.from(fixture.revoked, "base64")] } };
-        expect((await api.send(abandonedPath + "/preview")).status).toBe(409);
+        await api.expectStatus(409, abandonedPath + "/preview");
         config = { ...config, trust };
       }
       if (!selfEnrollment) {
@@ -369,9 +338,7 @@ test.each(["operator", "self-enrollment", "qr"])(
           signingStarted.resolve();
           return resume.promise;
         };
-        expect(
-          (await api.send(abandonedPath + "/begin", "POST", abandonedReview.reviewed)).status,
-        ).toBe(200);
+        await api.expectStatus(200, abandonedPath + "/begin", "POST", abandonedReview.reviewed);
         const pending = api.send(abandonedPath + "/finish", "POST", {
           credentialId: "synthetic-credential",
         });
@@ -405,9 +372,7 @@ test.each(["operator", "self-enrollment", "qr"])(
           return cancellationResume.promise;
         };
         const cancelling = await prepareSigningAttempt(api.send, await prepare());
-        expect(
-          (await api.send(cancelling.path + "/begin", "POST", cancelling.reviewed)).status,
-        ).toBe(200);
+        await api.expectStatus(200, cancelling.path + "/begin", "POST", cancelling.reviewed);
         const cancelledSign = api.send(cancelling.path + "/finish", "POST", {
           credentialId: "synthetic-credential",
         });
@@ -418,7 +383,7 @@ test.each(["operator", "self-enrollment", "qr"])(
               throw new Error("Premature provider result");
             }),
           ]);
-          expect((await api.send(cancelling.path, "DELETE")).status).toBe(200);
+          await api.expectStatus(200, cancelling.path, "DELETE");
           expect((await prepare()).status).toBe(409);
         } finally {
           cancellationResume.resolve();
@@ -436,8 +401,8 @@ test.each(["operator", "self-enrollment", "qr"])(
       const exactReview = await prepareSigningAttempt(api.send, response, false);
       const attempt = exactReview.path;
       // A digest alone isn't a reviewed preview. Wrong-attempt digests are rejected as well.
-      expect((await api.send(attempt + "/begin", "POST", exactReview.reviewed)).status).toBe(409);
-      expect((await api.send(abandonedPath + "/preview")).status).toBe(404);
+      await api.expectStatus(409, attempt + "/begin", "POST", exactReview.reviewed);
+      await api.expectStatus(404, abandonedPath + "/preview");
       if (Bun.which("pdftotext")) {
         const preview = await api.send(attempt + "/preview");
         const pdfDir = mkdtempSync(join(tmpdir(), "pluma-vidaas-pdf-"));
@@ -462,22 +427,20 @@ test.each(["operator", "self-enrollment", "qr"])(
           rmSync(pdfDir, { recursive: true, force: true });
         }
       }
-      expect((await api.send(attempt + "/preview", "GET", undefined, "")).status).toBe(401);
-      expect((await api.send(attempt + "/preview")).status).toBe(200);
-      expect((await api.send(attempt + "/begin", "POST", { reviewed: false })).status).toBe(400);
+      await api.expectStatus(401, attempt + "/preview", "GET", undefined, "");
+      await api.expectStatus(200, attempt + "/preview");
+      await api.expectStatus(400, attempt + "/begin", "POST", { reviewed: false });
       expect(calls).toBe(0);
-      expect((await api.send(attempt + "/begin", "POST", abandonedReview.reviewed)).status).toBe(
-        409,
-      );
+      await api.expectStatus(409, attempt + "/begin", "POST", abandonedReview.reviewed);
       const began = await api.send(attempt + "/begin", "POST", exactReview.reviewed);
       expect(began.status).toBe(200);
       expect(await began.json()).toMatchObject(
         qr ? { kind: "qr", payload: "synthetic:authorization:do-not-scan" } : { kind: "redirect" },
       );
-      expect((await api.send(attempt + "/begin", "POST", exactReview.reviewed)).status).toBe(409);
+      await api.expectStatus(409, attempt + "/begin", "POST", exactReview.reviewed);
       if (qr) {
-        expect((await api.send(attempt + "/poll", "POST", {}, "")).status).toBe(401);
-        expect((await api.send(attempt + "/finish", "POST", {})).status).toBe(409);
+        await api.expectStatus(401, attempt + "/poll", "POST", {}, "");
+        await api.expectStatus(409, attempt + "/finish", "POST", {});
         expect(await (await api.send(attempt + "/poll", "POST", {})).json()).toEqual({
           status: "pending",
         });
@@ -490,9 +453,7 @@ test.each(["operator", "self-enrollment", "qr"])(
         expect(await (await api.send(attempt + "/poll", "POST", {})).json()).toEqual({
           status: "authorized",
         });
-        expect(
-          (await api.send(attempt + "/finish", "POST", { credentialId: "injected" })).status,
-        ).toBe(409);
+        await api.expectStatus(409, attempt + "/finish", "POST", { credentialId: "injected" });
         expect(qrSigns).toBe(0);
       }
       const signed = await api.send(
@@ -526,10 +487,9 @@ test.each(["operator", "self-enrollment", "qr"])(
       expect(print.headers.get("Content-Disposition")).toStartWith("inline;");
       expect(print.headers.get("Cache-Control")).toBe("no-store");
       expect(Buffer.from(await print.arrayBuffer()).equals(fileBytes)).toBe(true);
-      expect(
-        (await api.send(attempt + "/finish", "POST", { credentialId: "synthetic-credential" }))
-          .status,
-      ).toBe(404);
+      await api.expectStatus(404, attempt + "/finish", "POST", {
+        credentialId: "synthetic-credential",
+      });
       expect((await prepare()).status).toBe(409);
       const docs = (await (await api.send("/api/patient-documents?patientId=" + patient.id)).json())
         .patientDocuments;
@@ -555,19 +515,15 @@ test.each(["operator", "self-enrollment", "qr"])(
         ),
       );
       const archiveDir = join(api.directory, "signed-clinical");
-      expect(
-        (
-          await api.send("/api/vault/backup-policy", "PATCH", {
-            enabled: true,
-            intervalMinutes: 60,
-            intervalEnabled: false,
-            afterConsultation: true,
-            directory: archiveDir,
-            mirrorDirectories: [],
-            clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
-          })
-        ).status,
-      ).toBe(200);
+      await api.expectStatus(200, "/api/vault/backup-policy", "PATCH", {
+        enabled: true,
+        intervalMinutes: 60,
+        intervalEnabled: false,
+        afterConsultation: true,
+        directory: archiveDir,
+        mirrorDirectories: [],
+        clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
+      });
       const queued = await api.runtime.runPromise(
         Effect.flatMap(NativeBackupService, (s) => s.scheduled),
       );
@@ -599,16 +555,12 @@ test.each(["operator", "self-enrollment", "qr"])(
         "Synthetic amended content",
         letterheadId,
       );
-      expect(
-        (
-          await api.send("/api/vidaas/prepare", "POST", {
-            ...input,
-            expectedUpdatedAt: revised.updatedAt,
-            expectedSourceHead: revised.sourceHead,
-            cpf: "12345678901",
-          })
-        ).status,
-      ).toBe(503);
+      await api.expectStatus(503, "/api/vidaas/prepare", "POST", {
+        ...input,
+        expectedUpdatedAt: revised.updatedAt,
+        expectedSourceHead: revised.sourceHead,
+        cpf: "12345678901",
+      });
       const revisedPrepare = await api.send("/api/vidaas/prepare", "POST", {
         ...input,
         expectedUpdatedAt: revised.updatedAt,
@@ -626,11 +578,9 @@ test.each(["operator", "self-enrollment", "qr"])(
         "Synthetic revised again",
         letterheadId,
       );
-      expect((await api.send(staleAttempt + "/begin", "POST", staleReview.reviewed)).status).toBe(
-        409,
-      );
+      await api.expectStatus(409, staleAttempt + "/begin", "POST", staleReview.reviewed);
       expect(calls).toBe(qr ? 0 : 3);
-      expect((await api.send(staleAttempt, "DELETE")).status).toBe(200);
+      await api.expectStatus(200, staleAttempt, "DELETE");
     } finally {
       await api.close();
     }
@@ -639,19 +589,7 @@ test.each(["operator", "self-enrollment", "qr"])(
 );
 
 test("local certificate signing enrolls once without a commercial integration channel", async () => {
-  const certificate = Buffer.from(fixture.leaf, "base64");
-  const cert = new X509Certificate(certificate);
-  const fingerprint = createHash("sha256").update(certificate).digest("hex");
-  const key = createPrivateKey({
-    key: Buffer.from(fixture.testPrivateKey, "base64"),
-    format: "der",
-    type: "pkcs8",
-  });
-  const trust = {
-    roots: [Buffer.from(fixture.root, "base64")],
-    intermediates: [],
-    crls: [Buffer.from(fixture.fresh, "base64")],
-  };
+  const { certificate, cert, fingerprint, key, trust } = syntheticSigningMaterial();
   const openssl = process.platform === "win32" ? undefined : (Bun.which("openssl") ?? undefined);
   const api = await createNativeHttpFixture(undefined, undefined, {
     configuration: () => null,
@@ -696,7 +634,7 @@ test("local certificate signing enrolls once without a commercial integration ch
       pkcs11: false,
       serpro: false,
     });
-    expect((await api.send("/api/vidaas/certificates", "POST", {})).status).toBe(403);
+    await api.expectStatus(403, "/api/vidaas/certificates", "POST", {});
     const unrelated = await (
       await api.send("/api/vidaas/certificates", "POST", { cpf: "12345678901" })
     ).json();
@@ -752,25 +690,17 @@ test("local certificate signing enrolls once without a commercial integration ch
     };
     const invalid = await api.send("/api/vidaas/prepare", "POST", { ...input, cpf: "12345678901" });
     const invalidReview = await prepareSigningAttempt(api.send, invalid);
-    expect(
-      (
-        await api.send(invalidReview.path + "/finish-local", "POST", {
-          provider: "windows",
-          ...invalidReview.reviewed,
-          fingerprint,
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, invalidReview.path + "/finish-local", "POST", {
+      provider: "windows",
+      ...invalidReview.reviewed,
+      fingerprint,
+    });
     expect((await (await api.send("/api/vidaas/status")).json()).bound).toBe(false);
-    expect(
-      (
-        await api.send("/api/vidaas/prepare", "POST", {
-          ...input,
-          cpf: "12345678909",
-          pdfBase64: fixture.pdfBase64,
-        })
-      ).status,
-    ).toBe(400);
+    await api.expectStatus(400, "/api/vidaas/prepare", "POST", {
+      ...input,
+      cpf: "12345678909",
+      pdfBase64: fixture.pdfBase64,
+    });
     const prepared = await api.send("/api/vidaas/prepare", "POST", {
       ...input,
       cpf: "12345678909",
@@ -810,16 +740,12 @@ test("local certificate signing enrolls once without a commercial integration ch
       "amend",
       "Synthetic amended",
     );
-    expect(
-      (
-        await api.send("/api/vidaas/prepare", "POST", {
-          ...input,
-          expectedUpdatedAt: amended.updatedAt,
-          expectedSourceHead: amended.sourceHead,
-          cpf: "12345678901",
-        })
-      ).status,
-    ).toBe(403);
+    await api.expectStatus(403, "/api/vidaas/prepare", "POST", {
+      ...input,
+      expectedUpdatedAt: amended.updatedAt,
+      expectedSourceHead: amended.sourceHead,
+      cpf: "12345678901",
+    });
     const executable = Bun.which("openssl");
     if (!executable) throw new Error("OpenSSL required for synthetic A1 signing");
     const keyPath = join(api.directory, "synthetic-a1-key.pem"),
@@ -868,7 +794,7 @@ test("local certificate signing enrolls once without a commercial integration ch
       ),
     );
     expect(pdfA1.sha256).toBe(documentA1.sha256);
-    expect((await api.send(nextPath + "/finish-local", "POST", payload)).status).toBe(404);
+    await api.expectStatus(404, nextPath + "/finish-local", "POST", payload);
     await api.runtime.runPromise(
       Effect.flatMap(VaultLifecycleService, (s) =>
         s.withVault((v) => Effect.sync(() => validateNativeGraph(v))),
@@ -911,40 +837,11 @@ test("VIDaaS commissioning config permits explicit self-enrollment and automatic
 });
 
 test("completed consultation signing binds the revision, retains the prior PDF and discloses reviewed AI", async () => {
-  const certificate = Buffer.from(fixture.leaf, "base64");
-  const fingerprint = createHash("sha256").update(certificate).digest("hex");
-  const key = createPrivateKey({
-    key: Buffer.from(fixture.testPrivateKey, "base64"),
-    format: "der",
-    type: "pkcs8",
-  });
-  const trust = {
-    roots: [Buffer.from(fixture.root, "base64")],
-    intermediates: [],
-    crls: [Buffer.from(fixture.fresh, "base64")],
-  };
-  const api = await createNativeHttpFixture(undefined, undefined, {
-    configuration: () => null,
-    crm: "CRM-SP 12345",
-    localSigningAdapter: {
-      available: () => true,
-      list: async () => [
-        {
-          fingerprint,
-          subject: "Synthetic",
-          expiresAt: new X509Certificate(certificate).validTo,
-          certificate,
-        },
-      ],
-      sign: async (_id, attributes) => sign("sha256", attributes, key),
-      trust: async () => trust,
-    },
-  });
+  const api = await createSyntheticWindowsSigningFixture();
+  const { fingerprint } = api;
   try {
     const patient = await api.patient();
-    const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
-    expect(started.status).toBe(201);
-    let { consultation } = await started.json();
+    let consultation = await api.startConsultation({ patientId: patient.id });
     const endpoint = "/api/consultations/" + consultation.id;
     const prepare = () =>
       api.send("/api/vidaas/prepare", "POST", {
@@ -998,7 +895,7 @@ test("completed consultation signing binds the revision, retains the prior PDF a
       Buffer.from(await (await api.send("/api/patient-documents/" + id + "/file")).arrayBuffer());
     const original = await file(firstResult.documentId);
     const filePath = "/api/patient-documents/" + firstResult.documentId + "/file";
-    expect((await api.send(filePath + "?sha256=" + "0".repeat(64))).status).toBe(409);
+    await api.expectStatus(409, filePath + "?sha256=" + "0".repeat(64));
     const exact = await api.send(filePath + "?sha256=" + firstResult.sha256 + "&view=signed");
     expect(exact.status).toBe(200);
     expect(Buffer.from(await exact.arrayBuffer())).toEqual(original);
@@ -1038,45 +935,13 @@ test("completed consultation signing binds the revision, retains the prior PDF a
 test.each(["consultation", "patient"] as const)(
   "completed consultation signing refuses unresolved %s peer conflicts without rewriting its prior original",
   async (conflicted) => {
-    const certificate = Buffer.from(fixture.leaf, "base64");
-    const fingerprint = createHash("sha256").update(certificate).digest("hex");
-    const key = createPrivateKey({
-      key: Buffer.from(fixture.testPrivateKey, "base64"),
-      format: "der",
-      type: "pkcs8",
-    });
-    const trust = {
-      roots: [Buffer.from(fixture.root, "base64")],
-      intermediates: [],
-      crls: [Buffer.from(fixture.fresh, "base64")],
-    };
     let signatureCalls = 0;
-    const api = await createNativeHttpFixture(undefined, undefined, {
-      configuration: () => null,
-      crm: "CRM-SP 12345",
-      localSigningAdapter: {
-        available: () => true,
-        list: async () => [
-          {
-            fingerprint,
-            subject: "Synthetic",
-            expiresAt: new X509Certificate(certificate).validTo,
-            certificate,
-          },
-        ],
-        sign: async (_id, attributes) => {
-          signatureCalls++;
-          return sign("sha256", attributes, key);
-        },
-        trust: async () => trust,
-      },
+    const api = await createSyntheticWindowsSigningFixture(() => {
+      signatureCalls++;
     });
+    const { fingerprint } = api;
     const usingVault = <T>(work: (vault: Vault) => T | Promise<T>) =>
-      api.runtime.runPromise(
-        Effect.flatMap(VaultLifecycleService, (service) =>
-          service.withVault((vault) => Effect.promise(async () => work(vault))),
-        ),
-      );
+      api.inVault((vault) => Effect.promise(async () => work(vault)));
     try {
       const patient = await api.patient();
       const actor = Schema.decodeUnknownSync(NativeActorSchema)(
@@ -1218,35 +1083,8 @@ test.each(["consultation", "patient"] as const)(
 );
 
 test("Settings local signing test verifies a fictitious PDF without writing vault facts or binding identities", async () => {
-  const certificate = Buffer.from(fixture.leaf, "base64");
-  const fingerprint = createHash("sha256").update(certificate).digest("hex");
-  const key = createPrivateKey({
-    key: Buffer.from(fixture.testPrivateKey, "base64"),
-    format: "der",
-    type: "pkcs8",
-  });
-  const trust = {
-    roots: [Buffer.from(fixture.root, "base64")],
-    intermediates: [],
-    crls: [Buffer.from(fixture.fresh, "base64")],
-  };
-  const api = await createNativeHttpFixture(undefined, undefined, {
-    configuration: () => null,
-    crm: "CRM-SP 12345",
-    localSigningAdapter: {
-      available: () => true,
-      list: async () => [
-        {
-          fingerprint,
-          subject: "Synthetic",
-          expiresAt: new X509Certificate(certificate).validTo,
-          certificate,
-        },
-      ],
-      sign: async (_id, attributes) => sign("sha256", attributes, key),
-      trust: async () => trust,
-    },
-  });
+  const api = await createSyntheticWindowsSigningFixture();
+  const { fingerprint, trust } = api;
   try {
     const identity = () =>
       api.runtime.runPromise(
@@ -1293,17 +1131,7 @@ test("Settings local signing test verifies a fictitious PDF without writing vaul
 }, 30000);
 
 test("detached signed original exposes an exact archived PDF and P7S pair, not an embedded signature", async () => {
-  const leaf = Buffer.from(fixture.leaf, "base64");
-  const key = createPrivateKey({
-    key: Buffer.from(fixture.testPrivateKey, "base64"),
-    format: "der",
-    type: "pkcs8",
-  });
-  const trust = {
-    roots: [Buffer.from(fixture.root, "base64")],
-    intermediates: [],
-    crls: [Buffer.from(fixture.fresh, "base64")],
-  };
+  const { certificate: leaf, key, trust } = syntheticSigningMaterial();
   const api = await createNativeHttpFixture(undefined, undefined, {
     configuration: () => null,
     crm: "CRM-SP 12345",
@@ -1398,18 +1226,15 @@ test("detached signed original exposes an exact archived PDF and P7S pair, not a
       (await verifySerproDetached(original, actual, "12345678909", async () => trust))
         .contentSha256,
     ).toBe(pdfHash);
-    expect((await api.send(path + "?part=signature&sha256=" + pdfHash)).status).toBe(409);
-    expect(
-      (
-        await api.send(
-          "/api/patient-documents/" +
-            result.detachedSignature.id +
-            "/file?part=signature&sha256=" +
-            cmsHash,
-        )
-      ).status,
-    ).toBe(409);
-    expect((await api.send(p7sPath, "GET", undefined, "")).status).toBe(401);
+    await api.expectStatus(409, path + "?part=signature&sha256=" + pdfHash);
+    await api.expectStatus(
+      409,
+      "/api/patient-documents/" +
+        result.detachedSignature.id +
+        "/file?part=signature&sha256=" +
+        cmsHash,
+    );
+    await api.expectStatus(401, p7sPath, "GET", undefined, "");
     const docs = (await (await api.send("/api/patient-documents?patientId=" + patient.id)).json())
       .patientDocuments;
     expect(docs).toHaveLength(3);
@@ -1439,18 +1264,14 @@ test("detached signed original exposes an exact archived PDF and P7S pair, not a
       },
     });
     expect(demographicsChanged.status).toBe(200);
-    expect(
-      (
-        await api.send("/api/vidaas/prepare", "POST", {
-          provider: "serpro",
-          kind: "encounterDocument",
-          sourceId: revised.id,
-          patientId: patient.id,
-          expectedUpdatedAt: revised.updatedAt,
-          expectedSourceHead: revised.sourceHead,
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, "/api/vidaas/prepare", "POST", {
+      provider: "serpro",
+      kind: "encounterDocument",
+      sourceId: revised.id,
+      patientId: patient.id,
+      expectedUpdatedAt: revised.updatedAt,
+      expectedSourceHead: revised.sourceHead,
+    });
     expect(Buffer.from(await (await api.send(path + "?sha256=" + pdfHash)).arrayBuffer())).toEqual(
       original,
     );

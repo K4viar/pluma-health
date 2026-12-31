@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Schema } from "effect";
@@ -16,137 +14,41 @@ import { DesktopServerManager, resolveServerLaunchSpec } from "../src/server-man
 
 const REPO_ROOT = resolve(import.meta.dir, "../../..");
 
-function encodeMaskedTextFrame(text: string): Buffer {
-  const payload = Buffer.from(text, "utf8");
-  if (payload.length > 125) {
-    throw new Error("Synthetic test frame exceeds single-byte length");
-  }
-  const mask = randomBytes(4);
-  const frame = Buffer.alloc(2 + 4 + payload.length);
-  frame[0] = 0x81;
-  frame[1] = 0x80 | payload.length;
-  mask.copy(frame, 2);
-  for (let index = 0; index < payload.length; index += 1) {
-    frame[6 + index] = (payload[index] ?? 0) ^ (mask[index % 4] ?? 0);
-  }
-  return frame;
-}
-
-function parseServerFrames(buffer: Buffer): {
-  readonly frames: { readonly opcode: number; readonly payload: Buffer }[];
-  readonly rest: Buffer;
-} {
-  const frames: { readonly opcode: number; readonly payload: Buffer }[] = [];
-  let offset = 0;
-  while (offset + 2 <= buffer.length) {
-    const first = buffer[offset] ?? 0;
-    const second = buffer[offset + 1] ?? 0;
-    const opcode = first & 0x0f;
-    let length = second & 0x7f;
-    let headerSize = 2;
-    if (length === 126) {
-      if (offset + 4 > buffer.length) break;
-      length = buffer.readUInt16BE(offset + 2);
-      headerSize = 4;
-    } else if (length === 127) {
-      if (offset + 10 > buffer.length) break;
-      length = Number(buffer.readBigUInt64BE(offset + 2));
-      headerSize = 10;
-    }
-    if (offset + headerSize + length > buffer.length) break;
-    frames.push({
-      opcode,
-      payload: buffer.subarray(offset + headerSize, offset + headerSize + length),
-    });
-    offset += headerSize + length;
-  }
-  return { frames, rest: buffer.subarray(offset) };
-}
-
 function openAuthenticatedWebSocket(origin: string, cookie: string, protocol: string) {
-  const url = new URL(origin);
-  const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
-  const key = randomBytes(16).toString("base64");
-  const expectedAccept = createHash("sha1")
-    .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
-    .digest("base64");
-
-  const socket = createConnection({ host: url.hostname, port });
-  let handshakeDone = false;
-  let pending: Buffer = Buffer.alloc(0);
-
+  const url = origin.replace("http:", "ws:") + "/ws";
+  const options = {
+    protocols: [protocol],
+    headers: { Origin: origin, Cookie: cookie },
+  } satisfies Bun.WebSocketOptions;
+  // @ts-expect-error -- The DOM library hides Bun's constructor overload for request headers.
+  const socket = new WebSocket(url, options);
   const ready = Promise.withResolvers<void>();
-  const closed = Promise.withResolvers<{ readonly code: number; readonly reason: string }>();
+  const closed = Promise.withResolvers<CloseEvent>();
 
-  socket.on("connect", () => {
-    const request = [
-      "GET /ws HTTP/1.1",
-      `Host: ${url.host}`,
-      "Upgrade: websocket",
-      "Connection: Upgrade",
-      `Origin: ${origin}`,
-      `Cookie: ${cookie}`,
-      `Sec-WebSocket-Key: ${key}`,
-      "Sec-WebSocket-Version: 13",
-      `Sec-WebSocket-Protocol: ${protocol}`,
-      "",
-      "",
-    ].join("\r\n");
-    socket.write(request);
+  socket.addEventListener("open", () => {
+    socket.send(JSON.stringify({ type: "connection.hello", protocolVersion: 2 }));
   });
-
-  socket.on("data", (chunk: Buffer) => {
-    pending = Buffer.concat([pending, chunk]);
-    if (!handshakeDone) {
-      const headerEnd = pending.indexOf("\r\n\r\n");
-      if (headerEnd === -1) return;
-      const headersText = pending.subarray(0, headerEnd).toString("utf8");
-      if (
-        !headersText.startsWith("HTTP/1.1 101 ") ||
-        !headersText.includes(`Sec-WebSocket-Accept: ${expectedAccept}`)
-      ) {
-        ready.reject(new Error(`WebSocket handshake failed: ${headersText}`));
-        socket.destroy();
-        return;
-      }
-      handshakeDone = true;
-      pending = pending.subarray(headerEnd + 4);
-      socket.write(
-        encodeMaskedTextFrame(JSON.stringify({ type: "connection.hello", protocolVersion: 2 })),
-      );
-    }
-
-    const parsed = parseServerFrames(pending);
-    pending = Buffer.from(parsed.rest);
-    for (const frame of parsed.frames) {
-      if (frame.opcode === 0x1) {
-        const message: unknown = JSON.parse(frame.payload.toString("utf8"));
-        if (
-          typeof message === "object" &&
-          message !== null &&
-          "type" in message &&
-          message.type === "connection.ready"
-        ) {
-          ready.resolve();
-        }
-      } else if (frame.opcode === 0x8 && frame.payload.length >= 2) {
-        const code = frame.payload.readUInt16BE(0);
-        const reason = frame.payload.subarray(2).toString("utf8");
-        closed.resolve({ code, reason });
-      }
+  socket.addEventListener("message", ({ data }) => {
+    if (typeof data !== "string") return;
+    const message: unknown = JSON.parse(data);
+    if (
+      typeof message === "object" &&
+      message !== null &&
+      "type" in message &&
+      message.type === "connection.ready"
+    ) {
+      ready.resolve();
     }
   });
-
-  socket.on("error", (error) => {
-    ready.reject(error);
-    closed.reject(error);
+  socket.addEventListener("error", () => ready.reject(new Error("WebSocket connection failed")));
+  socket.addEventListener("close", (event) => {
+    ready.reject(
+      new Error(`WebSocket closed before connection.ready: ${event.code} ${event.reason}`),
+    );
+    closed.resolve(event);
   });
 
-  return {
-    ready: ready.promise,
-    closed: closed.promise,
-    destroy: () => socket.destroy(),
-  };
+  return { socket, ready: ready.promise, closed: closed.promise };
 }
 
 describe("DesktopServerManager", () => {
@@ -283,8 +185,8 @@ describe("DesktopServerManager", () => {
 
       const firstStop = manager.stop();
       expect(manager.stop()).toBe(firstStop);
-      const closeEvent = await wsClient.closed;
-      expect(closeEvent).toEqual({ code: 1001, reason: "Servidor encerrando" });
+      const { code, reason } = await wsClient.closed;
+      expect({ code, reason }).toEqual({ code: 1001, reason: "Servidor encerrando" });
 
       await firstStop;
       expect(manager.isRunning).toBe(false);
@@ -303,7 +205,7 @@ describe("DesktopServerManager", () => {
         ).status,
       ).toBe(200);
     } finally {
-      wsClient?.destroy();
+      wsClient?.socket.close();
       await manager.stop();
       rmSync(dir, { recursive: true, force: true });
     }

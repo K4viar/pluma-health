@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import re
-import resource
 import shutil
 import subprocess
 import sys
@@ -30,6 +29,9 @@ if sys.argv[1] == "bun-test":
     directory = tempfile.TemporaryDirectory(prefix="pluma-ci-timings-")
     timings = Path(directory.name) / "timings.json"
     command = ["bun", "test", f"--parallel={parallel}", f"--timings={timings}", "--update-timings", *["./" + p for p in selected]]
+    report = Path(directory.name) / "evidence.xml"
+    if os.environ.get("EVIDENCE") == "true":
+        command.extend(["--reporter=junit", f"--reporter-outfile={report}"])
 elif sys.argv[1] == "e2e":
     # Playwright's arguments are regexes. Anchor each selected spec at its path end.
     command = ["bun", "run", "test:e2e", *[re.escape(p) + "$" for p in files()]]
@@ -61,11 +63,18 @@ else:
 print(json.dumps(command), flush=True)
 start = time.monotonic()
 result = subprocess.run(command, check=False)
-usage = resource.getrusage(resource.RUSAGE_CHILDREN)
-metrics = {"wall_seconds": round(time.monotonic() - start, 3), "user_cpu_seconds": round(usage.ru_utime, 3), "system_cpu_seconds": round(usage.ru_stime, 3), "max_child_rss_kib": usage.ru_maxrss}
+metrics = {"wall_seconds": round(time.monotonic() - start, 3)}
+if sys.platform != "win32":
+    import resource
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    metrics.update(user_cpu_seconds=round(usage.ru_utime, 3), system_cpu_seconds=round(usage.ru_stime, 3),
+                   max_child_rss_kib=usage.ru_maxrss)
 print("CI_RESOURCE_USAGE", json.dumps(metrics), flush=True)
 if sys.argv[1] == "bun-test":
     try:
+        if result.returncode == 0 and os.environ.get("EVIDENCE") == "true":
+            subprocess.run([sys.executable, "-B", "tooling/check-compliance.py", "--junit", str(report),
+                            "--shard", *selected], check=True)
         if timings.is_file():
             observed = json.loads(timings.read_text())["files"]
             absent = set(selected) - set(observed)

@@ -261,54 +261,35 @@ test("reproductive status remains explicit and conflict with a positive fact is 
   ).toContainEqual(alert("metamizole_pregnancy_review", "warning"));
 });
 
-test("product-specific age and weight cautions use exact presentations and explicit unknowns", () => {
-  expect(
-    assess(["Tylenol 500mg"], { clinicalEvidence: { ...baseEvidence, ageMonths: 143 } }).alerts,
-  ).toContainEqual(alert("presentation_age_contraindicated", "blocking"));
-  expect(
-    assess(["Tylenol 500mg"], { clinicalEvidence: { ...baseEvidence, ageMonths: 144 } }).alerts,
-  ).toContainEqual(alert("presentation_age_review", "warning"));
-  expect(
-    assess(["Tylenol 500mg"], { clinicalEvidence: { ...baseEvidence, ageMonths: 145 } }).alerts,
-  ).not.toContainEqual(alert("presentation_age_contraindicated", "blocking"));
-  expect(
-    assess(["paracetamol"], { clinicalEvidence: { ...baseEvidence, ageMonths: 30 } }).alerts,
-  ).not.toContainEqual(alert("presentation_age_contraindicated", "blocking"));
-  expect(
-    assess(["Novalgina 1g"], { clinicalEvidence: { ...baseEvidence, ageMonths: 179 } }).alerts,
-  ).toContainEqual(alert("presentation_age_review", "warning"));
-  for (const [months, kg] of [
-    [2, 5],
-    [3, 4.99],
-  ] as const)
-    expect(
-      assess(["Novalgina gotas 500mg/mL"], {
-        clinicalEvidence: {
-          ...baseEvidence,
-          ageMonths: months,
-          weight: { status: "same_day", valueKg: kg, observation: null },
-        },
-      }).alerts,
-    ).toContainEqual(alert("presentation_age_weight_contraindicated", "blocking"));
-  expect(
-    assess(["Novalgina gotas 500mg/mL"], {
-      clinicalEvidence: {
-        ...baseEvidence,
-        ageMonths: 3,
-        weight: { status: "same_day", valueKg: 5, observation: null },
-      },
-    }).alerts,
-  ).not.toContainEqual(alert("presentation_age_weight_contraindicated", "blocking"));
-  expect(
-    assess(["Novalgina gotas 500mg/mL"], {
-      clinicalEvidence: {
-        ...baseEvidence,
-        ageMonths: 3,
-        weight: { status: "previous_day", valueKg: 4.9, observation: null },
-      },
-    }).alerts,
-  ).toContainEqual(alert("presentation_age_weight_review", "warning"));
+test.each([
+  ["Tylenol 500mg", 143, "presentation_age_contraindicated", "blocking", true],
+  ["Tylenol 500mg", 144, "presentation_age_review", "warning", true],
+  ["Tylenol 500mg", 145, "presentation_age_contraindicated", "blocking", false],
+  ["paracetamol", 30, "presentation_age_contraindicated", "blocking", false],
+  ["Novalgina 1g", 179, "presentation_age_review", "warning", true],
+] as const)("%s at %i months: %s (%s) present = %s", (drug, ageMonths, code, severity, present) => {
+  const { alerts } = assess([drug], { clinicalEvidence: { ...baseEvidence, ageMonths } });
+  expect(alerts.some((item) => item.code === code && item.severity === severity)).toBe(present);
 });
+
+test.each([
+  [2, 5, "same_day", "presentation_age_weight_contraindicated", "blocking", true],
+  [3, 4.99, "same_day", "presentation_age_weight_contraindicated", "blocking", true],
+  [3, 5, "same_day", "presentation_age_weight_contraindicated", "blocking", false],
+  [3, 4.9, "previous_day", "presentation_age_weight_review", "warning", true],
+] as const)(
+  "Novalgina drops at %i months and %d kg (%s): %s (%s) present = %s",
+  (ageMonths, valueKg, status, code, severity, present) => {
+    const { alerts } = assess(["Novalgina gotas 500mg/mL"], {
+      clinicalEvidence: {
+        ...baseEvidence,
+        ageMonths,
+        weight: { status, valueKg, observation: null },
+      },
+    });
+    expect(alerts.some((item) => item.code === code && item.severity === severity)).toBe(present);
+  },
+);
 
 test("metformin renal assessment keeps documented threshold, evidence gaps, and follow-up distinct", () => {
   for (const egfr of [29.9, 30, 44, 45, 60]) {

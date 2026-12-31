@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { Effect, Layer, Schema } from "effect";
-import { MockLanguageModelV4 } from "ai/test";
+import { Schema } from "effect";
 import { ScribeDraftProposal } from "@pluma/contracts/ai/scribe";
 import { scribeInsertionAllowed } from "@pluma/contracts/ai/scribe-decision";
 import { EncounterId, PatientId, TranscriptTurnId } from "@pluma/contracts/primitives/ids";
-import { ScribeService, ScribeServiceLive, ModelRegistry, makeModelRegistry } from "../src";
+import { modelRegistryLayer } from "../src";
+import { draftScribe, responses } from "./fixtures";
 import type { ScribeInput } from "../src/scribe";
 import { createScribeGrounding, type ClaimSource } from "../src/scribe-grounding";
 
@@ -194,54 +194,75 @@ test("bounded notation preserves the label, unit, qualifiers and number", () => 
 });
 
 function draft(input: Partial<ScribeInput>, ...outputs: unknown[]) {
-  const model = new MockLanguageModelV4({
-    doGenerate: async () => ({
-      content: [{ type: "text" as const, text: JSON.stringify(outputs.shift()) }],
-      finishReason: { unified: "stop" as const, raw: "stop" },
-      usage: {
-        inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-        outputTokens: { total: 1, text: 1, reasoning: undefined },
-      },
-      warnings: [],
-    }),
+  const registry = modelRegistryLayer({}, { models: { scribe: responses(...outputs) } });
+  return draftScribe(registry, {
+    encounterId: EncounterId.make("synthetic-encounter"),
+    patientId: PatientId.make("synthetic-patient"),
+    manualSections: {},
+    structuredChartSections: {},
+    transcriptTurns: [],
+    ...input,
   });
-  return Effect.runPromise(
-    Effect.flatMap(ScribeService, (service) =>
-      service.draft({
-        encounterId: EncounterId.make("synthetic-encounter"),
-        patientId: PatientId.make("synthetic-patient"),
-        manualSections: {},
-        structuredChartSections: {},
-        transcriptTurns: [],
-        ...input,
-      }),
-    ).pipe(
-      Effect.provide(
-        ScribeServiceLive.pipe(
-          Layer.provide(
-            Layer.succeed(ModelRegistry, makeModelRegistry({}, { models: { scribe: model } })),
-          ),
-        ),
-      ),
-    ),
+}
+
+function draftProse(
+  input: Partial<ScribeInput>,
+  section: string,
+  content: string,
+  turnIndex = 0,
+  excerpt = content,
+) {
+  return draft(input, { sections: [{ section, content, citations: [{ turnIndex, excerpt }] }] });
+}
+
+const filledField = (text: string, sourceIndex: number) => ({
+  id: 1,
+  status: "filled",
+  text,
+  sources: [sourceIndex],
+});
+
+function draftField(
+  input: Partial<ScribeInput>,
+  field: ReturnType<typeof filledField>,
+  verification: Record<string, unknown> = {},
+) {
+  return draft(
+    input,
+    { fields: [field] },
+    {
+      fields: [
+        {
+          ...field,
+          fulfillment: "complete",
+          reason: "Citado pelo modelo",
+          conflicts: [],
+          uncertainties: [],
+          ...verification,
+        },
+      ],
+    },
   );
+}
+
+function expectHeld(result: Awaited<ReturnType<typeof draft>>, section: string) {
+  expect(result.grounding?.claims[0]).toMatchObject({
+    status: "held",
+    reason: "insufficient_support",
+  });
+  expect(result.sections[section]).toBeUndefined();
 }
 
 test("Scribe charts the isolated patient's report but not the same sentence inside an attributed quotation", async () => {
   const sentence = "Eu tenho asma.",
     proposed = "Paciente refere asma.";
   for (const text of [sentence, "Eu vou repetir as palavras da minha vizinha. " + sentence]) {
-    const d = await draft(
+    const d = await draftProse(
       { transcriptTurns: [{ turnId: turn, speaker: "patient", startedAtMs: 0, text }] },
-      {
-        sections: [
-          {
-            section: "História",
-            content: proposed,
-            citations: [{ turnIndex: 0, excerpt: sentence }],
-          },
-        ],
-      },
+      "História",
+      proposed,
+      0,
+      sentence,
     );
     const claim = d.grounding?.claims.find((c) => c.text === proposed);
     expect(claim?.status).toBe(text === sentence ? "supported" : "held");
@@ -307,21 +328,7 @@ test("a second model's template verification is not independent proof of its ass
   };
   for (const text of ["Paciente tem diabetes.", "A mãe teve diabetes."]) {
     const field = { id: 1, status: "filled", text, sources: [1] };
-    const d = await draft(
-      input,
-      { fields: [field] },
-      {
-        fields: [
-          {
-            ...field,
-            fulfillment: "complete",
-            reason: "Modelo declarou suporte.",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
-    );
+    const d = await draftField(input, field, { reason: "Modelo declarou suporte." });
     const verified = text === "A mãe teve diabetes.";
     expect(d.grounding?.claims[0]?.status).toBe(verified ? "supported" : "held");
     expect(d.fieldReviews?.nota?.status).toBe(verified ? "filled" : "uncertain");
@@ -342,8 +349,8 @@ test("typed values cannot migrate to a different analyte, and a verifier cannot 
   const key = "Creatinina [campo:12345678-1234-4123-8123-123456789012]";
   for (const label of ["Sódio", "Creatinina"]) {
     const value = { kind: "measurement", measurements: [{ value: 1.5, unit: "mg/dL" }] } as const;
-    const field = { id: 1, status: "filled", text: "1,5 mg/dL", sources: [1] };
-    const d = await draft(
+    const field = filledField("1,5 mg/dL", 1);
+    const d = await draftField(
       {
         templateFieldInstructions: { [key]: "Registre creatinina." },
         templateFieldKinds: { [key]: "measurement" },
@@ -355,43 +362,20 @@ test("typed values cannot migrate to a different analyte, and a verifier cannot 
           },
         ],
       },
-      { fields: [field] },
-      {
-        fields: [
-          {
-            ...field,
-            fulfillment: "complete",
-            observedKind: "measurement",
-            typedValue: value,
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
+      field,
+      { observedKind: "measurement", typedValue: value },
     );
     expect(d.grounding?.claims[0]?.status).toBe(label === "Creatinina" ? "supported" : "held");
     expect(d.fieldReviews?.[key]?.value).toEqual(label === "Creatinina" ? value : undefined);
   }
-  const field = { id: 1, status: "filled", text: "Usa medicamento A 50 mg.", sources: [2] };
-  const d = await draft(
+  const field = filledField("Usa medicamento A 50 mg.", 2);
+  const d = await draftField(
     {
       templateFieldInstructions: { nota: "Descreva o uso de medicação." },
       manualSections: { historico: "Usa medicamento A 20 mg." },
       transcriptTurns: [{ turnId: turn, text: field.text, startedAtMs: 0, speaker: "patient" }],
     },
-    { fields: [field] },
-    {
-      fields: [
-        {
-          ...field,
-          fulfillment: "complete",
-          reason: "Citado pelo modelo",
-          conflicts: [],
-          uncertainties: [],
-        },
-      ],
-    },
+    field,
   );
   expect(d.grounding?.claims[0]).toMatchObject({ status: "held", reason: "manual_precedence" });
   expect(d.sections.nota).toBeUndefined();
@@ -424,25 +408,14 @@ test("anaphoric medication follow-ups cannot split a turn and unrelated manual n
     ["Paciente usa propranolol 40 mg.", "Paciente não usa propranolol."],
     ["Em uso de propranolol 40 mg.", "Paciente não usa propranolol."],
   ] as const) {
-    const field = { id: 1, status: "filled", text: audioText, sources: [2] };
-    const result = await draft(
+    const field = filledField(audioText, 2);
+    const result = await draftField(
       {
         templateFieldInstructions: { medicacoes: "Descreva medicações em uso." },
         manualSections: { historico: manualText },
         transcriptTurns: [{ turnId: turn, text: audioText, startedAtMs: 0, speaker: "patient" }],
       },
-      { fields: [field] },
-      {
-        fields: [
-          {
-            ...field,
-            fulfillment: "complete",
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
+      field,
     );
     expect(result.grounding?.claims[0]).toMatchObject({
       status: "held",
@@ -452,22 +425,17 @@ test("anaphoric medication follow-ups cannot split a turn and unrelated manual n
   }
 
   // An existing manual section must remain non-insertable ("documented"), never promoted to an AI-supported insertion.
-  const crossSection = await draft(
+  const crossSection = await draftProse(
     {
       manualSections: { "Queixa principal": "Vertigem postural há 3 dias." },
       transcriptTurns: [
         { turnId: turn, text: "Tudo bem doutor.", startedAtMs: 0, speaker: "patient" },
       ],
     },
-    {
-      sections: [
-        {
-          section: "Avaliação",
-          content: "Vertigem postural há 3 dias.",
-          citations: [{ turnIndex: 0, excerpt: "Tudo bem doutor." }],
-        },
-      ],
-    },
+    "Avaliação",
+    "Vertigem postural há 3 dias.",
+    0,
+    "Tudo bem doutor.",
   );
   const crossClaim = crossSection.grounding?.claims.find((claim) => claim.section === "Avaliação");
   expect(crossClaim).toMatchObject({ status: "documented", basis: "existing_record" });
@@ -477,53 +445,31 @@ test("anaphoric medication follow-ups cannot split a turn and unrelated manual n
 test("third-party speakers and cross-turn framing hold claims in prose and template modes", async () => {
   const turnTwo = TranscriptTurnId.make("synthetic-turn-2");
   for (const speaker of ["companion", "other"] as const) {
-    const prose = await draft(
+    const prose = await draftProse(
       {
         transcriptTurns: [
           { turnId: turn, speaker, startedAtMs: 0, text: "Paciente refere febre." },
         ],
       },
-      {
-        sections: [
-          {
-            section: "História",
-            content: "Paciente refere febre.",
-            citations: [{ turnIndex: 0, excerpt: "Paciente refere febre." }],
-          },
-        ],
-      },
+      "História",
+      "Paciente refere febre.",
     );
-    expect(prose.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(prose.sections["História"]).toBeUndefined();
+    expectHeld(prose, "História");
   }
 
   // Undiarized audio ("unknown") holds subjectless or first-person statements and typed
   // measurements, while still supporting explicitly patient-scoped dictation (e.g. Whisper).
   for (const unscoped of ["Nega alergia.", "Tem diabetes.", "Eu tenho diabetes."]) {
-    const prose = await draft(
+    const prose = await draftProse(
       {
         transcriptTurns: [{ turnId: turn, speaker: "unknown", startedAtMs: 0, text: unscoped }],
       },
-      {
-        sections: [
-          {
-            section: "História",
-            content: unscoped,
-            citations: [{ turnIndex: 0, excerpt: unscoped }],
-          },
-        ],
-      },
+      "História",
+      unscoped,
     );
-    expect(prose.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(prose.sections["História"]).toBeUndefined();
+    expectHeld(prose, "História");
   }
-  const explicitDictation = await draft(
+  const explicitDictation = await draftProse(
     {
       transcriptTurns: [
         {
@@ -534,15 +480,8 @@ test("third-party speakers and cross-turn framing hold claims in prose and templ
         },
       ],
     },
-    {
-      sections: [
-        {
-          section: "Exame",
-          content: "Paciente refere tosse seca.",
-          citations: [{ turnIndex: 0, excerpt: "Paciente refere tosse seca." }],
-        },
-      ],
-    },
+    "Exame",
+    "Paciente refere tosse seca.",
   );
   expect(explicitDictation.grounding?.claims[0]).toMatchObject({
     status: "supported",
@@ -551,33 +490,20 @@ test("third-party speakers and cross-turn framing hold claims in prose and templ
   expect(explicitDictation.sections["Exame"]).toBe("Paciente refere tosse seca.");
 
   for (const speaker of ["companion", "other", "unknown"] as const) {
-    const typedField = { id: 1, status: "filled", text: "120/80 mmHg", sources: [1] };
-    const template = await draft(
+    const typedField = filledField("120/80 mmHg", 1);
+    const template = await draftField(
       {
         templateFieldInstructions: { "Pressão arterial": "Registre a PA." },
         templateFieldKinds: { "Pressão arterial": "measurement" },
         transcriptTurns: [{ turnId: turn, speaker, startedAtMs: 0, text: "PA: 120/80 mmHg" }],
       },
-      { fields: [typedField] },
+      typedField,
       {
-        fields: [
-          {
-            ...typedField,
-            fulfillment: "complete",
-            observedKind: "measurement",
-            typedValue: { kind: "measurement", measurements: [{ value: 120, unit: "mmHg" }] },
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
+        observedKind: "measurement",
+        typedValue: { kind: "measurement", measurements: [{ value: 120, unit: "mmHg" }] },
       },
     );
-    expect(template.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(template.sections["Pressão arterial"]).toBeUndefined();
+    expectHeld(template, "Pressão arterial");
     expect(template.fieldReviews?.["Pressão arterial"]?.status).toBe("uncertain");
   }
 
@@ -587,31 +513,21 @@ test("third-party speakers and cross-turn framing hold claims in prose and templ
     "Um exemplo hipotético:",
   ]) {
     const followUp = "Eu tenho diabetes.";
-    const prose = await draft(
+    const prose = await draftProse(
       {
         transcriptTurns: [
           { turnId: turn, speaker: "patient", startedAtMs: 0, text: lead },
           { turnId: turnTwo, speaker: "patient", startedAtMs: 1000, text: followUp },
         ],
       },
-      {
-        sections: [
-          {
-            section: "História",
-            content: followUp,
-            citations: [{ turnIndex: 1, excerpt: followUp }],
-          },
-        ],
-      },
+      "História",
+      followUp,
+      1,
     );
-    expect(prose.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(prose.sections["História"]).toBeUndefined();
+    expectHeld(prose, "História");
 
-    const field = { id: 1, status: "filled", text: followUp, sources: [2] };
-    const template = await draft(
+    const field = filledField(followUp, 2);
+    const template = await draftField(
       {
         templateFieldInstructions: { historico: "Registre comorbidades." },
         transcriptTurns: [
@@ -619,24 +535,9 @@ test("third-party speakers and cross-turn framing hold claims in prose and templ
           { turnId: turnTwo, speaker: "patient", startedAtMs: 1000, text: followUp },
         ],
       },
-      { fields: [field] },
-      {
-        fields: [
-          {
-            ...field,
-            fulfillment: "complete",
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
+      field,
     );
-    expect(template.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(template.sections.historico).toBeUndefined();
+    expectHeld(template, "historico");
   }
 
   // Extended third-party cues prevent splitting an attributed follow-up out of the same turn.
@@ -659,31 +560,20 @@ test("superseded measurements are held across turns, vitals and manual notes in 
     ["PA: 120/80 mmHg", "Correção: PA: 140/90 mmHg"],
     ["FC: 70 bpm", "FC: 120 bpm"],
   ] as const) {
-    const prose = await draft(
+    const prose = await draftProse(
       {
         transcriptTurns: [
           { turnId: turn, speaker: "patient", startedAtMs: 0, text: first },
           { turnId: turnTwo, speaker: "clinician", startedAtMs: 5000, text: second },
         ],
       },
-      {
-        sections: [
-          {
-            section: "Exame físico",
-            content: first,
-            citations: [{ turnIndex: 0, excerpt: first }],
-          },
-        ],
-      },
+      "Exame físico",
+      first,
     );
-    expect(prose.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(prose.sections["Exame físico"]).toBeUndefined();
+    expectHeld(prose, "Exame físico");
 
-    const field = { id: 1, status: "filled", text: first, sources: [1] };
-    const template = await draft(
+    const field = filledField(first, 1);
+    const template = await draftField(
       {
         templateFieldInstructions: { sinais: "Registre o sinal vital atual." },
         transcriptTurns: [
@@ -691,28 +581,13 @@ test("superseded measurements are held across turns, vitals and manual notes in 
           { turnId: turnTwo, speaker: "clinician", startedAtMs: 5000, text: second },
         ],
       },
-      { fields: [field] },
-      {
-        fields: [
-          {
-            ...field,
-            fulfillment: "complete",
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
+      field,
     );
-    expect(template.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(template.sections.sinais).toBeUndefined();
+    expectHeld(template, "sinais");
   }
 
   // Newer observedAt on vital_sign supersedes an older vital_sign regardless of input ordering.
-  const staleVital = await draft(
+  const staleVital = await draftField(
     {
       templateFieldInstructions: { "Pressão arterial": "Registre a PA atual." },
       templateFieldKinds: { "Pressão arterial": "measurement" },
@@ -739,32 +614,16 @@ test("superseded measurements are held across turns, vitals and manual notes in 
         },
       ],
     },
-    { fields: [{ id: 1, status: "filled", text: "120/80 mmHg", sources: [2] }] },
+    filledField("120/80 mmHg", 2),
     {
-      fields: [
-        {
-          id: 1,
-          status: "filled",
-          text: "120/80 mmHg",
-          sources: [2],
-          fulfillment: "complete",
-          observedKind: "measurement",
-          typedValue: { kind: "measurement", measurements: [{ value: 120, unit: "mmHg" }] },
-          reason: "Citado pelo modelo",
-          conflicts: [],
-          uncertainties: [],
-        },
-      ],
+      observedKind: "measurement",
+      typedValue: { kind: "measurement", measurements: [{ value: 120, unit: "mmHg" }] },
     },
   );
-  expect(staleVital.grounding?.claims[0]).toMatchObject({
-    status: "held",
-    reason: "insufficient_support",
-  });
-  expect(staleVital.sections["Pressão arterial"]).toBeUndefined();
+  expectHeld(staleVital, "Pressão arterial");
 
   // In template mode, an older manual note cannot be promoted over a later manual correction.
-  const staleManual = await draft(
+  const staleManual = await draftField(
     {
       templateFieldInstructions: { pa: "Registre a PA atual." },
       manualSections: {
@@ -772,27 +631,9 @@ test("superseded measurements are held across turns, vitals and manual notes in 
         nota: "Correção: PA: 140/90 mmHg",
       },
     },
-    { fields: [{ id: 1, status: "filled", text: "PA: 120/80 mmHg", sources: [1] }] },
-    {
-      fields: [
-        {
-          id: 1,
-          status: "filled",
-          text: "PA: 120/80 mmHg",
-          sources: [1],
-          fulfillment: "complete",
-          reason: "Citado pelo modelo",
-          conflicts: [],
-          uncertainties: [],
-        },
-      ],
-    },
+    filledField("PA: 120/80 mmHg", 1),
   );
-  expect(staleManual.grounding?.claims[0]).toMatchObject({
-    status: "held",
-    reason: "insufficient_support",
-  });
-  expect(staleManual.sections.pa).toBeUndefined();
+  expectHeld(staleManual, "pa");
 });
 
 test("conditional and hypothetical statements are held outside guidance sections in prose and template modes", async () => {
@@ -800,90 +641,40 @@ test("conditional and hypothetical statements are held outside guidance sections
     "Se tiver febre, procure o pronto-socorro.",
     "Caso apresente febre, retorne.",
   ]) {
-    const proseHistory = await draft(
+    const proseHistory = await draftProse(
       {
         transcriptTurns: [{ turnId: turn, speaker: "clinician", startedAtMs: 0, text: statement }],
       },
-      {
-        sections: [
-          {
-            section: "História da doença atual",
-            content: statement,
-            citations: [{ turnIndex: 0, excerpt: statement }],
-          },
-        ],
-      },
+      "História da doença atual",
+      statement,
     );
-    expect(proseHistory.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(proseHistory.sections["História da doença atual"]).toBeUndefined();
+    expectHeld(proseHistory, "História da doença atual");
 
-    const proseGuidance = await draft(
+    const proseGuidance = await draftProse(
       {
         transcriptTurns: [{ turnId: turn, speaker: "clinician", startedAtMs: 0, text: statement }],
       },
-      {
-        sections: [
-          {
-            section: "Conduta",
-            content: statement,
-            citations: [{ turnIndex: 0, excerpt: statement }],
-          },
-        ],
-      },
+      "Conduta",
+      statement,
     );
     expect(proseGuidance.grounding?.claims[0]?.status).toBe("supported");
     expect(proseGuidance.sections["Conduta"]).toBe(statement);
 
-    const templateHistory = await draft(
+    const templateHistory = await draftField(
       {
         templateFieldInstructions: { sintomas: "Registre sintomas atuais." },
         transcriptTurns: [{ turnId: turn, speaker: "clinician", startedAtMs: 0, text: statement }],
       },
-      { fields: [{ id: 1, status: "filled", text: statement, sources: [1] }] },
-      {
-        fields: [
-          {
-            id: 1,
-            status: "filled",
-            text: statement,
-            sources: [1],
-            fulfillment: "complete",
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
+      filledField(statement, 1),
     );
-    expect(templateHistory.grounding?.claims[0]).toMatchObject({
-      status: "held",
-      reason: "insufficient_support",
-    });
-    expect(templateHistory.sections.sintomas).toBeUndefined();
+    expectHeld(templateHistory, "sintomas");
 
-    const templateGuidance = await draft(
+    const templateGuidance = await draftField(
       {
         templateFieldInstructions: { Orientacoes: "Registre orientações." },
         transcriptTurns: [{ turnId: turn, speaker: "clinician", startedAtMs: 0, text: statement }],
       },
-      { fields: [{ id: 1, status: "filled", text: statement, sources: [1] }] },
-      {
-        fields: [
-          {
-            id: 1,
-            status: "filled",
-            text: statement,
-            sources: [1],
-            fulfillment: "complete",
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
+      filledField(statement, 1),
     );
     expect(templateGuidance.grounding?.claims[0]?.status).toBe("supported");
     expect(templateGuidance.sections.Orientacoes).toBe(statement);
@@ -955,21 +746,14 @@ test("contradictions against multi-line, prefixed and synonymous higher-priority
   ];
 
   for (const item of cases) {
-    const prose = await draft(
+    const prose = await draftProse(
       {
         manualSections: item.manualSections,
         ...(item.structuredSources && { structuredSources: item.structuredSources }),
         transcriptTurns: [{ turnId: turn, speaker: "patient", startedAtMs: 0, text: item.audio }],
       },
-      {
-        sections: [
-          {
-            section: "História",
-            content: item.audio,
-            citations: [{ turnIndex: 0, excerpt: item.audio }],
-          },
-        ],
-      },
+      "História",
+      item.audio,
     );
     const proseClaim = prose.grounding?.claims.find((claim) => claim.text === item.audio);
     expect(proseClaim).toMatchObject({ status: "held", reason: "manual_precedence" });
@@ -986,28 +770,14 @@ test("contradictions against multi-line, prefixed and synonymous higher-priority
       expect(prose.conflicts).toEqual([]);
     }
 
-    const template = await draft(
+    const template = await draftField(
       {
         templateFieldInstructions: { registro: "Registre o dado clínico." },
         manualSections: item.manualSections,
         ...(item.structuredSources && { structuredSources: item.structuredSources }),
         transcriptTurns: [{ turnId: turn, speaker: "patient", startedAtMs: 0, text: item.audio }],
       },
-      { fields: [{ id: 1, status: "filled", text: item.audio, sources: [2] }] },
-      {
-        fields: [
-          {
-            id: 1,
-            status: "filled",
-            text: item.audio,
-            sources: [2],
-            fulfillment: "complete",
-            reason: "Citado pelo modelo",
-            conflicts: [],
-            uncertainties: [],
-          },
-        ],
-      },
+      filledField(item.audio, 2),
     );
     const templateClaim = template.grounding?.claims[0];
     expect(templateClaim).toMatchObject({ status: "held", reason: "manual_precedence" });

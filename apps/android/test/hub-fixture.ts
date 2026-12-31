@@ -1,5 +1,4 @@
 import { expect } from "bun:test";
-import type { AssistantXmlHttpRequest } from "@pluma/client-runtime/assistant";
 import type { Fetch } from "@pluma/client-runtime/rpc";
 import { createNativeHttpFixture } from "../../server/bun-test/native-http-helpers";
 import { snapshotSelectors } from "./native-modules";
@@ -8,7 +7,6 @@ const { makeHub } = await import("../src/hub");
 
 export async function createAndroidFixture(
   options?: Parameters<typeof createNativeHttpFixture>[0],
-  createXhr?: () => AssistantXmlHttpRequest,
 ) {
   const api = await createNativeHttpFixture(options);
   const origin = "https://" + crypto.randomUUID() + ".example.invalid";
@@ -29,7 +27,7 @@ export async function createAndroidFixture(
     if (cookies.length) cookie = cookies.map((value) => value.split(";")[0]).join("; ");
     return response;
   };
-  const hub = makeHub(origin, false, { fetch: fetchNative, ...(createXhr && { createXhr }) });
+  const hub = makeHub(origin, false, { fetch: fetchNative });
   const login = async () => {
     await hub.vault.signInPassword({ identifier: api.admin.email, password: api.admin.password });
     expect(await hub.vault.session()).toMatchObject({ authenticated: true });

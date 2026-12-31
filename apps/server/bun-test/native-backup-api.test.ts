@@ -11,9 +11,8 @@ import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-r
 import {
   prepareSyntheticDocument,
   requireReviewableDocument,
-  confirmSyntheticDocument,
+  confirmWithWarnings,
   readActiveSyntheticEditorScope,
-  syntheticReviewWarnings,
 } from "../../../quality/fixtures/document-review";
 import { NativeBackupService } from "@pluma/server-runtime/native-backup";
 import { readNativeJob } from "@pluma/projections/jobs";
@@ -40,7 +39,12 @@ import { join } from "node:path";
 import { readNativePatient } from "@pluma/projections/patient";
 import { VaultManager, vaultMetaPath } from "@pluma/server-runtime/vault-manager";
 import { restoreNativeCopy } from "../src/native-maintenance";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  readJson,
+  extractCookie,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 const body = (text: string) => ({
   type: "doc",
@@ -87,18 +91,21 @@ async function snapshot(api: Awaited<ReturnType<typeof fixture>>) {
   return { result: job.result, bytes: new Uint8Array(await file.arrayBuffer()) };
 }
 async function upload(api: Awaited<ReturnType<typeof fixture>>, bytes: Uint8Array<ArrayBuffer>) {
-  const response = await fetch(api.origin + "/api/vault/restore/uploads", {
-    method: "POST",
-    headers: {
-      Origin: api.origin,
-      Cookie: api.cookie,
-      "Content-Type": "application/octet-stream",
-    },
-    body: bytes,
-  });
-  expect(response.status).toBe(201);
-  return Schema.decodeUnknownSync(Schema.Struct({ uploadId: Schema.String }))(await response.json())
-    .uploadId;
+  return (
+    await readJson(
+      Schema.Struct({ uploadId: Schema.String }),
+      fetch(api.origin + "/api/vault/restore/uploads", {
+        method: "POST",
+        headers: {
+          Origin: api.origin,
+          Cookie: api.cookie,
+          "Content-Type": "application/octet-stream",
+        },
+        body: bytes,
+      }),
+      201,
+    )
+  ).uploadId;
 }
 async function preview(
   api: Awaited<ReturnType<typeof fixture>>,
@@ -124,17 +131,13 @@ test("native snapshot jobs restore only after bound preflight, safety publicatio
   const selected = await preview(api, { artifactId: saved.result.artifactId });
   expect(selected.sameVault).toBe(true);
   expect(selected.olderSnapshot).toBe(true);
-  expect((await api.send("/api/patients/" + second.id)).status).toBe(200);
-  expect(
-    (
-      await api.send("/api/vault/restore/apply", "POST", {
-        requestId: crypto.randomUUID(),
-        preflightId: selected.preflightId,
-        passphrase: nativeSyntheticPassphrase,
-        confirmation: "WRONG",
-      })
-    ).status,
-  ).toBe(400);
+  await api.expectStatus(200, "/api/patients/" + second.id);
+  await api.expectStatus(400, "/api/vault/restore/apply", "POST", {
+    requestId: crypto.randomUUID(),
+    preflightId: selected.preflightId,
+    passphrase: nativeSyntheticPassphrase,
+    confirmation: "WRONG",
+  });
   const applied = await api.send("/api/vault/restore/apply", "POST", {
     requestId: crypto.randomUUID(),
     preflightId: selected.preflightId,
@@ -171,12 +174,9 @@ test("native snapshot jobs restore only after bound preflight, safety publicatio
     "",
   );
   expect(login.status).toBe(200);
-  const cookie = login.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  expect((await api.send("/api/patients/" + first.id, "GET", undefined, cookie)).status).toBe(200);
-  expect((await api.send("/api/patients/" + second.id, "GET", undefined, cookie)).status).toBe(404);
+  const cookie = extractCookie(login);
+  await api.expectStatus(200, "/api/patients/" + first.id, "GET", undefined, cookie);
+  await api.expectStatus(404, "/api/patients/" + second.id, "GET", undefined, cookie);
   const safety = await api.send(
     "/api/vault/snapshots/" + job.result.safetyArtifactId + "/file",
     "GET",
@@ -201,9 +201,7 @@ test("a cross-vault restore removes unexpired audio from the replaced vault", as
   const api = await fixture();
   const source = await fixture();
   const identify = async (app: typeof api) => {
-    const response = await app.send("/api/environment");
-    expect(response.status).toBe(200);
-    return Schema.decodeUnknownSync(plumaEnvironmentResponseSchema)(await response.json())
+    return (await readJson(plumaEnvironmentResponseSchema, app.send("/api/environment"), 200))
       .environment.environmentId;
   };
   const destinationIdentity = await identify(api);
@@ -290,7 +288,7 @@ test("automatic snapshots, untrusted input rejection and stale preflight invalid
   });
   expect(badPreflight.status).toBe(202);
   expect((await completed(api, (await badPreflight.json()).jobId)).status).toBe("failed");
-  expect((await api.send("/api/patients/" + patient.id)).status).toBe(200);
+  await api.expectStatus(200, "/api/patients/" + patient.id);
   for (const name of readdirSync(api.directory, { withFileTypes: true }))
     if (name.isFile())
       expect(
@@ -302,15 +300,11 @@ test("automatic snapshots, untrusted input rejection and stale preflight invalid
   const saved = await snapshot(api),
     uploadId = await upload(api, saved.bytes),
     selected = await preview(api, { uploadId });
-  expect(
-    (
-      await api.send("/api/appointments", "POST", {
-        patientId: patient.id,
-        patientName: patient.fullName,
-        startsAt: "2026-11-01T12:00:00.000Z",
-      })
-    ).status,
-  ).toBe(201);
+  await api.expectStatus(201, "/api/appointments", "POST", {
+    patientId: patient.id,
+    patientName: patient.fullName,
+    startsAt: "2026-11-01T12:00:00.000Z",
+  });
   const response = await api.send("/api/vault/restore/apply", "POST", {
     requestId: crypto.randomUUID(),
     preflightId: selected.preflightId,
@@ -321,7 +315,7 @@ test("automatic snapshots, untrusted input rejection and stale preflight invalid
   const job = await completed(api, (await response.json()).jobId);
   expect(job.status).toBe("failed");
   expect((await (await api.send("/api/appointments")).json()).appointments).toHaveLength(1);
-  expect((await api.send("/api/patients/" + patient.id)).status).toBe(200);
+  await api.expectStatus(200, "/api/patients/" + patient.id);
   expect(readdirSync(api.directory).some((value) => value.startsWith(".restore-retired-"))).toBe(
     false,
   );
@@ -333,12 +327,16 @@ test("exported backup after master password rotation and recovery key regenerati
   const rotatedMaster = "SYNTHETIC_ROTATED_HTTP_MASTER_94f1";
   const postRecoveryMaster = "SYNTHETIC_POST_RECOVERY_HTTP_MASTER_82a3";
 
-  const initialRegen = await api.send("/api/vault/recovery-key/regenerate", "POST", {
-    currentPassword: nativeSyntheticPassphrase,
-  });
-  expect(initialRegen.status).toBe(200);
-  const oldRecoveryKey = Schema.decodeUnknownSync(Schema.Struct({ recoveryKey: Schema.String }))(
-    await initialRegen.json(),
+  const oldRecoveryKey = (
+    await api.read(
+      Schema.Struct({ recoveryKey: Schema.String }),
+      200,
+      "/api/vault/recovery-key/regenerate",
+      "POST",
+      {
+        currentPassword: nativeSyntheticPassphrase,
+      },
+    )
   ).recoveryKey;
 
   const rotate = await api.send("/api/vault/recovery", "POST", {
@@ -347,12 +345,16 @@ test("exported backup after master password rotation and recovery key regenerati
   });
   expect(rotate.status).toBe(200);
 
-  const regen = await api.send("/api/vault/recovery-key/regenerate", "POST", {
-    currentPassword: rotatedMaster,
-  });
-  expect(regen.status).toBe(200);
-  const newRecoveryKey = Schema.decodeUnknownSync(Schema.Struct({ recoveryKey: Schema.String }))(
-    await regen.json(),
+  const newRecoveryKey = (
+    await api.read(
+      Schema.Struct({ recoveryKey: Schema.String }),
+      200,
+      "/api/vault/recovery-key/regenerate",
+      "POST",
+      {
+        currentPassword: rotatedMaster,
+      },
+    )
   ).recoveryKey;
   expect(newRecoveryKey).not.toBe(oldRecoveryKey);
 
@@ -449,42 +451,28 @@ test("offline replica is retried from its original encrypted artifact after reop
 test("consultation completion creates a recovery point and shutdown avoids duplicates", async () => {
   const api = await fixture();
   const patient = await api.patient();
-  expect(
-    (
-      await api.send("/api/vault/backup-policy", "PATCH", {
-        enabled: true,
-        intervalMinutes: 60,
-        intervalEnabled: false,
-        afterConsultation: true,
-        onClose: true,
-      })
-    ).status,
-  ).toBe(200);
+  await api.expectStatus(200, "/api/vault/backup-policy", "PATCH", {
+    enabled: true,
+    intervalMinutes: 60,
+    intervalEnabled: false,
+    afterConsultation: true,
+    onClose: true,
+  });
   const runSchedule = () =>
     api.runtime.runPromise(Effect.flatMap(NativeBackupService, (service) => service.scheduled));
   expect(await runSchedule()).toBe(null);
-  const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
-  expect(started.status).toBe(201);
-  const encounter = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await started.json(),
+  const encounter = await api.startConsultation({ patientId: patient.id });
+  const saved = (
+    await api.read(consultationOutputSchema, 200, "/api/consultations/" + encounter.id, "PATCH", {
+      expectedUpdatedAt: encounter.updatedAt,
+      reasonForEncounter: "Sintético",
+      assessment: "Sintético",
+      plan: "Sintético",
+    })
   ).consultation;
-  const updated = await api.send("/api/consultations/" + encounter.id, "PATCH", {
-    expectedUpdatedAt: encounter.updatedAt,
-    reasonForEncounter: "Sintético",
-    assessment: "Sintético",
-    plan: "Sintético",
+  await api.expectStatus(200, "/api/consultations/" + encounter.id + "/complete", "POST", {
+    expectedUpdatedAt: saved.updatedAt,
   });
-  expect(updated.status).toBe(200);
-  const saved = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await updated.json(),
-  ).consultation;
-  expect(
-    (
-      await api.send("/api/consultations/" + encounter.id + "/complete", "POST", {
-        expectedUpdatedAt: saved.updatedAt,
-      })
-    ).status,
-  ).toBe(200);
   const snapshots = () =>
     api.runtime.runPromise(
       Effect.flatMap(NativeJobsService, (jobs) => jobs.list(api.actor, "vault")),
@@ -508,8 +496,8 @@ test("consultation completion creates a recovery point and shutdown avoids dupli
     1,
   );
   const reopen = await api.send("/api/consultations/" + encounter.id + "/reopen", "POST", {
-    expectedUpdatedAt: Schema.decodeUnknownSync(consultationOutputSchema)(
-      await (await api.send("/api/consultations/" + encounter.id)).json(),
+    expectedUpdatedAt: (
+      await readJson(consultationOutputSchema, await api.send("/api/consultations/" + encounter.id))
     ).consultation.updatedAt,
     reason: "Revisão sintética para teste",
   });
@@ -529,11 +517,7 @@ test("consultation completion creates a recovery point and shutdown avoids dupli
 test("selective automatic archive preserves approved versions and amendments, excludes raw transcripts and drafts, and mirrors verifiable objects", async () => {
   const api = await fixture();
   const patient = await api.patient();
-  const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
-  expect(started.status).toBe(201);
-  const consultation = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await started.json(),
-  ).consultation;
+  const consultation = await api.startConsultation({ patientId: patient.id });
   const endpoint = "/api/encounters/" + consultation.id + "/documents";
 
   const create = await api.send(endpoint, "POST", {
@@ -584,13 +568,8 @@ test("selective automatic archive preserves approved versions and amendments, ex
     const review = requireReviewableDocument(
       await prepareSyntheticDocument(api.send, await reviewInput(record, operation, text)),
     );
-    const warnings = syntheticReviewWarnings(review);
-    const result = await confirmSyntheticDocument(api.send, review, {
-      requestId: crypto.randomUUID(),
+    const result = await confirmWithWarnings(api.send, review, reason, {
       amendmentReason: reason,
-      ...(warnings.length && {
-        warningOverride: { acknowledged: true, reviewedWarnings: warnings, reason },
-      }),
     });
     if (result.kind !== "encounterDocument")
       throw new Error("Revisão não corresponde ao documento sintético.");
@@ -617,9 +596,7 @@ test("selective automatic archive preserves approved versions and amendments, ex
     (await patch({ expectedUpdatedAt: original.updatedAt, contentJson: body("NOT_APPROVED") }))
       .status,
   ).toBe(409);
-  expect((await api.send(endpoint + "/" + draft.id, "DELETE", { reason: "Teste" })).status).toBe(
-    409,
-  );
+  await api.expectStatus(409, endpoint + "/" + draft.id, "DELETE", { reason: "Teste" });
   const corrected = await approve(
     original,
     "amend",
@@ -627,23 +604,16 @@ test("selective automatic archive preserves approved versions and amendments, ex
     "Correção clínica registrada",
   );
   expect(corrected.certification?.version).toBe(2);
-  expect(
-    (
-      await api.send(
-        "/api/document-reviews/prepare",
-        "POST",
-        await reviewInput(original, "amend", "STALE"),
-      )
-    ).status,
-  ).toBe(409);
-  expect(
-    (
-      await api.send(endpoint, "POST", {
-        title: "Rascunho não aprovado",
-        contentJson: body("UNAPPROVED_SENTINEL"),
-      })
-    ).status,
-  ).toBe(201);
+  await api.expectStatus(
+    409,
+    "/api/document-reviews/prepare",
+    "POST",
+    await reviewInput(original, "amend", "STALE"),
+  );
+  await api.expectStatus(201, endpoint, "POST", {
+    title: "Rascunho não aprovado",
+    contentJson: body("UNAPPROVED_SENTINEL"),
+  });
   await api.runtime.runPromise(
     Effect.flatMap(VaultLifecycleService, (lifecycle) =>
       lifecycle.withVault((vault) =>
@@ -688,19 +658,15 @@ test("selective automatic archive preserves approved versions and amendments, ex
   const primary = join(api.directory, "clinical-selective");
   const mirror = join(api.directory, "clinical-mirror");
   mkdirSync(mirror);
-  expect(
-    (
-      await api.send("/api/vault/backup-policy", "PATCH", {
-        enabled: true,
-        intervalMinutes: 60,
-        intervalEnabled: false,
-        afterConsultation: true,
-        directory: primary,
-        mirrorDirectories: [mirror],
-        clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
-      })
-    ).status,
-  ).toBe(200);
+  await api.expectStatus(200, "/api/vault/backup-policy", "PATCH", {
+    enabled: true,
+    intervalMinutes: 60,
+    intervalEnabled: false,
+    afterConsultation: true,
+    directory: primary,
+    mirrorDirectories: [mirror],
+    clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
+  });
   const queued = await api.runtime.runPromise(
     Effect.flatMap(NativeBackupService, (service) => service.scheduled),
   );
@@ -760,9 +726,7 @@ test("selective automatic archive preserves approved versions and amendments, ex
   writeFileSync(objectFile, damaged);
   await expect(verifyClinicalArchive(replica, nativeSyntheticPassphrase)).rejects.toThrow();
   expect((await verifyClinicalArchive(source, nativeSyntheticPassphrase)).sha256).toBe(info.sha256);
-  expect((await api.send("/api/vault/snapshots/" + done.result.artifactId + "/file")).status).toBe(
-    409,
-  );
+  await api.expectStatus(409, "/api/vault/snapshots/" + done.result.artifactId + "/file");
   const full = await snapshot(api);
   expect(full.result.fileName.endsWith(".plumavault")).toBe(true);
   expect(full.result.pendingReplicas).toBe(0);
@@ -808,15 +772,11 @@ test("clinical history and full recovery run independently at disjoint destinati
     clinicalArchive: { transcripts: false, drafts: false, scheduling: false },
     recoveryRoutine: routine,
   };
-  expect(
-    (
-      await api.send("/api/vault/backup-policy", "PATCH", {
-        ...policy,
-        recoveryRoutine: { ...routine, directory: clinicalMirror },
-      })
-    ).status,
-  ).toBe(400);
-  expect((await api.send("/api/vault/backup-policy", "PATCH", policy)).status).toBe(200);
+  await api.expectStatus(400, "/api/vault/backup-policy", "PATCH", {
+    ...policy,
+    recoveryRoutine: { ...routine, directory: clinicalMirror },
+  });
+  await api.expectStatus(200, "/api/vault/backup-policy", "PATCH", policy);
   const tick = () =>
     api.runtime.runPromise(Effect.flatMap(NativeBackupService, (service) => service.scheduled));
   const first = await tick();

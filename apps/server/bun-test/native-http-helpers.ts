@@ -1,6 +1,12 @@
 import { isPatientOverviewSummaryPath } from "../src/bun-listener";
 import { Effect, Schema } from "effect";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { strictEqual } from "node:assert/strict";
+import { userListOutputSchema, type CreateUserInput } from "@pluma/contracts/auth";
+import {
+  consultationOutputSchema,
+  startConsultationInputSchema,
+} from "@pluma/contracts/consultation";
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
@@ -11,7 +17,7 @@ import * as Y from "yjs";
 import { WebSocket } from "ws";
 import { encounterBinaryKind } from "@pluma/contracts/realtime/protocol";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
-import type { DecodedFact } from "@pluma/vault-store";
+import type { DecodedFact, Vault } from "@pluma/vault-store";
 import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import {
   webSocketTicketPath,
@@ -24,6 +30,38 @@ import { websocket } from "@hono/bun";
 import { restoreNativeCopy } from "../src/native-maintenance";
 
 export const nativeSyntheticPassphrase = "SYNTHETIC_NATIVE_FULL_HTTP_RECOVERY_73e4";
+
+export function extractCookie(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+}
+
+export function assertNoPlaintextSentinels(directory: string, sentinels: readonly string[]) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const bytes = readFileSync(join(directory, entry.name));
+    for (const sentinel of sentinels) {
+      if (bytes.includes(Buffer.from(sentinel, "utf8")))
+        throw new Error(`Plaintext UTF-8 sentinel leaked in ${entry.name}: ${sentinel}`);
+      if (bytes.includes(Buffer.from(sentinel, "utf16le")))
+        throw new Error(`Plaintext UTF-16LE sentinel leaked in ${entry.name}: ${sentinel}`);
+    }
+  }
+}
+
+export async function readJson<A, I>(
+  schema: Schema.Codec<A, I>,
+  request: Response | Promise<Response>,
+  status?: number,
+): Promise<A> {
+  const response = await request;
+  const body: unknown = await response.json();
+  if (status !== undefined)
+    strictEqual(response.status, status, response.url + ": " + JSON.stringify(body));
+  return Schema.decodeUnknownSync(schema)(body);
+}
 
 interface ClonedVaultTemplate {
   readonly directory: string;
@@ -77,17 +115,17 @@ async function buildVaultTemplate(crm?: string): Promise<ClonedVaultTemplate> {
       email: "synthetic-full@example.invalid",
       password: "SYNTHETIC_FULL_HTTP_PASSWORD_1a09",
     };
-    if ((await send("/api/setup/admin", admin)).status !== 201)
-      throw new Error("Synthetic template administrator initialization failed");
+    const setup = await send("/api/setup/admin", admin);
+    if (setup.status !== 201)
+      throw new Error(
+        `Synthetic template administrator setup failed (${setup.status}): ${await setup.text()}`,
+      );
     const login = await send("/api/auth/sign-in/password", {
       email: admin.email,
       password: admin.password,
     });
     if (!login.ok) throw new Error("Synthetic template authentication failed");
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(login);
     await server.stop(true);
     await runtime.dispose();
     const files = readdirSync(directory, { withFileTypes: true })
@@ -213,7 +251,9 @@ export async function readEncounterSocketStateSize(
 }
 
 export async function createNativeHttpFixture(
-  options?: Parameters<typeof makeNativeRuntime>[1] & { readonly freshVault?: boolean },
+  options?: Parameters<typeof makeNativeRuntime>[1] & {
+    readonly freshVault?: boolean;
+  },
   seed?: { snapshot: string; passphrase: string },
   signing?: {
     configuration: NonNullable<Parameters<typeof createNativeApp>[0]["vidaasConfiguration"]>;
@@ -331,10 +371,7 @@ export async function createNativeHttpFixture(
         password: admin.password,
       });
       if (!login.ok) throw new Error("Synthetic authentication failed");
-      cookie = login.headers
-        .getSetCookie()
-        .map((value) => value.split(";")[0])
-        .join("; ");
+      cookie = extractCookie(login);
     } else if (template) {
       const unlocked = await send("/api/vault/unlock", "POST", {
         passphrase: nativeSyntheticPassphrase,
@@ -357,10 +394,7 @@ export async function createNativeHttpFixture(
         password: admin.password,
       });
       if (!login.ok) throw new Error("Synthetic authentication failed");
-      cookie = login.headers
-        .getSetCookie()
-        .map((value) => value.split(";")[0])
-        .join("; ");
+      cookie = extractCookie(login);
     }
     const patient = async (documentId = "93541134780") => {
       const response = await send("/api/patients", "POST", {
@@ -375,19 +409,57 @@ export async function createNativeHttpFixture(
       if (response.status !== 201) throw new Error("Synthetic patient creation failed");
       return Schema.decodeUnknownSync(NativePatientOutputSchema)(await response.json()).patient;
     };
+    const inVault = <A, E>(fn: (vault: Vault) => Effect.Effect<A, E>) =>
+      runtime.runPromise(Effect.flatMap(VaultLifecycleService, (service) => service.withVault(fn)));
+    const signIn = async (email: string, password: string) => {
+      const login = await send("/api/auth/sign-in/password", "POST", { email, password }, "");
+      strictEqual(login.status, 200, "Synthetic password sign-in failed");
+      const credentials = extractCookie(login);
+      if (!credentials) throw new Error("Synthetic sign-in returned no session cookie");
+      return credentials;
+    };
+    const createUserSession = async (
+      role: CreateUserInput["role"],
+      account: Omit<CreateUserInput, "role"> & { email: string },
+    ) => {
+      const { users } = await readJson(
+        userListOutputSchema,
+        send("/api/users", "POST", { ...account, role }),
+        201,
+      );
+      const user = users.find(({ email }) => email === account.email);
+      if (!user) throw new Error("Synthetic user absent from the creation response");
+      return { user, cookie: await signIn(account.email, account.password) };
+    };
+    const read = <A, I>(
+      schema: Schema.Codec<A, I>,
+      status: number,
+      ...request: Parameters<typeof send>
+    ) => readJson(schema, send(...request), status);
+    const startConsultation = async (
+      input: typeof startConsultationInputSchema.Encoded,
+      credentials?: string,
+    ) =>
+      (
+        await readJson(
+          consultationOutputSchema,
+          send("/api/consultations/start", "POST", input, credentials),
+          201,
+        )
+      ).consultation;
+    const expectStatus = async (status: number, ...request: Parameters<typeof send>) => {
+      const response = await send(...request);
+      strictEqual(response.status, status, `${request[1] ?? "GET"} ${request[0]}`);
+    };
     const clinicalFacts = () =>
-      runtime.runPromise(
-        Effect.flatMap(VaultLifecycleService, (service) =>
-          service.withVault((vault) =>
-            Effect.sync(() => {
-              const facts: DecodedFact[] = [];
-              vault.visitFacts((fact) => {
-                facts.push(fact);
-              });
-              return facts;
-            }),
-          ),
-        ),
+      inVault((vault) =>
+        Effect.sync(() => {
+          const facts: DecodedFact[] = [];
+          vault.visitFacts((fact) => {
+            facts.push(fact);
+          });
+          return facts;
+        }),
       );
     return {
       directory,
@@ -398,9 +470,16 @@ export async function createNativeHttpFixture(
       cookie,
       send,
       close,
+      [Symbol.asyncDispose]: close,
       patient,
+      startConsultation,
+      expectStatus,
+      read,
       admin,
       clinicalFacts,
+      inVault,
+      signIn,
+      createUserSession,
     };
   } catch (error) {
     await close();

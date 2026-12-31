@@ -1,25 +1,18 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { createVault, openVault } from "../src/index";
+import { openVault } from "../src/index";
+import { expectNoPlaintext, vaultFixtures } from "./helpers";
 
 const passphrase = "SYNTHETIC_SYSTEM_RECOVERY_7ca61b";
 const sentinel = "SYNTHETIC_AUTH_SECRET_8a23fe";
 
-async function fixture(resources: DisposableStack) {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-system-"));
-  resources.defer(() => rmSync(directory, { recursive: true, force: true }));
-  const path = join(directory, "clinic.plumavault");
-  const vault = await createVault(path, passphrase);
-  resources.defer(() => vault.close());
-  return { vault, path, directory };
-}
+const fixtures = vaultFixtures("pluma-vault-system-", passphrase);
+afterEach(fixtures.cleanup);
 
 test("system snapshots support chunking, CAS, verified copies, closed handles and stable auth secrets without plaintext", async () => {
-  using resources = new DisposableStack();
-  const { vault, path, directory } = await fixture(resources);
+  const { vault, path, directory } = await fixtures.create();
   const secret = vault.authSecret();
   expect(secret.length).toBeGreaterThanOrEqual(43);
 
@@ -37,18 +30,14 @@ test("system snapshots support chunking, CAS, verified copies, closed handles an
   });
 
   const copy = vault.createVerifiedCopy(directory);
-  const restored = await openVault(copy.path, passphrase, { readonly: true });
-  resources.defer(() => restored.close());
+  const restored = await fixtures.open(copy.path, { readonly: true });
   expect(restored.readSystemState()).toEqual(vault.readSystemState());
   expect(() => restored.replaceSystemState(next, {})).toThrow("readonly");
   for (const file of readdirSync(directory)) {
-    const bytes = readFileSync(join(directory, file));
-    expect(bytes.includes(Buffer.from(sentinel))).toBe(false);
-    expect(bytes.includes(Buffer.from(sentinel, "utf16le"))).toBe(false);
+    expectNoPlaintext(readFileSync(join(directory, file)), [sentinel]);
   }
 
-  const second = await openVault(path, passphrase);
-  resources.defer(() => second.close());
+  const second = await fixtures.open(path);
   expect(second.authSecret()).toBe(secret);
   const stale = second.readSystemState();
   const big = { payload: sentinel.repeat(50000) };
@@ -66,8 +55,7 @@ test("system snapshots support chunking, CAS, verified copies, closed handles an
 }, 15_000);
 
 test("tampered system state is refused on live reads and reopen across every table invariant", async () => {
-  using resources = new DisposableStack();
-  const { vault, path, directory } = await fixture(resources);
+  const { vault, path, directory } = await fixtures.create();
   vault.replaceSystemState(vault.readSystemState().revision, { sentinel });
   vault.close();
 
@@ -81,8 +69,7 @@ test("tampered system state is refused on live reads and reopen across every tab
   for (let index = 0; index < statements.length; index += 1) {
     const copyPath = join(directory, `tamper-${index}.plumavault`);
     copyFileSync(path, copyPath);
-    const opened = await openVault(copyPath, passphrase);
-    resources.defer(() => opened.close());
+    const opened = await fixtures.open(copyPath);
     {
       using raw = new Database(copyPath);
       raw.exec(statements[index]!);
@@ -94,8 +81,7 @@ test("tampered system state is refused on live reads and reopen across every tab
 }, 20_000);
 
 test("recovery rewrap requires current secret, preserves keys, and rejects commit if closed mid-rewrap", async () => {
-  using resources = new DisposableStack();
-  const { vault, path, directory } = await fixture(resources);
+  const { vault, path, directory } = await fixtures.create();
   const secret = vault.authSecret();
   vault.replaceSystemState(vault.readSystemState().revision, { sentinel });
   const before = vault.readSystemState();
@@ -104,8 +90,7 @@ test("recovery rewrap requires current secret, preserves keys, and rejects commi
   vault.close();
   copyFileSync(path, raceCopy);
 
-  const live = await openVault(path, passphrase);
-  resources.defer(() => live.close());
+  const live = await fixtures.open(path);
   await expect(
     live.changeRecoveryPassphrase("WRONG_PASSPHRASE_927f", "NEW_SYNTHETIC_PASSPHRASE_75a2"),
   ).rejects.toThrow();
@@ -114,16 +99,14 @@ test("recovery rewrap requires current secret, preserves keys, and rejects commi
   expect(live.authSecret()).toBe(secret);
   live.close();
   await expect(openVault(path, passphrase)).rejects.toThrow();
-  const reopened = await openVault(path, "NEW_SYNTHETIC_PASSPHRASE_75a2");
-  resources.defer(() => reopened.close());
+  const reopened = await fixtures.open(path, undefined, "NEW_SYNTHETIC_PASSPHRASE_75a2");
   expect(reopened.readSystemState()).toEqual(before);
   expect(reopened.authSecret()).toBe(secret);
 
-  const closing = await openVault(raceCopy, passphrase);
+  const closing = await fixtures.open(raceCopy);
   const pending = closing.changeRecoveryPassphrase(passphrase, "NEW_SYNTHETIC_PASSPHRASE_75a2");
   closing.close();
   await expect(pending).rejects.toThrow("closed");
-  const unchanged = await openVault(raceCopy, passphrase);
-  resources.defer(() => unchanged.close());
+  const unchanged = await fixtures.open(raceCopy);
   expect(unchanged.readSystemState()).toEqual(before);
 }, 20_000);

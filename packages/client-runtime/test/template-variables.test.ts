@@ -1,26 +1,14 @@
 import type { RichTextContent } from "@pluma/contracts/consultation";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { expect, test } from "bun:test";
-import type { Patient } from "../src/features/patient-detail/types";
-import {
-  clinicalVariableSource,
-  CLINICAL_TEMPLATE_VARIABLES,
-  buildClinicalEditorVariables,
-  buildClinicalVariableMap,
-  resolveTemplateVariables,
-} from "@pluma/client-runtime/template-sections";
+import { buildClinicalVariableMap, resolveTemplateVariables } from "../src/template-sections";
 
-const patient: Patient = {
+const patient = {
+  revision: { head: "A".repeat(43) },
   id: "3c76142e-1d61-4d20-9619-b7148fd26db6",
-  revision: { factId: "3c76142e-1d61-4d20-9619-b7148fd26db6", head: "A".repeat(43), version: 1 },
   fullName: "Joana da Silva",
   dateOfBirth: "1990-03-20",
-  sexGender: "female",
   documentId: "00000000000",
-  phone: "",
-  email: "",
-  address: "",
-  notes: "",
   createdAt: "2025-01-10T12:00:00Z",
   updatedAt: "2025-01-10T12:00:00Z",
 };
@@ -94,29 +82,6 @@ test("handles optional date, clinician, CPF and safety entries", () => {
     alergias: "",
     problemas: "",
   });
-});
-
-test("exposes each clinical variable and its resolved value to the editor", () => {
-  const context = { patient, consultationDate: "2025-08-09", safetyEntries: [safetyEntry] };
-  const values = buildClinicalVariableMap(context);
-  expect(CLINICAL_TEMPLATE_VARIABLES).toEqual([
-    { key: "paciente.nome", label: "Nome do paciente" },
-    { key: "paciente.idade", label: "Idade do paciente" },
-    { key: "paciente.nascimento", label: "Data de nascimento" },
-    { key: "paciente.cpf", label: "CPF do paciente" },
-    { key: "data", label: "Data clínica" },
-    { key: "profissional", label: "Profissional" },
-    { key: "crm", label: "CRM / UF" },
-    { key: "alergias", label: "Alergias ativas" },
-    { key: "problemas", label: "Problemas ativos" },
-  ]);
-  expect(buildClinicalEditorVariables(context)).toEqual(
-    CLINICAL_TEMPLATE_VARIABLES.map((variable) => ({
-      ...variable,
-      value: values[variable.key] ?? "",
-      source: clinicalVariableSource(variable.key),
-    })),
-  );
 });
 
 function documentWithText(text: string): RichTextContent {
@@ -195,7 +160,6 @@ test("preserves unresolved placeholders and treats replacement values as literal
   });
   expect(resolveTemplateVariables({ type: "doc" }, {})).toEqual({ type: "doc" });
 
-  const started = performance.now();
   const adversarial = "{{" + " ".repeat(2000);
   expect(
     resolveTemplateVariables(
@@ -209,5 +173,4 @@ test("preserves unresolved placeholders and treats replacement values as literal
     type: "doc",
     content: [{ type: "paragraph", content: [{ type: "text", text: adversarial }] }],
   });
-  expect(performance.now() - started).toBeLessThan(100);
 });

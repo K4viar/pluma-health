@@ -1,8 +1,27 @@
+import { CalculatorDateInput } from "../shared/components/calculator/CalculatorDateInput";
+import { CalculatorDateTimeInput } from "../shared/components/calculator/CalculatorDateTimeInput";
 import { useCallback, useState, type ChangeEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { CalculatorNumberInput } from "../shared/components/calculator/CalculatorNumberInput";
 
 const inputStyle = { fontWeight: 500 };
+
+function DateForm() {
+  const [date, setDate] = useState({ draft: "", confirmed: "" });
+  const Picker = location.hash === "#date-time" ? CalculatorDateTimeInput : CalculatorDateInput;
+  const edit = useCallback((draft: string) => {
+    setDate((current) => ({ ...current, draft }));
+  }, []);
+  const confirm = useCallback(() => {
+    setDate((current) => ({ ...current, confirmed: current.draft }));
+  }, []);
+  return (
+    <>
+      <Picker label="Data" value={date.draft} onChange={edit} onBlur={confirm} />
+      <output aria-label="Data confirmada">{date.confirmed}</output>
+    </>
+  );
+}
 
 function NumberForm() {
   const [value, setValue] = useState("123,45");
@@ -31,4 +50,5 @@ function NumberForm() {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing test root");
-createRoot(root).render(<NumberForm />);
+const isCalendar = ["#date", "#date-time"].includes(location.hash);
+createRoot(root).render(isCalendar ? <DateForm /> : <NumberForm />);

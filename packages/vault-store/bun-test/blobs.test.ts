@@ -1,36 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import {
-  copyFileSync,
-  mkdtempSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createVault, openVault, publishSnapshot, restoreSnapshot } from "../src/index";
-import type { Vault } from "../src/index";
-import { command, passphrase, reducer, sentinels } from "./helpers";
+import { openVault, publishSnapshot, restoreSnapshot } from "../src/index";
+import { command, passphrase, reducer, sentinels, vaultFixtures } from "./helpers";
 
-const directories: string[] = [];
-const handles: Vault[] = [];
-afterEach(() => {
-  for (const handle of handles.splice(0)) handle.close();
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
+const fixtures = vaultFixtures("pluma-native-blobs-");
+afterEach(fixtures.cleanup);
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-native-blobs-"));
-  directories.push(directory);
-  const vault = await createVault(join(directory, "clinic.plumavault"), passphrase);
-  handles.push(vault);
+  const { directory, vault } = await fixtures.create();
   const patient = vault.append(command(), reducer);
   return { directory, vault, scopeId: patient.scopeId, blobId: crypto.randomUUID() };
 }
+
 function modify(path: string, work: (database: Database) => void) {
   using db = new Database(path);
   const triggers = db
@@ -89,8 +72,7 @@ test("chunked blobs round trip without plaintext, roll back failed iterations, e
   const snapshot = await publishSnapshot(vault, local, destination);
   const target = join(directory, "restored.plumavault");
   await restoreSnapshot(snapshot.path, passphrase, target);
-  const restored = await openVault(target, passphrase);
-  handles.push(restored);
+  const restored = await fixtures.open(target);
   expect(restored.readBlob(blobId)).toEqual(content);
   expect(restored.blobInfo(blobId)).toEqual(info);
 }, 15000);
@@ -137,8 +119,7 @@ test("audio ranges reopen from the authenticated recording and reject damaged se
     end = 71000;
   expect(vault.readAudioRange(blobId, start, end)).toEqual(bytes.subarray(start, end));
   vault.close();
-  const reopened = await openVault(vault.path, passphrase);
-  handles.push(reopened);
+  const reopened = await fixtures.open(vault.path);
   const audioPath = reopened.path + "." + reopened.vaultId + "." + blobId + ".audio";
   const encrypted = readFileSync(audioPath);
   copyFileSync(reopened.path + "." + reopened.vaultId + "." + sibling + ".audio", audioPath);
@@ -173,8 +154,7 @@ test("blob ciphertext, missing chunk and manifest corruption fail closed before 
   for (const mutation of ["ciphertext", "missing", "manifest"] as const) {
     const copyPath = join(directory, `corrupt-${mutation}.plumavault`);
     copyFileSync(sourcePath, copyPath);
-    const opened = await openVault(copyPath, passphrase);
-    handles.push(opened);
+    const opened = await fixtures.open(copyPath);
     modify(copyPath, (db) => {
       if (mutation === "missing") db.exec("DELETE FROM encrypted_blobs WHERE chunk_index=1");
       else {
@@ -228,8 +208,7 @@ test("audio TTL removes expired encrypted files, preserves durable references an
   const receipt = await publishSnapshot(vault, local, snapshots);
   const target = join(directory, "restored.plumavault");
   await restoreSnapshot(receipt.path, passphrase, target);
-  const restored = await openVault(target, passphrase);
-  handles.push(restored);
+  const restored = await fixtures.open(target);
   expect(restored.readBlob(durable)).toEqual(content);
   for (const id of [current, unlinked]) expect(() => restored.blobInfo(id)).toThrow("input");
 

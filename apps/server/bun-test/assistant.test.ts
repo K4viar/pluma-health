@@ -12,7 +12,12 @@ import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api
 import { assistantThreadSchema, patientOverviewSummarySchema } from "@pluma/contracts/ai/assistant";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { userListOutputSchema } from "@pluma/contracts/auth";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  readJson,
+  extractCookie,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 const threads = "/api/assistant/threads";
 const usage = {
@@ -158,67 +163,57 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
       [first, ownFinding],
       [other, foreignFinding],
     ] as const) {
-      expect(
-        (
-          await api.send("/api/patient-safety", "POST", {
-            patientId: patient.id,
-            category: "allergy",
-            label,
-          })
-        ).status,
-      ).toBe(201);
+      await api.expectStatus(201, "/api/patient-safety", "POST", {
+        patientId: patient.id,
+        category: "allergy",
+        label,
+      });
     }
-    const started = await api.send("/api/consultations/start", "POST", {
-      aiPreference: "informed",
-      patientId: first.id,
-    });
-    expect(started.status).toBe(201);
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await started.json(),
+    const { consultation } = await api.read(
+      consultationOutputSchema,
+      201,
+      "/api/consultations/start",
+      "POST",
+      {
+        aiPreference: "informed",
+        patientId: first.id,
+      },
     );
-    expect(
-      (await api.send(threads, "POST", { patientId: other.id, consultationId: consultation.id }))
-        .status,
-    ).toBe(409);
+    await api.expectStatus(409, threads, "POST", {
+      patientId: other.id,
+      consultationId: consultation.id,
+    });
 
     const encounterPath = "/api/consultations/" + consultation.id;
-    expect(
-      (
-        await api.send(encounterPath, "PATCH", {
-          assessment: "avaliação retirada",
-          expectedUpdatedAt: consultation.updatedAt,
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await api.send(encounterPath + "/draft", "PATCH", {
-          title: consultation.title,
-          consultationDate: consultation.consultationDate,
-          reasonForEncounter: "",
-          assessment: "",
-          plan: "",
-          richTextContentJson: {
-            type: "doc",
-            content: [
-              { type: "paragraph", content: [{ type: "text", text: "Nota manual atual" }] },
-            ],
-          },
-          expectedRevision: null,
-        })
-      ).status,
-    ).toBe(200);
+    await api.expectStatus(200, encounterPath, "PATCH", {
+      assessment: "avaliação retirada",
+      expectedUpdatedAt: consultation.updatedAt,
+    });
+    await api.expectStatus(200, encounterPath + "/draft", "PATCH", {
+      title: consultation.title,
+      consultationDate: consultation.consultationDate,
+      reasonForEncounter: "",
+      assessment: "",
+      plan: "",
+      richTextContentJson: {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: "Nota manual atual" }] }],
+      },
+      expectedRevision: null,
+    });
     for (let index = 0; index < 36; index++) {
-      const lab = await api.send("/api/patients/" + first.id + "/labs", "POST", {
-        analyte: "creatinine",
-        value: 1 + index / 100,
-        unit: "mg/dL",
-        measuredAt: index % 2 ? "2026-01-13T14:00:00Z" : "2026-01-13T11:00:00-03:00",
-      });
-      expect(lab.status).toBe(201);
-      const result = Schema.decodeUnknownSync(
+      const result = await api.read(
         Schema.Struct({ id: Schema.String, value: Schema.Number }),
-      )(await lab.json());
+        201,
+        "/api/patients/" + first.id + "/labs",
+        "POST",
+        {
+          analyte: "creatinine",
+          value: 1 + index / 100,
+          unit: "mg/dL",
+          measuredAt: index % 2 ? "2026-01-13T14:00:00Z" : "2026-01-13T11:00:00-03:00",
+        },
+      );
       tiedLabs.push({ id: result.id, excerpt: `Creatinina: ${result.value} mg/dL` });
     }
     const sodium = await api.send("/api/patients/" + first.id + "/labs", "POST", {
@@ -231,7 +226,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
     const overviewPath = "/api/assistant/patients/" + first.id + "/overview-summary";
     const overview = await api.send(overviewPath, "POST");
     expect(overview.status, await overview.clone().text()).toBe(200);
-    const result = Schema.decodeUnknownSync(patientOverviewSummarySchema)(await overview.json());
+    const result = await readJson(patientOverviewSummarySchema, overview);
     expect(result.items[0]?.citations[0]?.excerpt).toContain(ownFinding);
     expect(result.omittedSources).toBeGreaterThanOrEqual(4);
     expect(overview.headers.get("cache-control")).toBe("no-store");
@@ -239,9 +234,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
     expect(warm.status).toBe(200);
     expect(await warm.json()).toEqual({ unchanged: true, snapshot: result.snapshot });
     expect(overviewCalls).toBe(1);
-    expect((await api.send(overviewPath, "POST", { knownSnapshot: "not-a-token" })).status).toBe(
-      400,
-    );
+    await api.expectStatus(400, overviewPath, "POST", { knownSnapshot: "not-a-token" });
     expect(overviewCalls).toBe(1);
     const updatedLab = await api.send("/api/patients/" + first.id + "/labs", "POST", {
       analyte: "glucose",
@@ -249,10 +242,12 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
       unit: "mg/dL",
     });
     expect(updatedLab.status).toBe(201);
-    const changed = await api.send(overviewPath, "POST", { knownSnapshot: result.snapshot });
-    expect(changed.status).toBe(200);
     expect(
-      Schema.decodeUnknownSync(patientOverviewSummarySchema)(await changed.json()).snapshot,
+      (
+        await api.read(patientOverviewSummarySchema, 200, overviewPath, "POST", {
+          knownSnapshot: result.snapshot,
+        })
+      ).snapshot,
     ).not.toBe(result.snapshot);
     expect(overviewCalls).toBe(2);
     overviewSource = 9999;
@@ -316,11 +311,9 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
     const json = await api.send(path + "/messages", "POST", { content: "Solicitação JSON" });
     expect(json.status).toBe(201);
     expect(decodeThread(await json.json()).messages).toHaveLength(4);
-    expect((await api.send(path, "PATCH", { title: "Conversa para restauração" })).status).toBe(
-      200,
-    );
-    expect((await api.send(path, "DELETE")).status).toBe(200);
-    expect((await api.send(path)).status).toBe(404);
+    await api.expectStatus(200, path, "PATCH", { title: "Conversa para restauração" });
+    await api.expectStatus(200, path, "DELETE");
+    await api.expectStatus(404, path);
     expect(decodeThreads(await (await api.send(threads)).json())).toHaveLength(0);
     expect(decodeThreads(await (await api.send(threads + "?trashed=true")).json())[0]?.id).toBe(
       thread.id,
@@ -330,16 +323,12 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
     expect(decodeThread(await restored.json()).messages[0]?.content).toBe(privateMessage);
 
     const beforeDocument = await (await api.send("/api/consultations/" + consultation.id)).text();
-    expect(
-      (
-        await api.send("/api/vital-signs", "POST", {
-          patientId: first.id,
-          consultationId: consultation.id,
-          bloodPressure: "128/82",
-          heartRateBpm: 76,
-        })
-      ).status,
-    ).toBe(201);
+    await api.expectStatus(201, "/api/vital-signs", "POST", {
+      patientId: first.id,
+      consultationId: consultation.id,
+      bloodPressure: "128/82",
+      heartRateBpm: 76,
+    });
     const proposal = await api.send("/api/assistant/improve-document", "POST", {
       consultationId: consultation.id,
       documentTitle: "Evolução",
@@ -379,9 +368,8 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
         pin: "6543",
         role,
       };
-      const userResult = await api.send("/api/users", "POST", account);
-      expect(userResult.status).toBe(201);
-      const user = Schema.decodeUnknownSync(userListOutputSchema)(await userResult.json()).users[0];
+      const user = (await api.read(userListOutputSchema, 201, "/api/users", "POST", account))
+        .users[0];
       const login = await api.send(
         "/api/auth/sign-in/pin",
         "POST",
@@ -389,19 +377,19 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
         "",
       );
       expect(login.status).toBe(200);
-      const cookie = login.headers
-        .getSetCookie()
-        .map((header) => header.split(";")[0])
-        .join("; ");
+      const cookie = extractCookie(login);
       expect(
         (await api.send(path + "/messages", "POST", { content: "Acesso indevido" }, cookie)).status,
       ).toBe(role === "viewer" ? 403 : 404);
     }
     await interruptGeneration(() => api.send("/api/vault/lock", "POST", {}));
-    expect(
-      (await api.send("/api/vault/unlock", "POST", { passphrase: nativeSyntheticPassphrase }, ""))
-        .status,
-    ).toBe(200);
+    await api.expectStatus(
+      200,
+      "/api/vault/unlock",
+      "POST",
+      { passphrase: nativeSyntheticPassphrase },
+      "",
+    );
     const relogin = await api.send(
       "/api/auth/sign-in/password",
       "POST",
@@ -409,10 +397,7 @@ test("assistant HTTP stores encrypted conversations and isolates ownership, pati
       "",
     );
     expect(relogin.status).toBe(200);
-    const renewedCookie = relogin.headers
-      .getSetCookie()
-      .map((header) => header.split(";")[0])
-      .join("; ");
+    const renewedCookie = extractCookie(relogin);
     const reopened = decodeThread(
       await (await api.send(path, "GET", undefined, renewedCookie)).json(),
     );
@@ -439,7 +424,7 @@ const nextAssistantGate = () => ({
   finish: Promise.withResolvers<void>(),
 });
 const readConsultation = async (r: Response) =>
-  Schema.decodeUnknownSync(consultationOutputSchema)(await r.json()).consultation;
+  (await readJson(consultationOutputSchema, r)).consultation;
 
 test("linked assistant publishes no late turn after a changed AI choice or revoked login", async () => {
   const late = "SYNTHETIC_LATE_RESPONSE";
@@ -496,7 +481,7 @@ test("linked assistant publishes no late turn after a changed AI choice or revok
     );
     const path = threads + "/" + thread.id;
     const input = { content: "Solicitação sintética" };
-    expect((await api.send(path + "/messages", "POST", input)).status).toBe(409);
+    await api.expectStatus(409, path + "/messages", "POST", input);
     expect(calls).toBe(0);
     await setChoice("informed");
     const streaming = fetch(api.origin + path + "/messages", {
@@ -527,10 +512,7 @@ test("linked assistant publishes no late turn after a changed AI choice or revok
       password: api.admin.password,
     });
     expect(relogin.ok).toBe(true);
-    const cookie = relogin.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(relogin);
     gate.finish.resolve();
     expect((await pending).status).toBe(401);
     expect(
@@ -595,9 +577,7 @@ test("closing and reopening cannot revive linked assistant requests or paired QR
     );
     const capturePath = "/api/encounters/" + encounter.id + "/capture-session";
     const capture = async () =>
-      Schema.decodeUnknownSync(EncounterCaptureSession)(
-        await (await api.send(capturePath, "POST", {})).json(),
-      );
+      await readJson(EncounterCaptureSession, api.send(capturePath, "POST", {}));
     const identity = (token: string) =>
       api.runtime.runPromise(
         Effect.flatMap(EncounterCollaboration, (service) =>
@@ -638,7 +618,7 @@ test("closing and reopening cannot revive linked assistant requests or paired QR
       expect(encounter.aiPreferenceRecordedAt).toBeUndefined();
       expect(encounter.aiPreferenceRecordedByUserId).toBeUndefined();
       expect(encounter.aiDecisionSupportNote).toBe("Registro anterior permanece no histórico");
-      expect((await api.send(capturePath, "POST", {})).status).toBe(409);
+      await api.expectStatus(409, capturePath, "POST", {});
       encounter = await readConsultation(
         await api.send(encounterPath, "PATCH", {
           expectedUpdatedAt: encounter.updatedAt,
@@ -655,17 +635,13 @@ test("closing and reopening cannot revive linked assistant requests or paired QR
     await expect(identity(initialGrant.token)).rejects.toThrow();
     gate.finish.resolve();
     expect((await json).status).toBe(409);
-    expect((await api.send(path + "/messages", "POST", input)).status).toBe(409);
-    expect(
-      (
-        await api.send("/api/assistant/improve-document", "POST", {
-          consultationId: encounter.id,
-          documentTitle: "Documento sintético",
-          currentText: "Texto sintético",
-          instruction: "Revisar",
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, path + "/messages", "POST", input);
+    await api.expectStatus(409, "/api/assistant/improve-document", "POST", {
+      consultationId: encounter.id,
+      documentTitle: "Documento sintético",
+      currentText: "Texto sintético",
+      instruction: "Revisar",
+    });
     const history = decodeThread(await (await api.send(path)).json());
     expect(history.messages).toHaveLength(0);
     expect(calls).toBe(1);

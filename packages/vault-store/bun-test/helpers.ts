@@ -1,6 +1,46 @@
+import { expect } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Schema } from "effect";
-import type { AppendCommand, ProjectionReducer } from "../src/index";
 import { newId } from "@pluma/shared/ids";
+import { createVault, openVault, type AppendCommand, type ProjectionReducer } from "../src/index";
+
+export function vaultFixtures(prefix: string, secret = passphrase) {
+  let resources = new DisposableStack();
+  function location() {
+    const directory = mkdtempSync(join(tmpdir(), prefix));
+    resources.defer(() => rmSync(directory, { recursive: true, force: true }));
+    return { directory, path: join(directory, "clinic.plumavault") };
+  }
+  return {
+    location,
+    async create() {
+      const place = location();
+      const vault = await createVault(place.path, secret);
+      resources.defer(() => vault.close());
+      return { ...place, vault };
+    },
+    async open(path: string, options?: Parameters<typeof openVault>[2], recovery = secret) {
+      const vault = await openVault(path, recovery, options);
+      resources.defer(() => vault.close());
+      return vault;
+    },
+    cleanup: () => {
+      const owned = resources;
+      resources = new DisposableStack();
+      owned.dispose();
+    },
+  };
+}
+
+export function expectNoPlaintext(bytes: Buffer, values: readonly string[]) {
+  for (const value of values) {
+    for (const encoding of ["utf8", "utf16le"] as const) {
+      expect(bytes.includes(Buffer.from(value, encoding))).toBe(false);
+    }
+  }
+}
 
 export const passphrase = "VAULT_RECOVERY_SENTINEL_6c7f4c79";
 export const sentinels: readonly [string, string, string, string, string] = [

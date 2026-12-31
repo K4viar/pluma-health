@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { runLockAction, subscribeLockErrors } from "../src/components/lock-feedback";
 import {
   clearVaultLockError,
   getVaultLockError,
@@ -28,4 +29,17 @@ test("vault lock failure persists across remounts and ignores already-locked res
     unsubscribe();
     clearVaultLockError();
   }
+});
+
+function failedLock(status: number) {
+  return runLockAction("session", () => Promise.reject({ status }));
+}
+
+test("a failed session lock reaches the next shell once, unless access already ended", async () => {
+  const errors: string[] = [];
+  await expect(failedLock(500)).rejects.toMatchObject({ status: 500 });
+  subscribeLockErrors((kind) => errors.push(kind))();
+  await expect(failedLock(401)).rejects.toMatchObject({ status: 401 });
+  subscribeLockErrors((kind) => errors.push(kind))();
+  expect(errors).toEqual(["session"]);
 });

@@ -5,38 +5,35 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { createVault, openVault, publishSnapshot, restoreSnapshot } from "../src/index";
-import type { Vault } from "../src/index";
-import { command, passphrase, reducer, sentinels } from "./helpers";
+import { publishSnapshot, restoreSnapshot } from "../src/index";
+import {
+  command,
+  expectNoPlaintext,
+  passphrase,
+  reducer,
+  sentinels,
+  vaultFixtures,
+} from "./helpers";
 
-const directories: string[] = [];
-const handles: Vault[] = [];
-afterEach(() => {
-  for (const vault of handles.splice(0)) vault.close();
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
+const fixtures = vaultFixtures("pluma-snapshot-");
+afterEach(fixtures.cleanup);
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-snapshot-"));
-  directories.push(directory);
+  const { directory, vault } = await fixtures.create();
   const staging = join(directory, "local");
   const destination = join(directory, "transport");
   mkdirSync(staging);
   mkdirSync(destination);
-  const vault = await createVault(join(directory, "clinic.plumavault"), passphrase);
-  handles.push(vault);
   const first = vault.append(command(), reducer);
   return { directory, staging, destination, vault, first };
 }
+
 function hash(path: string) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
@@ -61,11 +58,10 @@ test("active-vault snapshot is self-contained, immutable, sanitizes untrusted pa
   expect(snapshot.checkpoint).toEqual(vault.verify().checkpoint);
   expect(readdirSync(staging)).toEqual([]);
   expect(readdirSync(destination)).toEqual([basename(snapshot.path)]);
-  for (const sentinel of [...sentinels, "ENCRYPTED_IDENTITY_SNAPSHOT_SENTINEL"]) {
-    const bytes = readFileSync(snapshot.path);
-    expect(bytes.includes(Buffer.from(sentinel))).toBe(false);
-    expect(bytes.includes(Buffer.from(sentinel, "utf16le"))).toBe(false);
-  }
+  expectNoPlaintext(readFileSync(snapshot.path), [
+    ...sentinels,
+    "ENCRYPTED_IDENTITY_SNAPSHOT_SENTINEL",
+  ]);
 
   const padded = join(directory, "padded.plumavault");
   const marker = "UNTRUSTED_PLAINTEXT_RESTORE_PADDING_9c27";
@@ -97,8 +93,7 @@ test("active-vault snapshot is self-contained, immutable, sanitizes untrusted pa
   });
   expect(receipt.sourceSha256).toBe(snapshot.sha256);
   expect(hash(target)).toBe(receipt.sha256);
-  const restored = await openVault(target, passphrase);
-  handles.push(restored);
+  const restored = await fixtures.open(target);
   expect(restored.readStream(first.streamId)).toEqual(history);
   expect(restored.readProjection(first.streamId)).toEqual(projection);
   expect(restored.readSystemState()).toEqual(identity);
@@ -226,8 +221,7 @@ test("concurrent restores publish exactly one verified target and snapshot authe
   if (!winner || winner.status !== "fulfilled") throw new Error("No restore winner");
   expect(winner.value.sourceSha256).toBe(current.sha256);
   expect(hash(winnerTarget)).toBe(winner.value.sha256);
-  const restored = await openVault(winnerTarget, passphrase, { readonly: true });
-  handles.push(restored);
+  const restored = await fixtures.open(winnerTarget, { readonly: true });
   expect(restored.verify()).toEqual(vault.verify());
   expect(readdirSync(directory).some((name) => name.startsWith(".restore-"))).toBe(false);
 }, 20000);

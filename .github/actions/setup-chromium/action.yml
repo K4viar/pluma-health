@@ -12,14 +12,14 @@ runs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
     - name: Cache Playwright Chromium
       id: chromium-cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.cache/ms-playwright
-        key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+        key: playwright-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
     - name: Install cached-version Chromium if needed
       if: steps.chromium-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: bun x playwright install chromium
+      run: bun x playwright install --only-shell chromium
     - name: Verify Chromium starts (install system libraries only if launch fails)
       shell: bash
       run: |
@@ -30,3 +30,9 @@ runs:
           bun x playwright install-deps chromium
           probe
         fi
+    - name: Save shared Chromium cache
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.chromium-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.chromium-cache.outputs.cache-primary-key }}
