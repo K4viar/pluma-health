@@ -11,6 +11,9 @@ import {
   Dialog,
   Drawer,
   RollingNumber,
+  NoiseRings,
+  WaveBars,
+  ArcRings,
   StaggerItem,
   Switch,
   Tabs,
@@ -55,6 +58,21 @@ test("renders the supplied labels and selected state", () => {
   expect(html).toContain('role="switch" aria-checked="true"');
   expect(html).toContain("app-check-path");
   expect(html).toContain("animation-delay:100ms");
+});
+
+test("loaders announce progress only when they carry a status", () => {
+  const status = renderToStaticMarkup(<NoiseRings animation="think" size={32} />);
+  expect(status).toContain("<output");
+  expect(status).toContain('aria-label="Processando"');
+  for (const loader of [
+    <NoiseRings animation="voice" size={40} decorative />,
+    <WaveBars animation="upload" size={18} decorative />,
+    <ArcRings animation="transfer" size={20} decorative />,
+  ]) {
+    const markup = renderToStaticMarkup(loader);
+    expect(markup).not.toContain("<output");
+    expect(markup).toContain('aria-hidden="true"');
+  }
 });
 
 const resolve = (specifier: string) => fileURLToPath(import.meta.resolve(specifier));

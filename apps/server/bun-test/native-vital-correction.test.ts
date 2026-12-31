@@ -7,7 +7,7 @@ import {
   syntheticPrescriptionContent,
   syntheticReviewWarnings,
 } from "../../../quality/fixtures/document-review";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { publishSnapshot } from "@pluma/vault-store";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { chartExportSchema } from "@pluma/contracts/chart-export";
@@ -18,10 +18,13 @@ import {
   vitalSignsListOutputSchema,
 } from "@pluma/contracts/clinical-summary";
 import { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  readJson,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
-const decode = async (r: Response) =>
-  Schema.decodeUnknownSync(vitalSignsOutputSchema)(await r.json()).vitalSigns;
+const decode = async (r: Response) => (await readJson(vitalSignsOutputSchema, r)).vitalSigns;
 
 test("vital corrections survive encrypted restore and affect future views, not issued records", async () => {
   const api = await createNativeHttpFixture();
@@ -29,8 +32,9 @@ test("vital corrections survive encrypted restore and affect future views, not i
   try {
     const patient = await api.patient(),
       other = await api.patient("52998224725");
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await (await api.send("/api/consultations/start", "POST", { patientId: patient.id })).json(),
+    const { consultation } = await readJson(
+      consultationOutputSchema,
+      await api.send("/api/consultations/start", "POST", { patientId: patient.id }),
     );
     const scope = { patientId: patient.id, consultationId: consultation.id };
     const create = (data: object) => api.send("/api/vital-signs", "POST", { ...scope, ...data });
@@ -96,13 +100,12 @@ test("vital corrections survive encrypted restore and affect future views, not i
     });
     expect(rx.status).toBe(201);
     const chart = async (f: typeof api) =>
-      Schema.decodeUnknownSync(chartExportSchema)(
-        await (
-          await f.send("/api/exports/patients/" + patient.id + "/chart", "POST", {
-            confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
-            purpose: "Teste sintético de retificação",
-          })
-        ).json(),
+      await readJson(
+        chartExportSchema,
+        await f.send("/api/exports/patients/" + patient.id + "/chart", "POST", {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Teste sintético de retificação",
+        }),
       );
     const originalChart = await chart(api);
     const command = {
@@ -128,9 +131,7 @@ test("vital corrections survive encrypted restore and affect future views, not i
       { requestId: null },
     ])
       expect((await patch({ ...command, ...invalid })).status, JSON.stringify(invalid)).toBe(400);
-    expect((await api.send(endpoint.replace(patient.id, other.id), "PATCH", command)).status).toBe(
-      409,
-    );
+    await api.expectStatus(409, endpoint.replace(patient.id, other.id), "PATCH", command);
     const alternate = { ...command, weightKg: 52, requestId: crypto.randomUUID() };
     const race = await Promise.all([patch(command), patch(alternate)]);
     expect(race.map((r) => r.status).toSorted((a, b) => a - b)).toEqual([200, 409]);
@@ -170,13 +171,17 @@ test("vital corrections survive encrypted restore and affect future views, not i
       passphrase: nativeSyntheticPassphrase,
     });
     for (const f of [api, copy]) {
-      const current = Schema.decodeUnknownSync(vitalSignsListOutputSchema)(
-        await (await f.send("/api/patients/" + patient.id + "/vital-signs")).json(),
+      const current = (
+        await readJson(
+          vitalSignsListOutputSchema,
+          await f.send("/api/patients/" + patient.id + "/vital-signs"),
+        )
       ).vitalSigns;
       expect(current).toHaveLength(2);
       expect(current[0]).toEqual(third);
-      const longitudinal = Schema.decodeUnknownSync(PatientLongitudinalContext)(
-        await (await f.send("/api/patients/" + patient.id + "/longitudinal")).json(),
+      const longitudinal = await readJson(
+        PatientLongitudinalContext,
+        await f.send("/api/patients/" + patient.id + "/longitudinal"),
       );
       expect(longitudinal.vitals.map((row) => [row.weightKg, row.revision])).toEqual([
         [33, 1],
@@ -192,8 +197,11 @@ test("vital corrections survive encrypted restore and affect future views, not i
           )
         ).json(),
       ).toEqual({ weightKg: 50, measuredAt: finalCommand.takenAt });
-      const history = Schema.decodeUnknownSync(clinicalRevisionListOutputSchema)(
-        await (await f.send("/api/revisions?entityType=vitalSigns&entityId=" + first.id)).json(),
+      const history = (
+        await readJson(
+          clinicalRevisionListOutputSchema,
+          await f.send("/api/revisions?entityType=vitalSigns&entityId=" + first.id),
+        )
       ).revisions;
       expect(history).toHaveLength(3);
       expect(history[0]?.nextSnapshot).toMatchObject({ weightKg: 44, bmi: 17.2 });

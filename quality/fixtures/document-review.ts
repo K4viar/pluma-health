@@ -199,6 +199,27 @@ export function syntheticReviewWarnings(review: DocumentReviewResult): string[] 
   ];
 }
 
+export function syntheticWarningOverride(review: DocumentReviewResult, reason: string) {
+  const reviewedWarnings = syntheticReviewWarnings(review);
+  return reviewedWarnings.length
+    ? { acknowledged: true as const, reviewedWarnings, reason }
+    : undefined;
+}
+
+export function confirmWithWarnings(
+  send: Send,
+  review: Reviewable,
+  reason: string,
+  decision: Omit<Partial<Decision>, "warningOverride"> = {},
+) {
+  const warningOverride = syntheticWarningOverride(review, reason);
+  return confirmSyntheticDocument(send, review, {
+    ...decision,
+    requestId: decision.requestId ?? crypto.randomUUID(),
+    ...(warningOverride ? { warningOverride } : {}),
+  });
+}
+
 export async function prepareSyntheticAiReviewResponse(
   send: (path: string, method: "GET" | "POST", body?: unknown) => Promise<Response>,
   patientId: string,

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { AcousticUncertainty, AudioReviewTelemetry } from "@pluma/contracts/realtime/audio-stream";
@@ -8,17 +8,16 @@ import { EncounterCaptureSession } from "@pluma/contracts/realtime/encounter-api
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { readVaultSession } from "@pluma/server-runtime/native-auth";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, extractCookie, createNativeHttpFixture } from "./native-http-helpers";
 
 test("audio review returns the scoped PCM window and commits one resolution on concurrent retries", async () => {
   const api = await createNativeHttpFixture();
   try {
     const patient = await api.patient();
-    const start = await api.send("/api/consultations/start", "POST", {
+    const consultation = await api.startConsultation({
       patientId: patient.id,
       aiPreference: "informed",
     });
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
     const span = {
       kind: "substitution",
       surfaceText: "original",
@@ -95,20 +94,18 @@ test("audio review returns the scoped PCM window and commits one resolution on c
       expect(wave.subarray(44).equals(samples.subarray(from, to))).toBe(true);
     };
     await Promise.all([checkWave("start", 0, 22400), checkWave("end", 54400, 102400)]);
-    expect((await api.send(base + "/uncertainties/expired-start/audio")).status).toBe(404);
-    expect((await api.send(base + "/uncertainties/missing/audio")).status).toBe(404);
+    await api.expectStatus(404, base + "/uncertainties/expired-start/audio");
+    await api.expectStatus(404, base + "/uncertainties/missing/audio");
     const other = await api.patient("52998224725");
     const otherStart = await api.send("/api/consultations/start", "POST", { patientId: other.id });
-    const otherId = Schema.decodeUnknownSync(consultationOutputSchema)(await otherStart.json())
-      .consultation.id;
-    expect((await api.send(`/api/encounters/${otherId}/uncertainties/end/audio`)).status).toBe(404);
-    const grant = Schema.decodeUnknownSync(EncounterCaptureSession)(
-      await (await api.send(base + "/capture-session", "POST", {})).json(),
+    const otherId = (await readJson(consultationOutputSchema, otherStart)).consultation.id;
+    await api.expectStatus(404, `/api/encounters/${otherId}/uncertainties/end/audio`);
+    const grant = await readJson(
+      EncounterCaptureSession,
+      api.send(base + "/capture-session", "POST", {}),
     );
     const point = base + "/uncertainties/end";
-    expect(
-      (await api.send(point + "/audio?captureToken=" + grant.token, "GET", undefined, "")).status,
-    ).toBe(401);
+    await api.expectStatus(401, point + "/audio?captureToken=" + grant.token, "GET", undefined, "");
     const viewer = {
       name: "Leitora Sintética",
       role: "viewer",
@@ -117,7 +114,7 @@ test("audio review returns the scoped PCM window and commits one resolution on c
       crm: "CRM/PR 556677",
       specialty: "Clínica Geral",
     };
-    expect((await api.send("/api/users", "POST", viewer)).status).toBe(201);
+    await api.expectStatus(201, "/api/users", "POST", viewer);
     const login = await api.send(
       "/api/auth/sign-in/password",
       "POST",
@@ -125,31 +122,30 @@ test("audio review returns the scoped PCM window and commits one resolution on c
       "",
     );
     expect(login.status).toBe(200);
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(login);
     const pick = {
       status: "replaced_with_alternative",
       chosenText: "alternativa",
       reviewTimeMs: 1450,
     };
-    expect((await api.send(point, "PATCH", pick, cookie)).status).toBe(403);
-    expect((await api.send(point + "/audio", "GET", undefined, cookie)).status).toBe(403);
-    expect((await api.send(point, "PATCH", { ...pick, chosenText: "outra" })).status).toBe(400);
+    await api.expectStatus(403, point, "PATCH", pick, cookie);
+    await api.expectStatus(403, point + "/audio", "GET", undefined, cookie);
+    await api.expectStatus(400, point, "PATCH", { ...pick, chosenText: "outra" });
     const [first, duplicate] = await Promise.all([
       api.send(point, "PATCH", pick),
       api.send(point, "PATCH", pick),
     ]);
     expect([first.status, duplicate.status]).toEqual([200, 200]);
-    const resolved = Schema.decodeUnknownSync(AcousticUncertainty)(await first.json());
+    const resolved = await readJson(AcousticUncertainty, first);
     expect(resolved).toMatchObject({ id: "end", ...pick, resolvedAt: expect.any(String) });
     expect(await duplicate.json()).toEqual(resolved);
-    expect(
-      (await api.send(point, "PATCH", { status: "confirmed_original", reviewTimeMs: 100 })).status,
-    ).toBe(409);
-    const telemetry = Schema.decodeUnknownSync(AudioReviewTelemetry)(
-      await (await api.send(base + "/audio-review/telemetry")).json(),
+    await api.expectStatus(409, point, "PATCH", {
+      status: "confirmed_original",
+      reviewTimeMs: 100,
+    });
+    const telemetry = await readJson(
+      AudioReviewTelemetry,
+      api.send(base + "/audio-review/telemetry"),
     );
     expect(telemetry).toMatchObject({
       funnel1Count: 4,
@@ -165,17 +161,11 @@ test("audio review returns the scoped PCM window and commits one resolution on c
       assessment: "Avaliação sintética",
       plan: "Plano sintético",
     });
-    const { consultation: current } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await documented.json(),
-    );
-    expect(
-      (
-        await api.send(`/api/consultations/${consultation.id}/complete`, "POST", {
-          expectedUpdatedAt: current.updatedAt,
-        })
-      ).status,
-    ).toBe(200);
-    expect((await api.send(base + "/uncertainties/start", "PATCH", pick)).status).toBe(409);
+    const { consultation: current } = await readJson(consultationOutputSchema, documented);
+    await api.expectStatus(200, `/api/consultations/${consultation.id}/complete`, "POST", {
+      expectedUpdatedAt: current.updatedAt,
+    });
+    await api.expectStatus(409, base + "/uncertainties/start", "PATCH", pick);
   } finally {
     await api.close();
   }
@@ -216,13 +206,12 @@ test("a manual correction during inference rejects the stale audio review and an
   const api = await createNativeHttpFixture({ models: { models: { scribe } } });
   try {
     const patient = await api.patient();
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await (
-        await api.send("/api/consultations/start", "POST", {
-          patientId: patient.id,
-          aiPreference: "informed",
-        })
-      ).json(),
+    const { consultation } = await readJson(
+      consultationOutputSchema,
+      api.send("/api/consultations/start", "POST", {
+        patientId: patient.id,
+        aiPreference: "informed",
+      }),
     );
     const id = "u_1-1_0";
     const turnId = crypto.randomUUID();
@@ -288,14 +277,10 @@ test("a manual correction during inference rejects the stale audio review and an
     ]);
     const note = "Usa hidroxizina 25 mg.";
     try {
-      expect(
-        (
-          await api.send("/api/consultations/" + consultation.id, "PATCH", {
-            expectedUpdatedAt: consultation.updatedAt,
-            assessment: note,
-          })
-        ).status,
-      ).toBe(200);
+      await api.expectStatus(200, "/api/consultations/" + consultation.id, "PATCH", {
+        expectedUpdatedAt: consultation.updatedAt,
+        assessment: note,
+      });
     } finally {
       finish.resolve();
     }

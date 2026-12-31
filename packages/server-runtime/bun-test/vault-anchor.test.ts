@@ -1,12 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect, ManagedRuntime } from "effect";
 import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
-import type { VaultLifecycleError } from "@pluma/contracts/vault";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
-import { openVault, publishCheckpoint } from "@pluma/vault-store";
+import { publishCheckpoint } from "@pluma/vault-store";
 import { VaultLifecycleService, makeVaultLifecycleLayer } from "../src/services/vault-lifecycle";
 import {
   VaultManager,
@@ -16,33 +14,21 @@ import {
   writeVaultMetaAtomic,
 } from "../src/vault";
 
-const directories: string[] = [];
-const runtimes: ReturnType<typeof runtime>[] = [];
+import { runtimeFixtures } from "./helpers";
+
+const fixtures = runtimeFixtures();
+afterEach(fixtures.cleanup);
 const passphrase = "SYNTHETIC_ANCHOR_RECOVERY_b786";
 
-function runtime(
-  path: string,
-  checkpointPath: string,
-): ManagedRuntime.ManagedRuntime<VaultLifecycleService, VaultLifecycleError> {
-  const value = ManagedRuntime.make(makeVaultLifecycleLayer(path, { checkpointPath }));
-  runtimes.push(value);
-  return value;
+function runtime(path: string, checkpointPath: string) {
+  return fixtures.trackRuntime(
+    ManagedRuntime.make(makeVaultLifecycleLayer(path, { checkpointPath })),
+  );
 }
 
-afterEach(async () => {
-  await Promise.all(runtimes.splice(0).map((value) => value.dispose()));
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
-
 function location() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-lifecycle-anchor-"));
-  directories.push(directory);
-  return {
-    directory,
-    path: join(directory, "clinic.plumavault"),
-    checkpointPath: join(directory, "minimum.plumacheckpoint"),
-  };
+  const { directory, path } = fixtures.location("pluma-lifecycle-anchor-");
+  return { path, checkpointPath: join(directory, "minimum.plumacheckpoint") };
 }
 
 test("a configured minimum checkpoint is mandatory before create or unlock and re-read on every unlock", async () => {
@@ -84,8 +70,7 @@ test("rollback refusal leaves the vault locked and creates no unlock audit fact 
   const { path, checkpointPath } = location();
   const manager = new VaultManager(path);
   const created = await manager.createVault({ masterPassword: passphrase });
-  const oldDirectory = mkdtempSync(join(tmpdir(), "pluma-lifecycle-anchor-old-"));
-  directories.push(oldDirectory);
+  const oldDirectory = fixtures.tempDir("pluma-lifecycle-anchor-old-");
   const old = created.vault.createVerifiedCopy(oldDirectory);
   const built = await created.vault.withMasterKey((vmk) =>
     buildVaultMetaForKey({
@@ -126,10 +111,6 @@ test("rollback refusal leaves the vault locked and creates no unlock audit fact 
     value.runPromise(service.withVault(() => Effect.succeed("unexpected"))),
   ).rejects.toThrow();
   expect(readFileSync(old.path)).toEqual(before);
-  const reopened = await openVault(old.path, passphrase, { readonly: true });
-  try {
-    expect(reopened.verify().facts).toBe(0);
-  } finally {
-    reopened.close();
-  }
+  const reopened = await fixtures.open(old.path, passphrase, { readonly: true });
+  expect(reopened.verify().facts).toBe(0);
 });

@@ -1,0 +1,30 @@
+name: Setup Android
+description: Prepare the declared Android SDK, JDK and Gradle cache.
+runs:
+  using: composite
+  steps:
+    - name: Cache declared Android NDK
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: /usr/local/lib/android/sdk/ndk/27.1.12297006
+        key: android-ndk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/build.gradle') }}
+    - name: Select JDK 17 and install declared Android SDK packages
+      shell: bash
+      run: |
+        test -x "$JAVA_HOME_17_X64/bin/java"
+        export JAVA_HOME="$JAVA_HOME_17_X64"
+        export PATH="$JAVA_HOME/bin:$PATH"
+        echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+        echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+        python3 -B tooling/ci-run-selection.py android-sdk
+    - name: Cache Gradle dependencies and build cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+          apps/android/android/.gradle
+          apps/android/android/app/.cxx
+        key: gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
+        restore-keys: |
+          gradle-v2-${{ runner.os }}-${{ runner.arch }}-

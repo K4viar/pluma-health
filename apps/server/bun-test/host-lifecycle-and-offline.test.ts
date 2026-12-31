@@ -19,6 +19,8 @@ import {
 } from "../../../quality/fixtures/document-review";
 import { createNativeApp } from "../src/native-app";
 import {
+  extractCookie,
+  readJson,
   createNativeHttpFixture,
   issueWebSocketProtocol,
   nativeSyntheticPassphrase,
@@ -55,10 +57,7 @@ afterEach(async () => {
 });
 
 function sessionCookie(response: Response) {
-  return response.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
+  return extractCookie(response);
 }
 
 async function openSocket(
@@ -126,7 +125,7 @@ async function waitForImpact(url: string, predicate: (impact: ShutdownImpact) =>
     const response = await fetch(url, { headers: { "Cache-Control": "no-store" } });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    last = Schema.decodeUnknownSync(ShutdownImpactSchema)(await response.json());
+    last = await readJson(ShutdownImpactSchema, response);
     if (predicate(last)) return last;
     await Bun.sleep(25);
   }
@@ -158,10 +157,12 @@ test("GET /api/desktop/shutdown-impact restricts to loopback, omits PII, and tra
   });
 
   const patient = await api.patient("93541134780");
-  const startRes = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
-  expect(startRes.status).toBe(201);
-  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await startRes.json(),
+  const { consultation } = await api.read(
+    consultationOutputSchema,
+    201,
+    "/api/consultations/start",
+    "POST",
+    { patientId: patient.id },
   );
 
   const secondLogin = await api.send(
@@ -210,7 +211,7 @@ test("GET /api/desktop/shutdown-impact restricts to loopback, omits PII, and tra
 
   await waitForImpact(impactUrl, (data) => data["totalConnections"] === 0);
 
-  expect((await api.send("/api/vault/lock", "POST", {})).status).toBe(200);
+  await api.expectStatus(200, "/api/vault/lock", "POST", {});
   const locked = await waitForImpact(
     impactUrl,
     (data) => data["totalConnections"] === 0 && data["activeJobs"] === 0,
@@ -313,7 +314,9 @@ test("full password login and manual clinical flow succeeds with zero third-part
     expect(login.status).toBe(200);
     const cookie = sessionCookie(login);
 
-    const patientRes = await api.send(
+    const { patient } = await api.read(
+      NativePatientOutputSchema,
+      201,
       "/api/patients",
       "POST",
       {
@@ -327,23 +330,19 @@ test("full password login and manual clinical flow succeeds with zero third-part
       },
       cookie,
     );
-    expect(patientRes.status).toBe(201);
-    const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(
-      await patientRes.json(),
-    );
 
-    const startRes = await api.send(
+    const { consultation } = await api.read(
+      consultationOutputSchema,
+      201,
       "/api/consultations/start",
       "POST",
       { patientId: patient.id },
       cookie,
     );
-    expect(startRes.status).toBe(201);
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await startRes.json(),
-    );
 
-    const patchRes = await api.send(
+    const { consultation: updated } = await api.read(
+      consultationOutputSchema,
+      200,
       `/api/consultations/${consultation.id}`,
       "PATCH",
       {
@@ -354,10 +353,6 @@ test("full password login and manual clinical flow succeeds with zero third-part
         plainTextNotes: "Paciente orientado offline sem serviços externos.",
       },
       cookie,
-    );
-    expect(patchRes.status).toBe(200);
-    const { consultation: updated } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await patchRes.json(),
     );
 
     const vitalsRes = await api.send(

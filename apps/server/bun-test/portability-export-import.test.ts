@@ -11,7 +11,7 @@ import {
   patientImportPreviewOutputSchema,
 } from "@pluma/contracts/patient-import";
 import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, extractCookie, createNativeHttpFixture } from "./native-http-helpers";
 
 const sessionUserOutputSchema = Schema.Struct({ user: NativeActorSchema });
 const patientListTotalSchema = Schema.Struct({ total: Schema.Number });
@@ -73,13 +73,15 @@ describe("portability export and import routes", () => {
     try {
       const patient = await fixture.patient("93541134780");
 
-      const consultationRes = await fixture.send("/api/consultations/start", "POST", {
-        patientId: patient.id,
-        title: "Consulta de portabilidade",
-      });
-      expect(consultationRes.status).toBe(201);
-      const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-        await consultationRes.json(),
+      const { consultation } = await fixture.read(
+        consultationOutputSchema,
+        201,
+        "/api/consultations/start",
+        "POST",
+        {
+          patientId: patient.id,
+          title: "Consulta de portabilidade",
+        },
       );
 
       const labRes = await fixture.send(`/api/patients/${patient.id}/labs`, "POST", {
@@ -108,7 +110,7 @@ describe("portability export and import routes", () => {
       const sourceHead = "B".repeat(43);
 
       const sessionRes = await fixture.send("/api/session");
-      const { user } = Schema.decodeUnknownSync(sessionUserOutputSchema)(await sessionRes.json());
+      const { user } = await readJson(sessionUserOutputSchema, sessionRes);
 
       await fixture.runtime.runPromise(
         Effect.flatMap(NativeClinicalService, (clinical) =>
@@ -306,13 +308,15 @@ describe("portability export and import routes", () => {
 
       const post = (path: string, body: unknown) => fixture.send(path, "POST", body);
 
-      const patientJsonRes = await post(`/api/exports/patients/${patient.id}/chart`, {
-        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
-        purpose: "Cópia solicitada pelo paciente",
-        recipient: "patient",
-      });
-      expect(patientJsonRes.status).toBe(200);
-      const patientChart = Schema.decodeUnknownSync(chartExportSchema)(await patientJsonRes.json());
+      const patientChart = await readJson(
+        chartExportSchema,
+        post(`/api/exports/patients/${patient.id}/chart`, {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Cópia solicitada pelo paciente",
+          recipient: "patient",
+        }),
+        200,
+      );
       expect(patientChart.schemaVersion).toBe(2);
       expect(patientChart.recipient).toBe("patient");
       expect(patientChart.auditEvents).toEqual([]);
@@ -334,26 +338,26 @@ describe("portability export and import routes", () => {
         ]),
       );
 
-      const referralJsonRes = await post(`/api/exports/patients/${patient.id}/chart`, {
-        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
-        purpose: "Encaminhamento para especialista",
-        recipient: "referral",
-      });
-      expect(referralJsonRes.status).toBe(200);
-      const referralChart = Schema.decodeUnknownSync(chartExportSchema)(
-        await referralJsonRes.json(),
+      const referralChart = await readJson(
+        chartExportSchema,
+        post(`/api/exports/patients/${patient.id}/chart`, {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Encaminhamento para especialista",
+          recipient: "referral",
+        }),
+        200,
       );
       expect(referralChart.auditEvents).toEqual([]);
       expect(referralChart.extendedProfile?.acquisitionChannel).toBe("");
 
-      const internalJsonRes = await post(`/api/exports/patients/${patient.id}/chart`, {
-        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
-        purpose: "Revisão interna administrativa",
-        recipient: "internal_full",
-      });
-      expect(internalJsonRes.status).toBe(200);
-      const internalChart = Schema.decodeUnknownSync(chartExportSchema)(
-        await internalJsonRes.json(),
+      const internalChart = await readJson(
+        chartExportSchema,
+        post(`/api/exports/patients/${patient.id}/chart`, {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Revisão interna administrativa",
+          recipient: "internal_full",
+        }),
+        200,
       );
       expect(internalChart.auditEvents.length).toBeGreaterThan(0);
       expect(internalChart.extendedProfile?.acquisitionChannel).toBe("Instagram");
@@ -399,18 +403,21 @@ describe("portability export and import routes", () => {
       expect(html).toContain("Creatinina");
 
       // Re-importing the exported ChartExport JSON is detected as duplicate CPF.
-      const chartImportPreviewRes = await post("/api/imports/patients/preview", {
-        format: "json",
-        content: new TextDecoder().decode(jsonRaw),
-      });
-      expect(chartImportPreviewRes.status).toBe(200);
-      const chartImportPreview = Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(
-        await chartImportPreviewRes.json(),
+      const chartImportPreview = await readJson(
+        patientImportPreviewOutputSchema,
+        post("/api/imports/patients/preview", {
+          format: "json",
+          content: new TextDecoder().decode(jsonRaw),
+        }),
+        200,
       );
       expect(chartImportPreview.counts.duplicateCpf).toBe(1);
 
-      const auditEvents = Schema.decodeUnknownSync(auditEventListOutputSchema)(
-        await (await fixture.send(`/api/audit-events?patientId=${patient.id}&limit=50`)).json(),
+      const auditEvents = (
+        await readJson(
+          auditEventListOutputSchema,
+          fixture.send(`/api/audit-events?patientId=${patient.id}&limit=50`),
+        )
       ).auditEvents;
       const exportEvents = auditEvents.filter((e) => e.type === "PatientChartExported.v1");
       expect(exportEvents.some((e) => e.metadata.format === "bundle")).toBe(true);
@@ -439,13 +446,13 @@ describe("portability export and import routes", () => {
         "Ruim;00000000000;31/02/2020;X;",
       ].join("\n");
 
-      const previewRes = await post("/api/imports/patients/preview", {
-        format: "csv",
-        content: csv,
-      });
-      expect(previewRes.status).toBe(200);
-      const preview = Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(
-        await previewRes.json(),
+      const preview = await readJson(
+        patientImportPreviewOutputSchema,
+        post("/api/imports/patients/preview", {
+          format: "csv",
+          content: csv,
+        }),
+        200,
       );
       expect(preview.counts).toEqual({
         ready: 1,
@@ -455,9 +462,7 @@ describe("portability export and import routes", () => {
       });
 
       // Dry-run wrote zero patients.
-      const beforeList = Schema.decodeUnknownSync(patientListTotalSchema)(
-        await (await fixture.send("/api/patients")).json(),
-      );
+      const beforeList = await readJson(patientListTotalSchema, fixture.send("/api/patients"));
       expect(beforeList.total).toBe(1);
 
       // Unresolved homonym -> 400.
@@ -485,9 +490,7 @@ describe("portability export and import routes", () => {
         format: "csv",
         content: csv,
       });
-      const afterUnrelated = Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(
-        await afterUnrelatedRes.json(),
-      );
+      const afterUnrelated = await readJson(patientImportPreviewOutputSchema, afterUnrelatedRes);
       expect(afterUnrelated.previewDigest).toBe(preview.previewDigest);
 
       // Concurrent creation of a matching homonym DOES invalidate previewDigest -> 409.
@@ -515,27 +518,25 @@ describe("portability export and import routes", () => {
         format: "csv",
         content: csv,
       });
-      const fresh = Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(
-        await freshRes.json(),
-      );
+      const fresh = await readJson(patientImportPreviewOutputSchema, freshRes);
       expect(fresh.previewDigest).not.toBe(preview.previewDigest);
 
       // Apply with homonym="create" for rows 0 & 1 and duplicate_cpf="create" for row 2 (must refuse duplicate CPF!).
       const batchRequestId = crypto.randomUUID();
-      const applyRes = await post("/api/imports/patients/apply", {
-        batchRequestId,
-        format: "csv",
-        content: csv,
-        expectedPreviewDigest: fresh.previewDigest,
-        resolutions: [
-          { rowIndex: 0, action: "create" },
-          { rowIndex: 1, action: "create" },
-          { rowIndex: 2, action: "create" },
-        ],
-      });
-      expect(applyRes.status).toBe(200);
-      const applied = Schema.decodeUnknownSync(patientImportApplyOutputSchema)(
-        await applyRes.json(),
+      const applied = await readJson(
+        patientImportApplyOutputSchema,
+        post("/api/imports/patients/apply", {
+          batchRequestId,
+          format: "csv",
+          content: csv,
+          expectedPreviewDigest: fresh.previewDigest,
+          resolutions: [
+            { rowIndex: 0, action: "create" },
+            { rowIndex: 1, action: "create" },
+            { rowIndex: 2, action: "create" },
+          ],
+        }),
+        200,
       );
       expect(applied.createdCount).toBe(2);
       expect(applied.replayedCount).toBe(0);
@@ -559,34 +560,32 @@ describe("portability export and import routes", () => {
       expect(mismatchedReplay.status).toBe(409);
 
       // Idempotent retry with exact same batchRequestId replays created rows without duplicating.
-      const retryRes = await post("/api/imports/patients/apply", {
-        batchRequestId,
-        format: "csv",
-        content: csv,
-        expectedPreviewDigest: fresh.previewDigest,
-        resolutions: [
-          { rowIndex: 0, action: "create" },
-          { rowIndex: 1, action: "create" },
-          { rowIndex: 2, action: "create" },
-        ],
-      });
-      expect(retryRes.status).toBe(200);
-      const replayed = Schema.decodeUnknownSync(patientImportApplyOutputSchema)(
-        await retryRes.json(),
+      const replayed = await readJson(
+        patientImportApplyOutputSchema,
+        post("/api/imports/patients/apply", {
+          batchRequestId,
+          format: "csv",
+          content: csv,
+          expectedPreviewDigest: fresh.previewDigest,
+          resolutions: [
+            { rowIndex: 0, action: "create" },
+            { rowIndex: 1, action: "create" },
+            { rowIndex: 2, action: "create" },
+          ],
+        }),
+        200,
       );
       expect(replayed.createdCount).toBe(0);
       expect(replayed.replayedCount).toBe(2);
       expect(replayed.failedCount).toBe(2);
 
       // Verify total patient count: 3 seeded + 2 imported = 5.
-      const afterList = Schema.decodeUnknownSync(patientListTotalSchema)(
-        await (await fixture.send("/api/patients")).json(),
-      );
+      const afterList = await readJson(patientListTotalSchema, fixture.send("/api/patients"));
       expect(afterList.total).toBe(5);
 
       // Audit event contains batch metadata/counts only — ZERO plaintext patient PII.
-      const auditEvents = Schema.decodeUnknownSync(auditEventListOutputSchema)(
-        await (await fixture.send("/api/audit-events?limit=50")).json(),
+      const auditEvents = (
+        await readJson(auditEventListOutputSchema, fixture.send("/api/audit-events?limit=50"))
       ).auditEvents;
       const importAudit = auditEvents.find((e) => e.type === "PatientImportApplied.v1");
       expect(importAudit).toBeDefined();
@@ -605,13 +604,13 @@ describe("portability export and import routes", () => {
       }
       const bigCsv = bigRows.join("\n");
       expect(Buffer.byteLength(bigCsv, "utf8")).toBeGreaterThan(70_000);
-      const bigPreviewRes = await post("/api/imports/patients/preview", {
-        format: "csv",
-        content: bigCsv,
-      });
-      expect(bigPreviewRes.status).toBe(200);
-      const bigPreview = Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(
-        await bigPreviewRes.json(),
+      const bigPreview = await readJson(
+        patientImportPreviewOutputSchema,
+        post("/api/imports/patients/preview", {
+          format: "csv",
+          content: bigCsv,
+        }),
+        200,
       );
       expect(bigPreview.totalRows).toBe(500);
 
@@ -631,10 +630,7 @@ describe("portability export and import routes", () => {
         "",
       );
       expect(loginClinician.status).toBe(200);
-      const clinicianCookie = loginClinician.headers
-        .getSetCookie()
-        .map((v) => v.split(";")[0])
-        .join("; ");
+      const clinicianCookie = extractCookie(loginClinician);
 
       const forbiddenInternal = await fixture.send(
         `/api/exports/patients/${existing.id}/chart`,
@@ -648,7 +644,9 @@ describe("portability export and import routes", () => {
       );
       expect(forbiddenInternal.status).toBe(403);
 
-      const legalArchiveRes = await fixture.send(
+      const legalArchive = await fixture.read(
+        chartExportSchema,
+        200,
         `/api/exports/patients/${existing.id}/chart`,
         "POST",
         {
@@ -657,10 +655,6 @@ describe("portability export and import routes", () => {
           recipient: "legal_archive",
         },
         clinicianCookie,
-      );
-      expect(legalArchiveRes.status).toBe(200);
-      const legalArchive = Schema.decodeUnknownSync(chartExportSchema)(
-        await legalArchiveRes.json(),
       );
       expect(legalArchive.auditEvents).toEqual([]);
       expect(legalArchive.redactionReport.some((item) => item.section === "auditEvents")).toBe(

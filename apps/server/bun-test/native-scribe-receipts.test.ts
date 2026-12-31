@@ -24,7 +24,12 @@ import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collabor
 import { readVaultSession } from "@pluma/server-runtime/native-auth";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { publishSnapshot } from "@pluma/vault-store";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  readJson,
+  extractCookie,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 const authorized = "Tosse seca.",
   unsupported = "Apresenta febre.",
@@ -70,7 +75,7 @@ function sectionHeader(section: string) {
 
 async function decode<A, I>(schema: Schema.Codec<A, I>, r: Response, status = 200) {
   expect(r.status).toBe(status);
-  return Schema.decodeUnknownSync(schema)(await r.json());
+  return await readJson(schema, r);
 }
 type Api = Awaited<ReturnType<typeof createNativeHttpFixture>>;
 const start = async (api: Api, id: string) =>
@@ -228,10 +233,7 @@ test(
           "",
         );
         expect(login.status).toBe(200);
-        const second = login.headers
-          .getSetCookie()
-          .map((v) => v.split(";")[0])
-          .join("; ");
+        const second = extractCookie(login);
         expect((await decide(command, second)).status).toBe(409);
         for (const action of ["accept", "edit"])
           expect(
@@ -246,15 +248,12 @@ test(
           ).toBe(409);
         const other = await api.patient("52998224725"),
           otherVisit = await start(api, other.id);
-        expect(
-          (
-            await api.send(
-              "/api/encounters/" + otherVisit.id + "/scribe/decisions",
-              "POST",
-              command,
-            )
-          ).status,
-        ).toBe(409);
+        await api.expectStatus(
+          409,
+          "/api/encounters/" + otherVisit.id + "/scribe/decisions",
+          "POST",
+          command,
+        );
         const { receipt, replayed, insertions } = await decode(
           ScribeDecisionResult,
           await decide(command),
@@ -433,17 +432,13 @@ test("a template revision during inference or before decision invalidates the ex
     await rename("Modelo atual");
     expect((await decide(stale)).status).toBe(409);
     const labStale = await next();
-    expect(
-      (
-        await api.send("/api/patients/" + patient.id + "/labs", "POST", {
-          requestId: crypto.randomUUID(),
-          analyte: "creatinine",
-          value: 1.3,
-          unit: "mg/dL",
-          measuredAt: "2026-01-02",
-        })
-      ).status,
-    ).toBe(201);
+    await api.expectStatus(201, "/api/patients/" + patient.id + "/labs", "POST", {
+      requestId: crypto.randomUUID(),
+      analyte: "creatinine",
+      value: 1.3,
+      unit: "mg/dL",
+      measuredAt: "2026-01-02",
+    });
     expect((await decide(labStale)).status).toBe(409);
     const refusal = await next();
     const update = (expectedUpdatedAt: string, aiPreference: string) =>
@@ -598,17 +593,13 @@ test.each(["changed_review", "changed_source", "removed_claim", "other_session",
           const changed = await autosave(api, visit, doc, echo, { pregnancy: "absent" });
           await autosave(api, visit, doc, changed);
         } else if (kind === "changed_source") {
-          expect(
-            (
-              await api.send("/api/patients/" + patient.id + "/labs", "POST", {
-                requestId: crypto.randomUUID(),
-                analyte: "creatinine",
-                value: 1.3,
-                unit: "mg/dL",
-                measuredAt: "2026-01-02",
-              })
-            ).status,
-          ).toBe(201);
+          await api.expectStatus(201, "/api/patients/" + patient.id + "/labs", "POST", {
+            requestId: crypto.randomUUID(),
+            analyte: "creatinine",
+            value: 1.3,
+            unit: "mg/dL",
+            measuredAt: "2026-01-02",
+          });
         } else if (kind === "other_session") {
           const second = await api.send(
             "/api/auth/sign-in/password",
@@ -617,10 +608,7 @@ test.each(["changed_review", "changed_source", "removed_claim", "other_session",
             "",
           );
           expect(second.status).toBe(200);
-          credentials = second.headers
-            .getSetCookie()
-            .map((x) => x.split(";")[0])
-            .join("; ");
+          credentials = extractCookie(second);
         } else if (kind === "changed_manual") {
           live.delete(originalIndex, 1);
           await sync();

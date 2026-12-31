@@ -1,44 +1,24 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createVault, openVault } from "../src/index";
-import type { Vault } from "../src/index";
 import * as storage from "../src/index";
 import { canonicalBytes } from "@pluma/vault-crypto";
-import { command, passphrase, reducer, sentinels } from "./helpers";
+import { command, reducer, sentinels, vaultFixtures } from "./helpers";
 
-const directories: string[] = [];
-const handles: Vault[] = [];
-afterEach(() => {
-  for (const vault of handles.splice(0)) vault.close();
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
-async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-checkpoint-"));
-  directories.push(directory);
-  const path = join(directory, "clinic.plumavault");
-  const vault = await createVault(path, passphrase);
-  handles.push(vault);
-  return { directory, path, vault };
+const fixtures = vaultFixtures("pluma-checkpoint-");
+afterEach(fixtures.cleanup);
+function load(path: string, checkpoint?: unknown) {
+  return fixtures.open(path, { readonly: true, checkpoint });
 }
-async function load(path: string, checkpoint?: unknown) {
-  const vault = await openVault(path, passphrase, {
-    readonly: true,
-    ...(checkpoint === undefined ? {} : { checkpoint }),
-  });
-  handles.push(vault);
-  return vault;
-}
+
 function hash(path: string) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
 test("rollback refusal, prefix checkpoints, divergent forks and immutable checkpoint publication work end to end", async () => {
-  const { directory, path, vault } = await fixture();
+  const { directory, path, vault } = await fixtures.create();
   const genesis = vault.verify().checkpoint;
   const original = vault.append(command(), reducer);
   const old = vault.createVerifiedCopy(directory);
@@ -79,8 +59,7 @@ test("rollback refusal, prefix checkpoints, divergent forks and immutable checkp
   await expect(load(old.path, newer)).rejects.toThrow("integrity");
   expect(hash(old.path)).toBe(oldHash);
 
-  const reopenedFork = await openVault(old.path, passphrase);
-  handles.push(reopenedFork);
+  const reopenedFork = await fixtures.open(old.path);
   reopenedFork.append(
     command({ payload: { fullName: "Synthetic fork", cpf: "different", note: "other" } }),
     reducer,
@@ -94,8 +73,8 @@ test("rollback refusal, prefix checkpoints, divergent forks and immutable checkp
 }, 15000);
 
 test("checkpoint tampering, parser bounds and corrupt local projections fail closed", async () => {
-  const { directory, path, vault } = await fixture();
-  const other = await fixture();
+  const { directory, path, vault } = await fixtures.create();
+  const other = await fixtures.create();
   const checkpoint = vault.verify().checkpoint;
 
   for (const bad of [

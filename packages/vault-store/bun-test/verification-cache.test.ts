@@ -1,26 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createVault } from "../src/index";
-import type { Vault } from "../src/index";
-import { command, passphrase, reducer, sentinels } from "./helpers";
-const handles: Vault[] = [],
-  directories: string[] = [];
-afterEach(() => {
-  for (const vault of handles.splice(0)) vault.close();
-  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
-});
-async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-verification-cache-"));
-  directories.push(directory);
-  const vault = await createVault(join(directory, "clinic.plumavault"), passphrase);
-  handles.push(vault);
-  return vault;
-}
+import { command, reducer, sentinels, vaultFixtures } from "./helpers";
+const fixtures = vaultFixtures("pluma-verification-cache-");
+afterEach(fixtures.cleanup);
+
 test("warm verification never hides historical tampering committed by another SQLite connection", async () => {
-  const vault = await fixture();
+  const { vault } = await fixtures.create();
   const first = vault.append(command(), reducer);
   vault.verify();
   vault.append(
@@ -58,7 +43,7 @@ test("warm verification never hides historical tampering committed by another SQ
   expect(() => vault.verify()).toThrow("integrity");
 }, 15000);
 test("nested failed writes roll back their keys and nonces even when an outer transaction catches the error", async () => {
-  const vault = await fixture();
+  const { vault } = await fixtures.create();
   expect(() =>
     vault.transaction(() => {
       vault.append(command(), reducer);
@@ -99,7 +84,7 @@ test("nested failed writes roll back their keys and nonces even when an outer tr
   expect(vault.findExact("cpf/v1", sentinels[1])).toHaveLength(1);
 }, 15000);
 test("cached stream head never hides tampering committed by another connection", async () => {
-  const vault = await fixture();
+  const { vault } = await fixtures.create();
   const first = vault.append(command(), reducer);
   const second = vault.append(
     command({

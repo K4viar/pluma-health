@@ -11,20 +11,17 @@ import {
   waitlistEntrySchema,
 } from "@pluma/contracts/clinical/schedule";
 import { userListOutputSchema } from "@pluma/contracts/auth";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  extractCookie,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 async function read<T>(response: Response, schema: Schema.Decoder<T>, status = 200) {
   const body: unknown = await response.json();
   if (response.status !== status)
     throw new Error(`HTTP ${response.status}: ${JSON.stringify(body)}`);
   return Schema.decodeUnknownSync(schema)(body);
-}
-
-function cookie(response: Response) {
-  return response.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
 }
 
 test("persists agenda configuration and waitlist, applies authority and computes slots over HTTP", async () => {
@@ -50,21 +47,16 @@ test("persists agenda configuration and waitlist, applies authority and computes
       "",
     );
     expect(login.ok).toBe(true);
-    const staffCookie = cookie(login);
-    expect((await api.send(path + "/locations", "GET", undefined, "")).status).toBe(401);
-    expect(
-      (await api.send(path + "/locations", "POST", { name: "Vedado" }, staffCookie)).status,
-    ).toBe(403);
-    expect(
-      (
-        await api.send(
-          path + "/holidays",
-          "PUT",
-          { blockNationalHolidaysByDefault: true },
-          staffCookie,
-        )
-      ).status,
-    ).toBe(403);
+    const staffCookie = extractCookie(login);
+    await api.expectStatus(401, path + "/locations", "GET", undefined, "");
+    await api.expectStatus(403, path + "/locations", "POST", { name: "Vedado" }, staffCookie);
+    await api.expectStatus(
+      403,
+      path + "/holidays",
+      "PUT",
+      { blockNationalHolidaysByDefault: true },
+      staffCookie,
+    );
     const location = await read(
       await api.send(path + "/locations", "POST", { name: "Consultório sintético" }),
       clinicLocationSchema,
@@ -96,16 +88,13 @@ test("persists agenda configuration and waitlist, applies authority and computes
         },
       ],
     };
-    expect(
-      (
-        await api.send(
-          path + "/availability",
-          "PUT",
-          { ...hours, clinicianUserId: admin.id },
-          staffCookie,
-        )
-      ).status,
-    ).toBe(403);
+    await api.expectStatus(
+      403,
+      path + "/availability",
+      "PUT",
+      { ...hours, clinicianUserId: admin.id },
+      staffCookie,
+    );
     const saved = await read(
       await api.send(path + "/availability", "PUT", hours, staffCookie),
       scheduleAvailabilitySchema,
@@ -121,16 +110,13 @@ test("persists agenda configuration and waitlist, applies authority and computes
         Schema.Array(scheduleAvailabilitySchema),
       ),
     ).toHaveLength(1);
-    expect(
-      (
-        await api.send(
-          path + "/availability?clinicianUserId=" + admin.id,
-          "GET",
-          undefined,
-          staffCookie,
-        )
-      ).status,
-    ).toBe(403);
+    await api.expectStatus(
+      403,
+      path + "/availability?clinicianUserId=" + admin.id,
+      "GET",
+      undefined,
+      staffCookie,
+    );
 
     const slotsPath =
       path +
@@ -159,32 +145,26 @@ test("persists agenda configuration and waitlist, applies authority and computes
       endTime: "09:30",
       reason: "Reunião sintética",
     };
-    expect((await api.send(path + "/blocks", "POST", blockBody, staffCookie)).status).toBe(403);
+    await api.expectStatus(403, path + "/blocks", "POST", blockBody, staffCookie);
     const block = await read(
       await api.send(path + "/blocks", "POST", blockBody),
       scheduleBlockSchema,
       201,
     );
     expect((await listSlots()).map(({ startsAt }) => startsAt)).toEqual([`${date}T12:30:00.000Z`]);
-    expect(
-      (await api.send(path + "/blocks/" + block.id, "DELETE", undefined, staffCookie)).status,
-    ).toBe(403);
+    await api.expectStatus(403, path + "/blocks/" + block.id, "DELETE", undefined, staffCookie);
 
     const patient = await api.patient();
     const start = `${date}T12:30:00.000Z`;
-    expect(
-      (
-        await api.send("/api/appointments", "POST", {
-          patientId: patient.id,
-          patientName: patient.fullName,
-          startsAt: start,
-          durationMinutes: 30,
-          clinicianUserId: staff.id,
-          locationId: location.id,
-          serviceId: service.id,
-        })
-      ).status,
-    ).toBe(201);
+    await api.expectStatus(201, "/api/appointments", "POST", {
+      patientId: patient.id,
+      patientName: patient.fullName,
+      startsAt: start,
+      durationMinutes: 30,
+      clinicianUserId: staff.id,
+      locationId: location.id,
+      serviceId: service.id,
+    });
     expect(await listSlots()).toEqual([]);
     const conflicts = await read(
       await api.send(
@@ -230,9 +210,7 @@ test("persists agenda configuration and waitlist, applies authority and computes
         ).status,
       ).toBe(status);
     }
-    expect((await api.send(entryPath, "PATCH", { status: "offered" }, staffCookie)).status).toBe(
-      409,
-    );
+    await api.expectStatus(409, entryPath, "PATCH", { status: "offered" }, staffCookie);
     const holidays = await read(
       await api.send(path + "/holidays", "PUT", {
         blockNationalHolidaysByDefault: true,
@@ -244,11 +222,14 @@ test("persists agenda configuration and waitlist, applies authority and computes
       { date: "2026-11-20", name: "Dia da Consciência Negra", blocked: false },
     ]);
 
-    expect((await api.send("/api/vault/lock", "POST", {})).status).toBe(200);
-    expect(
-      (await api.send("/api/vault/unlock", "POST", { passphrase: nativeSyntheticPassphrase }, ""))
-        .status,
-    ).toBe(200);
+    await api.expectStatus(200, "/api/vault/lock", "POST", {});
+    await api.expectStatus(
+      200,
+      "/api/vault/unlock",
+      "POST",
+      { passphrase: nativeSyntheticPassphrase },
+      "",
+    );
     const reopened = await api.send(
       "/api/auth/sign-in/password",
       "POST",
@@ -256,7 +237,7 @@ test("persists agenda configuration and waitlist, applies authority and computes
       "",
     );
     expect(reopened.ok).toBe(true);
-    const reopenedCookie = cookie(reopened);
+    const reopenedCookie = extractCookie(reopened);
     expect(
       await read(
         await api.send(path + "/locations", "GET", undefined, reopenedCookie),

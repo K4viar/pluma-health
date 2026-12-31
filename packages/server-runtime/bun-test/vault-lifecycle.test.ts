@@ -3,44 +3,34 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   renameSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, ManagedRuntime } from "effect";
 import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import { readNativeSystemAudit } from "@pluma/projections/system-audit";
-import { createVault, openVault } from "@pluma/vault-store";
+import { createVault } from "@pluma/vault-store";
 import { VaultLifecycleService, makeVaultLifecycleLayer } from "../src/services/vault-lifecycle";
 import { createInitialLocalAdmin } from "../src/auth/local-auth";
 import { beginVaultReplacement } from "../src/services/native-vault-files";
 import { createSystemOsKeyring, VaultManager, readVaultMeta, vaultMetaPath } from "../src/vault";
 
+import { runtimeFixtures } from "./helpers";
+
 const passphrase = "SYNTHETIC_LIFECYCLE_RECOVERY_e27b";
-const directories: string[] = [];
-const runtimes: ReturnType<typeof makeRuntime>[] = [];
+const fixtures = runtimeFixtures();
+afterEach(fixtures.cleanup);
 
 function makeRuntime(path: string) {
   return ManagedRuntime.make(makeVaultLifecycleLayer(path));
 }
 
-afterEach(async () => {
-  await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
-
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-lifecycle-"));
-  directories.push(directory);
-  const path = join(directory, "clinic.plumavault");
-  const runtime = makeRuntime(path);
-  runtimes.push(runtime);
+  const { directory, path } = fixtures.location("pluma-vault-lifecycle-");
+  const runtime = fixtures.trackRuntime(makeRuntime(path));
   const service = await runtime.runPromise(VaultLifecycleService);
   return { directory, path, runtime, service };
 }
@@ -119,20 +109,14 @@ test("managed lifecycle creates, audits, drains active ops on lock, refuses wron
   expect(() => reopenedHandle.readSystemState()).toThrow("closed");
   await expect(Effect.runPromise(service.status)).rejects.toThrow();
   await expect(Effect.runPromise(service.unlock(passphrase))).rejects.toThrow();
-  const raw = await openVault(path, passphrase);
-  try {
-    expect(
-      readNativeSystemAudit(raw).filter(({ event }) => event.type === "VaultLocked.v1"),
-    ).toHaveLength(2);
-  } finally {
-    raw.close();
-  }
+  const raw = await fixtures.open(path, passphrase);
+  expect(
+    readNativeSystemAudit(raw).filter(({ event }) => event.type === "VaultLocked.v1"),
+  ).toHaveLength(2);
 }, 15000);
 
 test("concurrent status keeps a vault locked when its clinical replay fails", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-open-status-"));
-  directories.push(directory);
-  const path = join(directory, "clinic.plumavault");
+  const { path } = fixtures.location("pluma-vault-open-status-");
   const manager = new VaultManager(path);
   const { vault } = await manager.createVault({ masterPassword: passphrase });
   vault.appendSystem(
@@ -145,22 +129,23 @@ test("concurrent status keeps a vault locked when its clinical replay fails", as
   const statusRead = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let first = true;
-  const runtime = ManagedRuntime.make(
-    makeVaultLifecycleLayer(path, {
-      osKeyring: {
-        ...createSystemOsKeyring(),
-        async checkAvailability() {
-          if (first) {
-            first = false;
-            started.resolve();
-            await release.promise;
-          } else statusRead.resolve();
-          return { available: false, reason: null };
+  const runtime = fixtures.trackRuntime(
+    ManagedRuntime.make(
+      makeVaultLifecycleLayer(path, {
+        osKeyring: {
+          ...createSystemOsKeyring(),
+          async checkAvailability() {
+            if (first) {
+              first = false;
+              started.resolve();
+              await release.promise;
+            } else statusRead.resolve();
+            return { available: false, reason: null };
+          },
         },
-      },
-    }),
+      }),
+    ),
   );
-  runtimes.push(runtime);
   const service = await runtime.runPromise(VaultLifecycleService);
   const unlock = runtime.runPromise(service.unlock(passphrase));
   await started.promise;
@@ -179,25 +164,21 @@ test("runtime disposal during an asynchronous unlock cannot publish a late unloc
   await runtime.dispose();
   await expect(opening).rejects.toThrow();
   await expect(Effect.runPromise(service.status)).rejects.toThrow();
-  const reopened = await openVault(path, passphrase);
-  try {
-    expect(reopened.readSystemState().revision).toBe(2);
-    expect(reopened.readSystemState().value).toMatchObject({
-      version: 2,
-      users: [],
-      sessions: [],
-      securitySettings: { inactivityTimeoutMinutes: null, exposeProfilesOnLan: false },
-    });
-  } finally {
-    reopened.close();
-  }
+  const reopened = await fixtures.open(path, passphrase);
+  expect(reopened.readSystemState().revision).toBe(2);
+  expect(reopened.readSystemState().value).toMatchObject({
+    version: 2,
+    users: [],
+    sessions: [],
+    securitySettings: { inactivityTimeoutMinutes: null, exposeProfilesOnLan: false },
+  });
 });
 
 test("an interrupted cross-vault restore pairs the activated database with its unlock metadata", async () => {
   const { directory, path, runtime, service } = await fixture();
   await runtime.runPromise(service.create(passphrase));
   await runtime.dispose();
-  const original = await openVault(path, passphrase, { readonly: true });
+  const original = await fixtures.open(path, passphrase, { readonly: true });
   const previousCheckpoint = original.verify().checkpoint;
   original.close();
   const metaPath = vaultMetaPath(path);
@@ -223,8 +204,7 @@ test("an interrupted cross-vault restore pairs the activated database with its u
   );
   writeFileSync(metaPath, previousMeta);
 
-  const restarted = makeRuntime(path);
-  runtimes.push(restarted);
+  const restarted = fixtures.trackRuntime(makeRuntime(path));
   const reopened = await restarted.runPromise(VaultLifecycleService);
   expect(await restarted.runPromise(reopened.status)).toMatchObject({
     state: "locked",
@@ -250,9 +230,7 @@ test("legacy vault files without vault.meta.json fail closed on unlock", async (
 });
 
 test("vault creation can retry after its metadata directory becomes available", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-create-"));
-  directories.push(directory);
-  const path = join(directory, "clinic.plumavault");
+  const { directory, path } = fixtures.location("pluma-vault-create-");
   const metaDirectory = join(directory, "meta");
   const manager = new VaultManager(path, { metaPath: join(metaDirectory, "vault.meta.json") });
   await expect(manager.createVault({ masterPassword: passphrase })).rejects.toThrow();

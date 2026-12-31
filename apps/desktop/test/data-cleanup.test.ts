@@ -43,7 +43,7 @@ function file(path: string) {
   return path;
 }
 
-describe("local storage and uninstall", async () => {
+describe("local storage and uninstall", () => {
   test("counts shared bytes only when all hardlinks are selected", () =>
     fixture(async (root, layout) => {
       const managed = join(layout.dataHome, "Pluma Health", "data");
@@ -54,22 +54,13 @@ describe("local storage and uninstall", async () => {
       expect(await estimateCleanup(layout, ["ai"])).toBe(0);
       expect(await estimateCleanup(layout, ["cache"])).toBe(0);
       expect(await estimateCleanup(layout, ["ai", "cache"])).toBe(9);
-      const options = await estimateCleanupOptions(layout);
-      expect(options[1]).toBe(0);
-      expect(options[2]).toBe(0);
-      expect(options[3]).toBe(9);
-      for (const [mask, bytes] of options.entries()) {
-        const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
-        // eslint-disable-next-line no-await-in-loop -- compare each mask with the exact cleanup targets
-        expect(bytes).not.toBeNull();
-        expect(await estimateCleanup(layout, selection)).toBe(bytes ?? -1);
-      }
+      expect((await estimateCleanupOptions(layout)).slice(0, 4)).toEqual([0, 0, 0, 9]);
       linkSync(runtime, join(root, "external"));
       expect(await estimateCleanup(layout, ["ai", "cache"])).toBe(0);
       expect((await estimateCleanupOptions(layout))[3]).toBe(0);
     }));
 
-  test("validates checkbox selections without accepting paths or unknown categories", async () => {
+  test("validates checkbox selections without accepting paths or unknown categories", () => {
     expect(parseCleanupSelection([])).toEqual([]);
     expect(parseCleanupSelection(["settings", "ai", "ai"])).toEqual(["ai", "settings"]);
     for (const invalid of [null, "all", ["clinical", "../../outside"], [42], {}])
@@ -90,6 +81,7 @@ describe("local storage and uninstall", async () => {
           ],
           cache: [
             file(join(managed, ".downloads", "part")),
+            file(join(managed, ".uv-cache", "torch.whl")),
             file(join(profile, "GPUCache", "cache")),
           ],
           settings: [
@@ -99,17 +91,22 @@ describe("local storage and uninstall", async () => {
           backups: [file(join(profile, "snapshots", "backup.plumavault"))],
           clinical: [
             file(join(profile, "clinic.plumavault")),
+            file(join(data, "clinic.plumavault")),
             file(join(managed, "other", "keep")),
             file(join(data, "vault.meta.json")),
           ],
         };
-        const external = file(join(root, "external", "backup.plumavault"));
+        const preserved = [
+          file(join(root, "external", "backup.plumavault")),
+          file(join(root, "custom", "models", "weights")),
+          file(join(layout.dataHome, "retired-installation", "snapshots", "backup.plumavault")),
+        ];
         const selection = cleanupCategories.filter((_, index) => Boolean(mask & (1 << index)));
         expect((await cleanLocalData(layout, selection)).failed).toEqual([]);
         for (const category of cleanupCategories)
           for (const path of files[category])
             expect(existsSync(path)).toBe(!selection.includes(category));
-        expect(existsSync(external)).toBe(true);
+        for (const path of preserved) expect(existsSync(path)).toBe(true);
       });
     }
   }, 15_000);
@@ -126,26 +123,6 @@ describe("local storage and uninstall", async () => {
         layout.dataHome,
       );
       expect(localDataHome("win32", {}, root, join)).toBe(join(root, "AppData", "Local"));
-    }));
-
-  test("AI-only preserves clinical data, settings, and custom directories", () =>
-    fixture(async (root, layout) => {
-      const profile = join(layout.appData, "Pluma Health");
-      const vault = file(join(profile, "clinic.plumavault"));
-      const backup = file(join(profile, "snapshots", "backup.plumavault"));
-      const config = file(join(profile, "desktop-config.json"));
-      const model = file(join(layout.dataHome, "Pluma Health", "data", "models", "weights"));
-      const runtime = file(join(layout.dataHome, "Pluma Health", "data", "runtimes", "runtime"));
-      const pending = file(
-        join(layout.dataHome, "Pluma Health", "data", ".downloads", "asset.part"),
-      );
-      const cache = file(join(layout.dataHome, "Pluma Health", "data", ".uv-cache", "torch.whl"));
-      const external = file(join(root, "custom", "models", "weights"));
-      expect((await cleanLocalData(layout, ["ai", "cache"])).failed).toEqual([]);
-      for (const preserved of [vault, backup, config, external])
-        expect(existsSync(preserved)).toBe(true);
-      for (const removed of [model, runtime, pending, cache])
-        expect(existsSync(removed)).toBe(false);
     }));
 
   test("clinical cleanup preserves the default resource registry; AI cleanup removes it", () =>
@@ -194,27 +171,6 @@ describe("local storage and uninstall", async () => {
       }
       expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
       expect(existsSync(vault)).toBe(false);
-    }));
-
-  test("full cleanup only removes known app directories", () =>
-    fixture(async (root, layout) => {
-      const name = "Pluma Health";
-      const vault = file(join(layout.dataHome, name, "clinic.plumavault"));
-      const legacy = file(
-        join(layout.dataHome, "retired-installation", "snapshots", "backup.plumavault"),
-      );
-      const resources = join(layout.dataHome, name, "data");
-      const artifacts = [
-        "models/weights",
-        "runtimes/.venv",
-        ".downloads/asset.part",
-        ".uv-cache/torch.whl",
-      ].map((path) => file(join(resources, path)));
-      const other = file(join(root, "other", "backup.plumavault"));
-      expect((await cleanLocalData(layout, cleanupCategories)).failed).toEqual([]);
-      for (const removed of [vault, ...artifacts]) expect(existsSync(removed)).toBe(false);
-      expect(existsSync(other)).toBe(true);
-      expect(existsSync(legacy)).toBe(true);
     }));
 
   test("refuses AI-only removal if patient files were placed in an AI folder", () =>

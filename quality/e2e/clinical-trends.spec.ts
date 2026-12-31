@@ -1,3 +1,5 @@
+import { startClinicalAiFixture } from "./clinical-ai-fixture";
+import { syntheticCpf } from "../../tooling/ai-e2e/scenarios";
 import { expect, test } from "./native-fixture";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -15,13 +17,13 @@ const startedConsultationSchema = Schema.Struct({
 
 test.use({ timezoneId: "America/Sao_Paulo" });
 
-test("renders vital and lab evolution charts with keyboard inspection, comparison, dark mode, performance mode, and mobile layout", async ({
+test("inspects clinical trends, corrects a cited vital, and confirms longitudinal care", async ({
   native,
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await setupFirstAdmin(page, { origin: native.webUrl });
+  await setupFirstAdmin(page, { origin: native.webUrl, auditOnboarding: false });
   await signInAsAdmin(page, native.webUrl);
 
   await createPatientAndOpen(page, {
@@ -210,4 +212,127 @@ test("renders vital and lab evolution charts with keyboard inspection, compariso
   if (shotDir) {
     await page.screenshot({ path: join(shotDir, "web-vitals-mobile-dark.png"), fullPage: false });
   }
+
+  const patient = await page.request.post(native.apiUrl + "/api/patients", {
+    headers: { Origin: native.webUrl },
+    data: {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        fullName: "Paciente Teste Retificação",
+        documentId: syntheticCpf(),
+        dateOfBirth: "1990-01-01",
+        sexGender: "female",
+      },
+    },
+  });
+  expect(patient.status()).toBe(201);
+  const {
+    patient: { id },
+  } = Schema.decodeUnknownSync(Schema.Struct({ patient: Schema.Struct({ id: Schema.String }) }))(
+    await patient.json(),
+  );
+  const registered = await page.request.post(native.apiUrl + "/api/vital-signs", {
+    headers: { Origin: native.webUrl },
+    data: {
+      patientId: id,
+      weightKg: 40,
+      heightCm: 150,
+      takenAt: "2026-12-01T10:00:00Z",
+      notes: "Aferição sintética a retificar",
+    },
+  });
+  expect(registered.status()).toBe(201);
+  const provider = await startClinicalAiFixture();
+  try {
+    const settings = await page.request.put(native.apiUrl + "/api/settings/ai", {
+      headers: { Origin: native.webUrl },
+      data: { scribe: { kind: "local", baseUrl: provider.baseUrl, model: "scribe" } },
+    });
+    expect(settings.status(), await settings.text()).toBe(200);
+    let summaries = 0;
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/api/assistant/patients/" + id + "/overview-summary")
+        summaries++;
+    });
+    const summary = page.getByRole("region", { name: "Síntese longitudinal por IA" });
+    const oldValue = summary.getByRole("listitem").filter({
+      has: page.getByText("Conferir fontes (1)", { exact: true }),
+      hasText: "Peso: 40 kg",
+    });
+    await page.goto(native.webUrl + "/patients/" + id);
+    await page.getByRole("button", { name: "Gerar síntese", exact: true }).click();
+    await expect(oldValue).toBeVisible();
+    await oldValue.getByText("Conferir fontes (1)").click();
+    await oldValue.getByRole("button", { name: "Ver versão citada", exact: true }).click();
+    await expect(oldValue.getByRole("button", { name: "Fechar versão citada" })).toBeVisible();
+    await oldValue
+      .locator("details > summary")
+      .filter({ hasText: "Sinais vitais registrados" })
+      .click();
+    await expect(
+      oldValue.getByText("Aferição sintética a retificar", { exact: true }),
+    ).toBeVisible();
+    await page.getByText("Registrar sinais vitais e ver histórico", { exact: true }).click();
+    const record = page.locator("article").filter({ hasText: "Aferição sintética a retificar" });
+    await record.getByRole("button", { name: "Retificar aferição" }).click();
+    await record.getByLabel("Valor corrigido").fill("42,5");
+    await record.getByLabel("Motivo da retificação").fill("Conferência sintética do peso");
+    await record.getByRole("button", { name: "Confirmar retificação" }).click();
+    await expect(record).toContainText("Retificada · versão 2");
+    await expect(record).toContainText("Peso 42.5 kg");
+    await expect(record).toHaveCount(1);
+    await expect(
+      page.getByText("Os registros foram alterados. Gere uma nova síntese."),
+    ).toBeVisible();
+    await expect(oldValue).toHaveCount(0);
+    expect(summaries).toBe(1);
+  } finally {
+    await provider.close();
+  }
+
+  await page.goto(native.webUrl + "/patients/" + id + "?tab=cadastro");
+  const req = () =>
+    page.waitForResponse(
+      (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/care-plan"),
+    );
+  await page.getByRole("button", { name: "Adicionar meta", exact: true }).click();
+  await page.getByLabel("Título", { exact: true }).fill("Meta sintética");
+  await page.getByLabel("Finalidade", { exact: true }).fill("Acompanhar resultado");
+  await page.getByLabel("Motivo da alteração", { exact: true }).fill("Confirmado no atendimento");
+  const save = page.getByRole("button", { name: "Confirmar alteração", exact: true });
+  await save.focus();
+  await expect(save).toBeFocused();
+  const refreshPending = Promise.withResolvers<void>(),
+    releaseRefresh = Promise.withResolvers<void>();
+  await page.route("**/care-plan", async (route) => {
+    if (route.request().method() === "GET") {
+      refreshPending.resolve();
+      await releaseRefresh.promise;
+    }
+    await route.continue();
+  });
+  try {
+    const [first] = await Promise.all([req(), save.press("Enter")]);
+    expect(first.status()).toBe(200);
+    await refreshPending.promise;
+    await expect(
+      page.getByRole("button", { name: "Adicionar intervenção", exact: true }),
+    ).toBeDisabled();
+  } finally {
+    releaseRefresh.resolve();
+  }
+  await page.getByRole("button", { name: "Adicionar intervenção", exact: true }).click();
+  await page.getByLabel("Título", { exact: true }).fill("Rever evolução");
+  await page
+    .getByLabel("Meta vinculada", { exact: true })
+    .selectOption({ label: "Meta sintética" });
+  await page.getByLabel("Motivo da alteração", { exact: true }).fill("Planejamento manual");
+  const [second] = await Promise.all([req(), save.click()]);
+  expect(second.status()).toBe(200);
+  await page.reload();
+  await expect(page.getByText(/Rever evolução · Planejada/u)).toBeVisible();
+  await expect(page.getByText(/Meta sintética · Ativa/u)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
 });

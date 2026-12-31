@@ -23,7 +23,7 @@ import { join, resolve } from "node:path";
 import { WebSocket } from "ws";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { launch } from "./standalone-process";
-import { issueWebSocketProtocol } from "./native-http-helpers";
+import { extractCookie, issueWebSocketProtocol } from "./native-http-helpers";
 const root = resolve(import.meta.dir, "../../..");
 function buildStandalone(...args: string[]) {
   return Bun.spawn([process.execPath, join(root, "tooling/build-standalone.ts"), ...args], {
@@ -303,10 +303,7 @@ test("compiled clinical application runs with embedded web assets, no runtime PA
       password: administrator.password,
     });
     expect(login.status).toBe(200);
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(login);
     const created = await request(
       "/api/patients",
       "POST",

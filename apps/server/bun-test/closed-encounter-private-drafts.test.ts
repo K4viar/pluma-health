@@ -7,12 +7,11 @@ import {
   syntheticExamRequestContent,
 } from "../../../quality/fixtures/document-review";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
-import { Schema } from "effect";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, extractCookie, createNativeHttpFixture } from "./native-http-helpers";
 
 const read = async (response: Response) => {
   expect(response.ok).toBe(true);
-  return Schema.decodeUnknownSync(consultationOutputSchema)(await response.json()).consultation;
+  return (await readJson(consultationOutputSchema, response)).consultation;
 };
 
 test("closing a consultation preserves each author's private drafts without publishing or reopening them", async () => {
@@ -24,7 +23,7 @@ test("closing a consultation preserves each author's private drafts without publ
       email: "private-drafts@example.invalid",
       password: "Synthetic_second_author_19",
     };
-    expect((await api.send("/api/users", "POST", account)).status).toBe(201);
+    await api.expectStatus(201, "/api/users", "POST", account);
     const login = await api.send(
       "/api/auth/sign-in/password",
       "POST",
@@ -32,10 +31,7 @@ test("closing a consultation preserves each author's private drafts without publ
       "",
     );
     expect(login.ok).toBe(true);
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(login);
     const patient = await api.patient();
     const started = await read(
       await api.send("/api/consultations/start", "POST", {

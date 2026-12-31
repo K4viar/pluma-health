@@ -23,10 +23,12 @@ export async function setupFirstAdmin(
   {
     origin = "",
     axeLegacyMode = false,
+    auditOnboarding = true,
     legacyOnboarding = false,
   }: {
     origin?: string;
     axeLegacyMode?: boolean;
+    auditOnboarding?: boolean;
     /** Previous packaged build: master password doubled as profile password. */
     legacyOnboarding?: boolean;
   } = {},
@@ -52,7 +54,7 @@ export async function setupFirstAdmin(
       .fill(vaultMasterPassphrase);
     await page.getByLabel("Confirmar senha mestra", { exact: true }).fill(vaultMasterPassphrase);
   }
-  await expectNoSeriousAccessibilityViolations(page, axeLegacyMode);
+  if (auditOnboarding) await expectNoSeriousAccessibilityViolations(page, axeLegacyMode);
   const [created] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -72,7 +74,7 @@ export async function setupFirstAdmin(
     page.getByRole("heading", { name: "Guarde sua Chave de Recuperação", exact: true }),
   ).toBeVisible();
   await expect(page.getByTestId("vault-recovery-key")).toBeVisible();
-  await expectNoSeriousAccessibilityViolations(page, axeLegacyMode);
+  if (auditOnboarding) await expectNoSeriousAccessibilityViolations(page, axeLegacyMode);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Concluir e abrir prontuário", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();

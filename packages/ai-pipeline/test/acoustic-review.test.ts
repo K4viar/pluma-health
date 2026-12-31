@@ -4,18 +4,15 @@ import type {
   PendingReviewItem,
 } from "@pluma/contracts/realtime/audio-stream";
 import { EncounterId, PatientId, TranscriptTurnId } from "@pluma/contracts/primitives/ids";
-import { Effect, Layer } from "effect";
 import { MockLanguageModelV4 } from "ai/test";
 import {
-  ModelRegistry,
-  makeModelRegistry,
+  modelRegistryLayer,
   reviewedTurnText,
-  ScribeService,
-  ScribeServiceLive,
   serializeAcousticTurn,
   validateAcousticReview,
 } from "../src";
 import type { ScribeInput } from "../src/scribe";
+import { draftScribe, textResponse } from "./fixtures";
 
 function span(
   id: string,
@@ -98,35 +95,19 @@ function scribe(
 }
 
 function runScribe(input: Omit<ScribeInput, "encounterId" | "patientId">, output: unknown) {
-  const model = new MockLanguageModelV4({
-    doGenerate: async () => ({
-      content: [{ type: "text" as const, text: JSON.stringify(output) }],
-      finishReason: { unified: "stop" as const, raw: "stop" },
-      usage: {
-        inputTokens: { total: 25, noCache: 25, cacheRead: undefined, cacheWrite: undefined },
-        outputTokens: { total: 25, text: 25, reasoning: undefined },
+  const registry = modelRegistryLayer(
+    {},
+    {
+      models: {
+        scribe: new MockLanguageModelV4({ doGenerate: textResponse(JSON.stringify(output)) }),
       },
-      warnings: [],
-    }),
-  });
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const service = yield* ScribeService;
-      return yield* service.draft({
-        encounterId: EncounterId.make("e"),
-        patientId: PatientId.make("p"),
-        ...input,
-      });
-    }).pipe(
-      Effect.provide(
-        ScribeServiceLive.pipe(
-          Layer.provide(
-            Layer.succeed(ModelRegistry, makeModelRegistry({}, { models: { scribe: model } })),
-          ),
-        ),
-      ),
-    ),
+    },
   );
+  return draftScribe(registry, {
+    encounterId: EncounterId.make("e"),
+    patientId: PatientId.make("p"),
+    ...input,
+  });
 }
 
 test.each(["somente esse cansaço", "apenas o cansaço", "só o cansaço"])(

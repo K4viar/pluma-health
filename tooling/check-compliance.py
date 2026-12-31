@@ -130,18 +130,24 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--inventory", action="store_true", help="check only traceability, not behavior")
     group.add_argument("--junit", type=Path, help="check a fresh Bun JUnit report from this checkout instead of rerunning")
+    parser.add_argument("--shard", nargs="+", help="expected files assigned to this CI report")
     args = parser.parse_args()
+    if args.shard and not args.junit:
+        parser.error("--shard requires --junit")
     matrix = json.loads(MATRIX.read_text("utf8"))
     cases = validate(matrix, ROOT, brazil_today())
     if args.inventory:
         print(f"{len(matrix['requirements'])} requirements linked; behavior NOT executed.")
         return
     if args.junit:
+        if args.shard:
+            cases = {case for case in cases if case[0] in args.shard}
+            ensure(cases, "No evidence assigned to this shard")
         check_report(args.junit, cases)
     else:
         with tempfile.TemporaryDirectory() as temp:
             run_evidence(cases, Path(temp) / "evidence.xml")
-    print(f"{len(matrix['requirements'])} scoped requirements; {len(cases)} synthetic evidence cases passed. Not certification.")
+    print(f"{len(matrix['requirements'])} scoped requirements; {len(cases)} synthetic evidence cases passed in this run. Not certification.")
 
 
 if __name__ == "__main__":

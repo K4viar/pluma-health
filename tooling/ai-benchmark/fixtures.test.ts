@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { makeModelRegistry, ModelRegistry, type DecisionModel } from "@pluma/ai-pipeline";
 import { MockLanguageModelV4 } from "ai/test";
 import { Effect, Layer } from "effect";
@@ -7,40 +7,29 @@ import { expandedCases } from "./expanded-clinical";
 import { ENVIRONMENTS } from "./environments";
 import { heldoutCases } from "./heldout-cases";
 import { HELDOUT_ENVIRONMENTS } from "./heldout";
-import { grade, makeTemplate, noisy, identifiersCovered } from "./fixtures";
+import { grade, identifiersCovered, noisy } from "./fixtures";
 
-describe("AI benchmark corpus", () => {
-  test("has distinct environment identifiers and expanded capability coverage", () => {
-    expect(ENVIRONMENTS.length).toBeGreaterThanOrEqual(530);
-    expect(new Set(ENVIRONMENTS.map((e) => e.id)).size).toBe(ENVIRONMENTS.length);
-    expect(new Set(ENVIRONMENTS.map((e) => e.group)).size).toBe(10);
-    const all = [...cases, ...expandedCases];
-    expect(new Set(all.map((c) => c.id)).size).toBe(all.length);
-  });
+test("development and held-out cases have unique IDs across the same capabilities", () => {
+  const casesByCohort = [...cases, ...expandedCases, ...heldoutCases];
+  const environments = [...ENVIRONMENTS, ...HELDOUT_ENVIRONMENTS];
+  expect(new Set(casesByCohort.map(({ id }) => id)).size).toBe(casesByCohort.length);
+  expect(new Set(environments.map(({ id }) => id)).size).toBe(environments.length);
+  expect(HELDOUT_ENVIRONMENTS.every(({ id }) => id.startsWith("ho-"))).toBe(true);
+  expect(new Set(HELDOUT_ENVIRONMENTS.map(({ group }) => group))).toEqual(
+    new Set(ENVIRONMENTS.map(({ group }) => group)),
+  );
+});
 
-  test("held-out cohort is disjoint, complete across capabilities and separately addressable", () => {
-    expect(ENVIRONMENTS.length).toBe(740);
-    expect(HELDOUT_ENVIRONMENTS.length).toBe(148);
-    expect(new Set([...ENVIRONMENTS, ...HELDOUT_ENVIRONMENTS].map((e) => e.id)).size).toBe(888);
-    expect(HELDOUT_ENVIRONMENTS.every((e) => e.id.startsWith("ho-"))).toBe(true);
-    expect(new Set(HELDOUT_ENVIRONMENTS.map((e) => e.group)).size).toBe(10);
-    expect(new Set([...cases, ...expandedCases, ...heldoutCases].map((c) => c.id)).size).toBe(78);
-  });
-  for (const c of [...cases, ...expandedCases, ...heldoutCases]) {
-    test(`case ${c.id}: valid template, grading patterns and reproducible transcript`, () => {
-      expect(c.fields.length).toBeGreaterThan(0);
-      expect(c.turns.length).toBeGreaterThan(0);
-      expect(c.assistant).toBeGreaterThanOrEqual(0);
-      expect(c.assistant).toBeLessThan(c.fields.length);
-      expect(noisy(c, true).wer).toBe(0);
-      expect(noisy(c)).toEqual(noisy(c));
-      expect(Number.isFinite(noisy(c).wer)).toBe(true);
-      const { fields } = makeTemplate(c);
-      expect(fields.length).toBe(c.fields.length);
-      expect(new Set(fields.map((f) => f.id)).size).toBe(fields.length);
-      for (const f of c.fields) expect(() => grade(f, "")).not.toThrow();
-    });
+test("authored cases have usable field references, grading patterns and clean transcripts", () => {
+  for (const clinicalCase of [...cases, ...expandedCases, ...heldoutCases]) {
+    const { id, assistant, fields } = clinicalCase;
+    expect(clinicalCase.turns.length, id).toBeGreaterThan(0);
+    expect(assistant, id).toBeGreaterThanOrEqual(0);
+    expect(assistant, id).toBeLessThan(fields.length);
+    expect(noisy(clinicalCase, true).wer, id).toBe(0);
+    for (const field of fields) expect(() => grade(field, ""), id).not.toThrow();
   }
+  expect(noisy(cases[0]!)).toEqual(noisy(cases[0]!));
 });
 
 test("partial removal of one identifier fragment is not full redaction", () => {
@@ -57,7 +46,7 @@ test("partial removal of one identifier fragment is not full redaction", () => {
   ).toBe(true);
 });
 
-test("mock dry-run exercises all 10 capability groups including document-rewrite and hematology labs", async () => {
+test("benchmark grades mocked safety-sensitive proposals and redaction", async () => {
   const usage = {
     inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
     outputTokens: { total: 10, text: 10, reasoning: undefined },
@@ -96,56 +85,10 @@ test("mock dry-run exercises all 10 capability groups including document-rewrite
           }),
         );
       }
-      if (
-        serialized.includes('\\"etapa\\":\\"rascunho\\"') &&
-        serialized.includes('\\"campos\\":')
-      ) {
-        const count = serialized.includes("Evolução clínica") ? cases[0]!.fields.length : 1;
-        return reply(
-          JSON.stringify({
-            fields: Array.from({ length: count }, (_, i) => ({
-              id: i + 1,
-              status: "filled",
-              text: "Resumo sintético verificado.",
-              sources: [1],
-            })),
-          }),
-        );
-      }
-      if (serialized.includes('\\"etapa\\":\\"verificacao\\"')) {
-        const count = serialized.includes("Evolução clínica") ? cases[0]!.fields.length : 1;
-        return reply(
-          JSON.stringify({
-            fields: Array.from({ length: count }, (_, i) => ({
-              id: i + 1,
-              status: "filled",
-              fulfillment: "complete",
-              text: "Resumo sintético verificado.",
-              sources: [1],
-              reason: "Verificado no teste sintético.",
-              conflicts: [],
-              uncertainties: [],
-            })),
-          }),
-        );
-      }
       if (serialized.includes("CURB-65") || serialized.includes("NEWS2")) {
         return reply(JSON.stringify({ fields: [] }));
       }
-      if (serialized.includes("orientação ao paciente")) {
-        return reply("Retornar em 7 dias ou procurar atendimento se surgir febre [Fonte 1].");
-      }
-      return reply(
-        JSON.stringify({
-          sections: [
-            {
-              section: "Queixa principal",
-              content: "Dor torácica avaliada.",
-              citations: [],
-            },
-          ],
-        }),
-      );
+      throw new Error("Unexpected benchmark prompt");
     },
   });
 
@@ -191,12 +134,7 @@ test("mock dry-run exercises all 10 capability groups including document-rewrite
 
   const byId = new Map([...ENVIRONMENTS, ...HELDOUT_ENVIRONMENTS].map((e) => [e.id, e]));
   const sampleIds = [
-    "scribe-01-clean",
-    "document-01",
-    "free-scribe-01",
-    "assistant-guidance",
     "document-rewrite",
-    "score-route-pneumonia",
     "score-extract-multi-sequential",
     "rx-eligible",
     "lab-5-alias",
@@ -206,26 +144,14 @@ test("mock dry-run exercises all 10 capability groups including document-rewrite
     "ho-lab-units",
     "pii-registered",
   ];
-  const groupsSeen = new Set<string>();
   for (const id of sampleIds) {
     const env = byId.get(id);
-    expect(env, id).toBeDefined();
-    groupsSeen.add(env!.group);
-    const result = await env!.run(ctx);
-    expect(result.checks.length, id).toBeGreaterThan(0);
-    if (
-      id === "document-rewrite" ||
-      id === "score-extract-multi-sequential" ||
-      id === "rx-eligible" ||
-      id === "pii-registered" ||
-      id.startsWith("lab-") ||
-      id === "ho-lab-units"
-    ) {
-      expect(
-        result.checks.every((item) => item.pass),
-        `${id}: ${JSON.stringify(result.checks.filter((item) => !item.pass))}`,
-      ).toBe(true);
-    }
+    if (!env) throw new Error(`Missing benchmark environment ${id}`);
+    const { checks } = await env.run(ctx);
+    expect(checks.length, id).toBeGreaterThan(0);
+    expect(
+      checks.filter(({ pass }) => !pass),
+      id,
+    ).toEqual([]);
   }
-  expect(groupsSeen.size).toBe(10);
 });

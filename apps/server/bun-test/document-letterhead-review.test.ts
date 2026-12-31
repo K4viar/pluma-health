@@ -8,7 +8,7 @@ import {
   documentOutputSchema,
   type PrepareDocumentReview,
 } from "@pluma/contracts/clinical/document-review";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { extractCookie, createNativeHttpFixture } from "./native-http-helpers";
 const syntheticProfile = {
   crmNumber: "123456",
   crmUf: "SP",
@@ -33,19 +33,23 @@ test("authorized lightweight decorative letterhead selection is frozen into revi
       200,
     );
     const makeLayout = async (name: string, sharedWithClinic: boolean) => {
-      const response = await api.send("/api/letterheads", "POST", {
-        name,
-        clinicName: "Clínica sintética",
-        marginMm: 18,
-        sharedWithClinic,
-        physicianName: "NOME NÃO REVISADO",
-        crmUf: "CRM NÃO REVISADO",
-        headerSubtitle: "TEXTO LIVRE NÃO REVISADO",
-        footerText: "RODAPÉ NÃO REVISADO",
-      });
-      expect(response.status).toBe(201);
-      return Schema.decodeUnknownSync(Schema.Struct({ letterhead: letterheadSchema }))(
-        await response.json(),
+      return (
+        await api.read(
+          Schema.Struct({ letterhead: letterheadSchema }),
+          201,
+          "/api/letterheads",
+          "POST",
+          {
+            name,
+            clinicName: "Clínica sintética",
+            marginMm: 18,
+            sharedWithClinic,
+            physicianName: "NOME NÃO REVISADO",
+            crmUf: "CRM NÃO REVISADO",
+            headerSubtitle: "TEXTO LIVRE NÃO REVISADO",
+            footerText: "RODAPÉ NÃO REVISADO",
+          },
+        )
       ).letterhead.id;
     };
     const firstId = await makeLayout("Modelo sintético compartilhado", true);
@@ -76,10 +80,7 @@ test("authorized lightweight decorative letterhead selection is frozen into revi
       { email: "other-layout@example.invalid", password },
       "",
     );
-    const cookie = login.headers
-      .getSetCookie()
-      .map((s) => s.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(login);
     expect(login.ok).toBe(true);
     expect((await list(cookie)).map((item) => item.letterheadId)).toContain(firstId);
     expect((await list(cookie)).map((item) => item.letterheadId)).not.toContain(privateId);
@@ -137,24 +138,16 @@ test("authorized lightweight decorative letterhead selection is frozen into revi
         ),
       );
     expect((await prepare(undefined)).snapshot.layout).toBeUndefined();
-    expect(
-      (
-        await api.send("/api/document-reviews/prepare", "POST", {
-          ...base,
-          letterheadId: selected.letterheadId,
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await api.send("/api/document-reviews/prepare", "POST", {
-          ...base,
-          mode: "clinical_record",
-          letterheadId: selected.letterheadId,
-          expectedLetterheadSourceHead: selected.sourceHead,
-        })
-      ).status,
-    ).toBe(400);
+    await api.expectStatus(400, "/api/document-reviews/prepare", "POST", {
+      ...base,
+      letterheadId: selected.letterheadId,
+    });
+    await api.expectStatus(400, "/api/document-reviews/prepare", "POST", {
+      ...base,
+      mode: "clinical_record",
+      letterheadId: selected.letterheadId,
+      expectedLetterheadSourceHead: selected.sourceHead,
+    });
     const reviewed = await prepare(selected);
     if (reviewed.status !== "reviewable") throw Error(JSON.stringify(reviewed.issues));
     expect(reviewed.snapshot.layout).toEqual(selected);
@@ -162,25 +155,17 @@ test("authorized lightweight decorative letterhead selection is frozen into revi
       marginMm: 22,
     });
     expect(edit.status).toBe(200);
-    expect(
-      (
-        await api.send("/api/document-reviews/confirm", "POST", {
-          kind: "examRequest",
-          reviewId: reviewed.reviewId,
-          requestId: crypto.randomUUID(),
-          approved: true,
-        })
-      ).status,
-    ).toBe(409);
-    expect(
-      (
-        await api.send("/api/document-reviews/prepare", "POST", {
-          ...base,
-          letterheadId: selected.letterheadId,
-          expectedLetterheadSourceHead: selected.sourceHead,
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, "/api/document-reviews/confirm", "POST", {
+      kind: "examRequest",
+      reviewId: reviewed.reviewId,
+      requestId: crypto.randomUUID(),
+      approved: true,
+    });
+    await api.expectStatus(409, "/api/document-reviews/prepare", "POST", {
+      ...base,
+      letterheadId: selected.letterheadId,
+      expectedLetterheadSourceHead: selected.sourceHead,
+    });
     const latest = (await list()).find((item) => item.letterheadId === selected.letterheadId);
     if (!latest) throw Error("Updated decorative layout missing");
     expect(latest.sourceHead).not.toBe(selected.sourceHead);

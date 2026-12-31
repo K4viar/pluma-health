@@ -25,10 +25,13 @@ test("the actual authenticated reference endpoint exposes curated presentations 
     expect(parsed.items[0]).not.toHaveProperty("commonDose");
     expect(parsed.items[0]).not.toHaveProperty("frequency");
     expect(parsed.source).toContain("Concentração não é dose prescrita");
-    const unknown = await api.send(path, "POST", { search: "ONG_SINTETICA_INEXISTENTE", limit: 5 });
-    expect(unknown.status).toBe(200);
     expect(
-      Schema.decodeUnknownSync(medicationReferenceListOutputSchema)(await unknown.json()).items,
+      (
+        await api.read(medicationReferenceListOutputSchema, 200, path, "POST", {
+          search: "ONG_SINTETICA_INEXISTENTE",
+          limit: 5,
+        })
+      ).items,
     ).toEqual([]);
   } finally {
     await api.close();

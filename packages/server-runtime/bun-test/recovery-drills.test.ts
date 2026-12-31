@@ -5,13 +5,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, ManagedRuntime, Schema } from "effect";
 import { prepareNativeJobEvent } from "@pluma/clinical-facts/jobs";
@@ -41,53 +39,56 @@ import { NativeJobsService } from "../src/services/native-jobs";
 import { fileSha256 } from "../src/services/native-vault-files";
 import { VaultLifecycleService, makeVaultLifecycleLayer } from "../src/services/vault-lifecycle";
 
+import { runtimeFixtures } from "./helpers";
+
 const passphrase = "SYNTHETIC_RECOVERY_DRILL_KEY_8a4c";
-const dirs: string[] = [];
-const vaults: Vault[] = [];
-const runtimes: { dispose: () => Promise<void> }[] = [];
+const fixtures = runtimeFixtures();
+afterEach(fixtures.cleanup);
 
-afterEach(async () => {
-  for (const vault of vaults.splice(0)) {
-    try {
-      vault.close();
-    } catch {
-      /* already closed */
-    }
-  }
-  await Promise.all(runtimes.splice(0).map((rt) => rt.dispose()));
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+function createDrillIdentity(
+  service: VaultLifecycleService["Service"],
+  name: string,
+  email: string,
+  password: string,
+) {
+  return service.withVault((vault) =>
+    Effect.tryPromise(() => createInitialLocalAdmin(vault, { name, email, password })),
+  );
+}
 
-function tempDir(prefix: string) {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  dirs.push(dir);
-  return dir;
+async function createDrill(path: string, name: string, email: string, password: string) {
+  const runtime = fixtures.trackRuntime(ManagedRuntime.make(makeVaultLifecycleLayer(path)));
+  const service = await runtime.runPromise(VaultLifecycleService);
+  await runtime.runPromise(service.create(passphrase));
+  const {
+    id,
+    name: actorName,
+    role,
+  } = await runtime.runPromise(createDrillIdentity(service, name, email, password));
+  const actor: NativeActor = { id, name: actorName, role };
+  const withVault = <A>(work: (vault: Vault) => A | Promise<A>) =>
+    runtime.runPromise(service.withVault((vault) => Effect.tryPromise(async () => work(vault))));
+  return { runtime, actor, withVault };
 }
 
 function sha256Bytes(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function seedSyntheticRecordSet(
-  vault: Vault,
-  actor: NativeActor,
-  patientCount: number,
-  tag: string,
-) {
+function seedSyntheticRecordSet(vault: Vault, actor: NativeActor) {
   const patientIds: string[] = [];
-  const docBlobIds: string[] = [];
-  const docBytesByBlobId = new Map<string, Buffer>();
+  const documents: Array<{ id: string; bytes: Buffer }> = [];
 
   vault.transaction(() => {
     const context = new ClinicalContext(vault, actor);
     const repo = new NativeClinicalRepository(context);
-    for (let i = 0; i < patientCount; i += 1) {
+    for (const [i, documentId] of ["93541134780", "52998224725"].entries()) {
       const reg = vault.append(
         preparePatientRegistration(actor, {
           requestId: crypto.randomUUID(),
           demographics: {
-            fullName: `Paciente Drill ${tag} ${i + 1}`,
-            documentId: i === 0 ? "93541134780" : i === 1 ? "52998224725" : "11144477735",
+            fullName: `Paciente Drill FULL ${i + 1}`,
+            documentId,
             dateOfBirth: "1990-03-15",
             sexGender: "not_disclosed",
           },
@@ -136,7 +137,7 @@ function seedSyntheticRecordSet(
               instructions: "Uso oral",
             },
           ],
-          notes: `Prescrição sintética ${tag} ${i + 1}`,
+          notes: `Prescrição sintética FULL ${i + 1}`,
           signatureDigital: "symbolic-signature",
           interactionWarnings: [],
           warningAcknowledgementReason: null,
@@ -150,10 +151,9 @@ function seedSyntheticRecordSet(
       );
 
       const blobId = crypto.randomUUID();
-      const payload = Buffer.from(`SYNTHETIC_PDF_BLOB_${tag}_${i + 1}_CONTENT`, "utf8");
+      const payload = Buffer.from(`SYNTHETIC_PDF_BLOB_FULL_${i + 1}_CONTENT`, "utf8");
       vault.writeBlob(patientId, blobId, [payload]);
-      docBlobIds.push(blobId);
-      docBytesByBlobId.set(blobId, payload);
+      documents.push({ id: blobId, bytes: payload });
       context.save(
         "patientDocument",
         blobId,
@@ -162,7 +162,7 @@ function seedSyntheticRecordSet(
           patientId,
           consultationId: encounter.id,
           documentType: "other",
-          title: `Documento sintético ${tag} ${i + 1}`,
+          title: `Documento sintético FULL ${i + 1}`,
           fileName: `doc-${i + 1}.pdf`,
           mimeType: "application/pdf",
           sizeBytes: payload.byteLength,
@@ -179,77 +179,63 @@ function seedSyntheticRecordSet(
     }
   });
 
-  return { patientIds, docBlobIds, docBytesByBlobId };
+  return { patientIds, documents };
 }
 
 test("drill 1: interrupted write mid-transaction and torn WAL leave zero corrupted facts", async () => {
-  const dir = tempDir("pluma-drill-wal-");
+  const dir = fixtures.tempDir("pluma-drill-wal-");
   const vaultPath = join(dir, "clinic.plumavault");
-  const rt = ManagedRuntime.make(makeVaultLifecycleLayer(vaultPath));
-  runtimes.push(rt);
-  const service = await rt.runPromise(VaultLifecycleService);
-  await rt.runPromise(service.create(passphrase));
-
-  const admin = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.tryPromise(() =>
-        createInitialLocalAdmin(vault, {
-          name: "Admin Drill",
-          email: "drill1@example.invalid",
-          password: "SYNTHETIC_DRILL1_PASSWORD",
-        }),
-      ),
-    ),
+  const { runtime, actor, withVault } = await createDrill(
+    vaultPath,
+    "Admin Drill",
+    "drill1@example.invalid",
+    "SYNTHETIC_DRILL1_PASSWORD",
   );
-  const actor: NativeActor = { id: admin.id, name: admin.name, role: admin.role };
 
-  const baseline = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.sync(() => {
-        const reg = vault.append(
+  const baseline = await withVault((vault) => {
+    const reg = vault.append(
+      preparePatientRegistration(actor, {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Persistido",
+          documentId: "93541134780",
+          dateOfBirth: "1991-01-01",
+          sexGender: "not_disclosed",
+        },
+      }),
+      nativeVaultReducer,
+    );
+    expect(() =>
+      vault.transaction(() => {
+        vault.append(
           preparePatientRegistration(actor, {
             requestId: crypto.randomUUID(),
             demographics: {
-              fullName: "Paciente Persistido",
-              documentId: "93541134780",
-              dateOfBirth: "1991-01-01",
+              fullName: "Paciente Abortado",
+              documentId: "52998224725",
+              dateOfBirth: "1992-02-02",
               sexGender: "not_disclosed",
             },
           }),
           nativeVaultReducer,
         );
-        expect(() =>
-          vault.transaction(() => {
-            vault.append(
-              preparePatientRegistration(actor, {
-                requestId: crypto.randomUUID(),
-                demographics: {
-                  fullName: "Paciente Abortado",
-                  documentId: "52998224725",
-                  dateOfBirth: "1992-02-02",
-                  sexGender: "not_disclosed",
-                },
-              }),
-              nativeVaultReducer,
-            );
-            throw new Error("Simulated mid-transaction crash");
-          }),
-        ).toThrow("Simulated mid-transaction crash");
-        return {
-          patientId: reg.streamId,
-          factHash: reg.head,
-          facts: vault.verify().facts,
-        };
+        throw new Error("Simulated mid-transaction crash");
       }),
-    ),
-  );
-  await rt.dispose();
-  const committed = await openVault(vaultPath, passphrase, { readonly: true });
+    ).toThrow("Simulated mid-transaction crash");
+    return {
+      patientId: reg.streamId,
+      factHash: reg.head,
+      facts: vault.verify().facts,
+    };
+  });
+  await runtime.dispose();
+  const committed = await fixtures.open(vaultPath, passphrase, { readonly: true });
   const expectedFactsAfterLock = committed.verify().facts;
   committed.close();
   expect(expectedFactsAfterLock).toBe(baseline.facts + 1);
 
-  const cloneDir = tempDir("pluma-drill-wal-clone-");
+  const sourceSha256 = fileSha256(vaultPath);
+  const cloneDir = fixtures.tempDir("pluma-drill-wal-clone-");
   const clonePath = join(cloneDir, "clinic.plumavault");
   copyFileSync(vaultPath, clonePath);
   // Build a realistic SQLite WAL header (32 bytes, little-endian magic 0x377f0682, pageSize 4096)
@@ -272,19 +258,18 @@ test("drill 1: interrupted write mid-transaction and torn WAL leave zero corrupt
   const partialFrame = Buffer.alloc(1024, 0xab);
   writeFileSync(clonePath + "-wal", Buffer.concat([walHeader, partialFrame]));
 
-  const reopened = await openVault(clonePath, passphrase, { readonly: true });
-  vaults.push(reopened);
+  const reopened = await fixtures.open(clonePath, passphrase, { readonly: true });
   const verified = reopened.verify();
   expect(verified.facts).toBe(expectedFactsAfterLock);
   const patients = searchNativePatients(reopened, { limit: 50, offset: 0 }).patients;
   expect(patients).toHaveLength(1);
   expect(patients[0]?.id).toBe(baseline.patientId);
   expect(patients[0]?.revision.head).toBe(baseline.factHash);
-  expect(fileSha256(vaultPath)).toBe(sha256Bytes(readFileSync(vaultPath)));
+  expect(fileSha256(vaultPath)).toBe(sourceSha256);
 }, 20000);
 
 test("drill 2: simulated ENOSPC during backup replication leaves active vault and prior snapshot intact", async () => {
-  const dir = tempDir("pluma-drill-enospc-");
+  const dir = fixtures.tempDir("pluma-drill-enospc-");
   const sourceDir = join(dir, "snapshots");
   const mirrorDir = join(dir, "mirror");
   const workDir = join(dir, "work");
@@ -292,54 +277,31 @@ test("drill 2: simulated ENOSPC during backup replication leaves active vault an
   mkdirSync(mirrorDir);
   mkdirSync(workDir);
   const vaultPath = join(dir, "clinic.plumavault");
-  const rt = ManagedRuntime.make(makeVaultLifecycleLayer(vaultPath));
-  runtimes.push(rt);
-  const service = await rt.runPromise(VaultLifecycleService);
-  await rt.runPromise(service.create(passphrase));
-
-  const admin = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.tryPromise(() =>
-        createInitialLocalAdmin(vault, {
-          name: "Admin ENOSPC",
-          email: "drill2@example.invalid",
-          password: "SYNTHETIC_DRILL2_PASSWORD",
-        }),
-      ),
-    ),
+  const { runtime, actor, withVault } = await createDrill(
+    vaultPath,
+    "Admin ENOSPC",
+    "drill2@example.invalid",
+    "SYNTHETIC_DRILL2_PASSWORD",
   );
-  const actor: NativeActor = { id: admin.id, name: admin.name, role: admin.role };
 
-  const snap1 = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.tryPromise(() => publishSnapshot(vault, workDir, sourceDir)),
-    ),
-  );
+  const snap1 = await withVault((vault) => publishSnapshot(vault, workDir, sourceDir));
   const snap1ShaBefore = fileSha256(snap1.path);
-  await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.sync(() => {
-        vault.append(
-          preparePatientRegistration(actor, {
-            requestId: crypto.randomUUID(),
-            demographics: {
-              fullName: "Paciente Pós Snapshot",
-              documentId: "93541134780",
-              dateOfBirth: "1993-04-04",
-              sexGender: "not_disclosed",
-            },
-          }),
-          nativeVaultReducer,
-        );
+  await withVault((vault) => {
+    vault.append(
+      preparePatientRegistration(actor, {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Pós Snapshot",
+          documentId: "93541134780",
+          dateOfBirth: "1993-04-04",
+          sexGender: "not_disclosed",
+        },
       }),
-    ),
-  );
-  const snap2 = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.tryPromise(() => publishSnapshot(vault, workDir, sourceDir)),
-    ),
-  );
-  await rt.dispose();
+      nativeVaultReducer,
+    );
+  });
+  const snap2 = await withVault((vault) => publishSnapshot(vault, workDir, sourceDir));
+  await runtime.dispose();
   const activeVaultShaBefore = fileSha256(vaultPath);
 
   // Run the ENOSPC module mock in an isolated subprocess so parallel tests stay unaffected.
@@ -379,165 +341,91 @@ test("drill 2: simulated ENOSPC during backup replication leaves active vault an
   expect(fileSha256(snap1.path)).toBe(snap1ShaBefore);
 }, 20000);
 
-test("drill 3: durable and ephemeral blob loss fail closed and snapshot restore recovers exact bytes", async () => {
-  const dir = tempDir("pluma-drill-blob-");
-  const workDir = join(dir, "work");
-  const snapDir = join(dir, "snapshots");
-  const restoreDir = join(dir, "restored");
-  mkdirSync(workDir);
-  mkdirSync(snapDir);
-  mkdirSync(restoreDir);
-  const vaultPath = join(dir, "clinic.plumavault");
-  const rt = ManagedRuntime.make(makeVaultLifecycleLayer(vaultPath));
-  runtimes.push(rt);
-  const service = await rt.runPromise(VaultLifecycleService);
-  await rt.runPromise(service.create(passphrase));
-  const admin = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.tryPromise(() =>
-        createInitialLocalAdmin(vault, {
-          name: "Admin Blob",
-          email: "drill3@example.invalid",
-          password: "SYNTHETIC_DRILL3_PASSWORD",
-        }),
-      ),
-    ),
-  );
-  const actor: NativeActor = { id: admin.id, name: admin.name, role: admin.role };
-
-  const seeded = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.sync(() => {
-        const result = seedSyntheticRecordSet(vault, actor, 1, "BLOB");
-        const audioBlobId = crypto.randomUUID();
-        const audioBytes = Buffer.from("SYNTHETIC_EPHEMERAL_PCM_AUDIO_PAYLOAD");
-        vault.writeBlob(result.patientIds[0]!, audioBlobId, [audioBytes], {
-          retentionPolicy: "ephemeral_audio",
-          ttlSeconds: 3600,
-        });
-        return {
-          ...result,
-          vaultId: vault.vaultId,
-          audioBlobId,
-        };
-      }),
-    ),
-  );
-  const snap = await rt.runPromise(
-    service.withVault((vault) => Effect.tryPromise(() => publishSnapshot(vault, workDir, snapDir))),
-  );
-  await rt.dispose();
-
-  const corruptedDir = tempDir("pluma-drill-blob-corrupt-");
-  const corruptedVaultPath = join(corruptedDir, "clinic.plumavault");
-  copyFileSync(vaultPath, corruptedVaultPath);
-  const audioSidecarName = `clinic.plumavault.${seeded.vaultId}.${seeded.audioBlobId}.audio`;
-  const sourceAudioPath = join(dir, audioSidecarName);
-  const corruptAudioPath = join(corruptedDir, audioSidecarName);
-  expect(existsSync(sourceAudioPath)).toBe(true);
-  copyFileSync(sourceAudioPath, corruptAudioPath);
-
-  // Case A: Ephemeral audio sidecar file deleted on disk -> readBlob fails closed.
-  const audioMissingDir = tempDir("pluma-drill-audio-missing-");
-  const audioMissingVaultPath = join(audioMissingDir, "clinic.plumavault");
+async function expectBlobLossFailsClosed(
+  vaultPath: string,
+  vaultId: string,
+  audioBlobId: string,
+  docBlobId: string,
+) {
+  const { path: audioMissingVaultPath } = fixtures.location("pluma-drill-audio-missing-");
+  expect(existsSync(vaultPath + "." + vaultId + "." + audioBlobId + ".audio")).toBe(true);
   copyFileSync(vaultPath, audioMissingVaultPath);
-  const audioMissingVault = await openVault(audioMissingVaultPath, passphrase, { readonly: true });
-  vaults.push(audioMissingVault);
-  expect(() => audioMissingVault.readBlob(seeded.audioBlobId)).toThrow();
+  const audioMissingVault = await fixtures.open(audioMissingVaultPath, passphrase, {
+    readonly: true,
+  });
+  expect(() => audioMissingVault.readBlob(audioBlobId)).toThrow();
   audioMissingVault.close();
 
-  // Case B: Durable blob chunk missing from encrypted_blobs -> openVault/verify fails closed with integrity error.
-  // Drop and recreate the exact immutability trigger ONLY on the disposable corrupted clone
-  // so the schema fingerprint stays identical while simulating missing durable blob chunks.
-  const docBlobId = seeded.docBlobIds[0]!;
-  const db = new Database(corruptedVaultPath);
-  const triggerRow = db
-    .query<{ sql: string }, []>(
-      "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='encrypted_blobs_no_delete'",
-    )
-    .get();
-  if (!triggerRow) throw new Error("Missing encrypted_blobs_no_delete trigger");
-  db.exec("DROP TRIGGER encrypted_blobs_no_delete");
-  db.query("DELETE FROM encrypted_blobs WHERE blob_id = ?").run(docBlobId);
-  db.exec(triggerRow.sql);
-  db.close();
-  // Delete the ephemeral audio sidecar file on disk as well.
-  rmSync(corruptAudioPath);
-
+  const { path: corruptedVaultPath } = fixtures.location("pluma-drill-blob-corrupt-");
+  copyFileSync(vaultPath, corruptedVaultPath);
+  {
+    // Keep the schema unchanged while simulating loss of durable chunks on the disposable copy.
+    using db = new Database(corruptedVaultPath);
+    const triggerRow = db
+      .query<{ sql: string }, []>(
+        "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='encrypted_blobs_no_delete'",
+      )
+      .get();
+    if (!triggerRow) throw new Error("Missing encrypted_blobs_no_delete trigger");
+    db.exec("DROP TRIGGER encrypted_blobs_no_delete");
+    db.query("DELETE FROM encrypted_blobs WHERE blob_id = ?").run(docBlobId);
+    db.exec(triggerRow.sql);
+  }
   await expect(openVault(corruptedVaultPath, passphrase, { readonly: true })).rejects.toThrow(
     "integrity",
   );
+}
 
-  const restoredPath = join(restoreDir, "clinic.plumavault");
-  await restoreSnapshot(snap.path, passphrase, restoredPath, { sha256: snap.sha256 });
-  const restored = await openVault(restoredPath, passphrase, { readonly: true });
-  vaults.push(restored);
-  restored.verify();
-  const restoredBytes = restored.readBlob(docBlobId);
-  const expectedBytes = seeded.docBytesByBlobId.get(docBlobId)!;
-  expect(new Uint8Array(restoredBytes)).toEqual(new Uint8Array(expectedBytes));
-  expect(sha256Bytes(restoredBytes)).toBe(sha256Bytes(expectedBytes));
-}, 20000);
-
-test("drill 4 & 5: full snapshot restore measures RPO/RTO and preserves continuity across device re-enrollment", async () => {
-  const dir = tempDir("pluma-drill-full-");
+test("drills 3–5: blob loss fails closed, full restore measures RPO/RTO and device re-enrollment preserves continuity", async () => {
+  const dir = fixtures.tempDir("pluma-drill-full-");
   const workDir = join(dir, "work");
   const snapDir = join(dir, "snapshots");
-  const targetDir = tempDir("pluma-drill-target-");
+  const targetDir = fixtures.tempDir("pluma-drill-target-");
   mkdirSync(workDir);
   mkdirSync(snapDir);
   const vaultPath = join(dir, "clinic.plumavault");
-  const rt = ManagedRuntime.make(makeVaultLifecycleLayer(vaultPath));
-  runtimes.push(rt);
-  const service = await rt.runPromise(VaultLifecycleService);
-  await rt.runPromise(service.create(passphrase));
-  const admin = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.tryPromise(() =>
-        createInitialLocalAdmin(vault, {
-          name: "Admin Full Drill",
-          email: "drill4@example.invalid",
-          password: "SYNTHETIC_DRILL4_PASSWORD",
-        }),
-      ),
-    ),
+  const { runtime, actor, withVault } = await createDrill(
+    vaultPath,
+    "Admin Full Drill",
+    "drill4@example.invalid",
+    "SYNTHETIC_DRILL4_PASSWORD",
   );
-  const actor: NativeActor = { id: admin.id, name: admin.name, role: admin.role };
 
-  const seeded = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.sync(() => seedSyntheticRecordSet(vault, actor, 2, "FULL")),
-    ),
-  );
-  const snap = await rt.runPromise(
-    service.withVault((vault) => Effect.tryPromise(() => publishSnapshot(vault, workDir, snapDir))),
-  );
-  const postFacts = await rt.runPromise(
-    service.withVault((vault) =>
-      Effect.sync(() => {
-        vault.append(
-          preparePatientRegistration(actor, {
-            requestId: crypto.randomUUID(),
-            demographics: {
-              fullName: "Paciente Depois Do Snapshot",
-              documentId: "11144477735",
-              dateOfBirth: "1995-07-07",
-              sexGender: "not_disclosed",
-            },
-          }),
-          nativeVaultReducer,
-        );
-        return vault.verify().facts;
+  const { documents, vaultId, audioBlobId } = await withVault((vault) => {
+    const records = seedSyntheticRecordSet(vault, actor);
+    const recordingId = crypto.randomUUID();
+    vault.writeBlob(
+      records.patientIds[0]!,
+      recordingId,
+      [Buffer.from("SYNTHETIC_EPHEMERAL_PCM_AUDIO_PAYLOAD")],
+      { retentionPolicy: "ephemeral_audio", ttlSeconds: 3600 },
+    );
+    return { documents: records.documents, vaultId: vault.vaultId, audioBlobId: recordingId };
+  });
+  const snap = await withVault((vault) => publishSnapshot(vault, workDir, snapDir));
+  const postFacts = await withVault((vault) => {
+    vault.append(
+      preparePatientRegistration(actor, {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Depois Do Snapshot",
+          documentId: "11144477735",
+          dateOfBirth: "1995-07-07",
+          sexGender: "not_disclosed",
+        },
       }),
-    ),
-  );
-  await rt.dispose();
+      nativeVaultReducer,
+    );
+    return vault.verify().facts;
+  });
+  await runtime.dispose();
+
+  await expectBlobLossFailsClosed(vaultPath, vaultId, audioBlobId, documents[0]!.id);
 
   const restoredPath = join(targetDir, "clinic.plumavault");
   const start = performance.now();
   await restoreSnapshot(snap.path, passphrase, restoredPath, { sha256: snap.sha256 });
-  const restored = await openVault(restoredPath, passphrase);
-  vaults.push(restored);
+  const restored = await fixtures.open(restoredPath, passphrase);
   const verifiedBeforeUpgrade = restored.verify();
   const rtoMs = Math.round((performance.now() - start) * 100) / 100;
 
@@ -560,11 +448,7 @@ test("drill 4 & 5: full snapshot restore measures RPO/RTO and preserves continui
     labResults: 2,
     patientDocuments: 2,
   });
-  for (const blobId of seeded.docBlobIds) {
-    const expected = seeded.docBytesByBlobId.get(blobId)!;
-    const actual = restored.readBlob(blobId);
-    expect(sha256Bytes(actual)).toBe(sha256Bytes(expected));
-  }
+  for (const { id, bytes } of documents) expect(restored.readBlob(id)).toEqual(bytes);
   const rpoFactsAfterCheckpoint = postFacts - verifiedBeforeUpgrade.facts;
   expect(rpoFactsAfterCheckpoint).toBe(1);
 
@@ -595,40 +479,36 @@ test("drill 4 & 5: full snapshot restore measures RPO/RTO and preserves continui
   restored.close();
   await repairProjections(restoredPath, passphrase, nativeVaultReducer);
 
-  const reopened = await openVault(restoredPath, passphrase, { readonly: true });
-  vaults.push(reopened);
+  const reopened = await fixtures.open(restoredPath, passphrase, { readonly: true });
   validateNativeGraph(reopened);
   expect(reopened.verify().checkpoint.signerDeviceId).toBe(device.deviceId);
   expect(searchNativePatients(reopened, { limit: 50, offset: 0 }).patients).toHaveLength(2);
   expect(listClinicalRecords(reopened, "prescription")).toHaveLength(2);
   expect(listClinicalRecords(reopened, "labResult")).toHaveLength(2);
-  for (const blobId of seeded.docBlobIds) {
-    const expected = seeded.docBytesByBlobId.get(blobId)!;
-    expect(sha256Bytes(reopened.readBlob(blobId))).toBe(sha256Bytes(expected));
+  for (const { id, bytes } of documents) {
+    expect(sha256Bytes(reopened.readBlob(id))).toBe(sha256Bytes(bytes));
   }
-}, 25000);
+}, 30000);
 
 test("verificationSummary reads full history past 100 jobs, distinguishes preflight from live restore, and reports storage locality honestly", async () => {
-  const dir = tempDir("pluma-drill-summary-");
+  const dir = fixtures.tempDir("pluma-drill-summary-");
   const backupDir = join(dir, "backups");
   const mirrorDir = join(dir, "mirror");
   const vaultPath = join(dir, "clinic.plumavault");
   mkdirSync(backupDir);
   mkdirSync(mirrorDir);
-  const runtime = makeNativeRuntime(vaultPath, { snapshotDirectory: backupDir });
-  runtimes.push(runtime);
+  const runtime = fixtures.trackRuntime(
+    makeNativeRuntime(vaultPath, { snapshotDirectory: backupDir }),
+  );
 
   const lifecycle = await runtime.runPromise(VaultLifecycleService);
   await runtime.runPromise(lifecycle.create(passphrase));
   const admin = await runtime.runPromise(
-    lifecycle.withVault((vault) =>
-      Effect.tryPromise(() =>
-        createInitialLocalAdmin(vault, {
-          name: "Admin Summary",
-          email: "summary@example.invalid",
-          password: "SYNTHETIC_SUMMARY_PASSWORD",
-        }),
-      ),
+    createDrillIdentity(
+      lifecycle,
+      "Admin Summary",
+      "summary@example.invalid",
+      "SYNTHETIC_SUMMARY_PASSWORD",
     ),
   );
   const actor: NativeActor = { id: admin.id, name: admin.name, role: admin.role };

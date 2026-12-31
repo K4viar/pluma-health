@@ -334,8 +334,8 @@ gh run watch
 gh run view --log-failed
 ```
 
-The workflow runs on version tags and ready pull requests to `dev` and `main` that touch
-platform-sensitive paths. Shared Ubuntu runners handle common tests, build tooling and Android.
+Windows smoke runs on version tags, release PRs and ready PRs to `main` that touch
+platform-sensitive paths. The installer upgrade probe runs on releases and manual dispatches. Shared Ubuntu runners handle common tests, build tooling and Android.
 To run the native check on Windows, run `bun run build` followed by `bun run verify:os-smoke`.
 
 ## Managed deployment

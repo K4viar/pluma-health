@@ -13,7 +13,7 @@ import {
   syntheticReviewWarnings,
   readActiveSyntheticEditorScope,
 } from "../../../quality/fixtures/document-review";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, createNativeHttpFixture } from "./native-http-helpers";
 
 const templateList = Schema.Struct({ templates: Schema.Array(documentTemplateSchema) });
 const readTemplate = Schema.decodeUnknownSync(Schema.Struct({ template: documentTemplateSchema }));
@@ -39,24 +39,18 @@ test("typed clinical templates cannot become default notes or be relabeled; gene
   const api = await createNativeHttpFixture();
   try {
     const patient = await api.patient();
-    const templates = Schema.decodeUnknownSync(templateList)(
-      await (await api.send("/api/library/templates")).json(),
-    ).templates;
+    const templates = (await readJson(templateList, api.send("/api/library/templates"))).templates;
     const typed = templates.filter((item) => item.purposeTemplate);
     expect(typed).toHaveLength(9);
     expect(new Set(typed.map((item) => item.purposeTemplate?.kind)).size).toBe(9);
     const template = typed.find((item) => item.purposeTemplate?.kind === "referral");
     if (!template) throw new Error("Missing typed referral template");
     const templatePath = "/api/library/templates/" + template.id;
-    expect((await api.send(templatePath, "PATCH", { isDefault: true })).status).toBe(400);
-    expect((await api.send(templatePath, "PATCH", { contentJson: blank })).status).toBe(400);
-    expect(
-      (
-        await api.send(templatePath, "PATCH", {
-          purposeTemplate: { kind: "attendance", version: 1 },
-        })
-      ).status,
-    ).toBe(400);
+    await api.expectStatus(400, templatePath, "PATCH", { isDefault: true });
+    await api.expectStatus(400, templatePath, "PATCH", { contentJson: blank });
+    await api.expectStatus(400, templatePath, "PATCH", {
+      purposeTemplate: { kind: "attendance", version: 1 },
+    });
     const favorite = await api.send(templatePath, "PATCH", { isFavorite: true });
     expect(favorite.status).toBe(200);
     expect(readTemplate(await favorite.json()).template).toMatchObject({
@@ -65,31 +59,25 @@ test("typed clinical templates cannot become default notes or be relabeled; gene
       isDefault: false,
       contentJson: template.contentJson,
     });
-    expect(
-      (
-        await api.send("/api/consultations/start", "POST", {
-          patientId: patient.id,
-          templateId: template.id,
-        })
-      ).status,
-    ).toBe(400);
-    const started = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
-    expect(started.status).toBe(201);
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await started.json(),
+    await api.expectStatus(400, "/api/consultations/start", "POST", {
+      patientId: patient.id,
+      templateId: template.id,
+    });
+    const { consultation } = await api.read(
+      consultationOutputSchema,
+      201,
+      "/api/consultations/start",
+      "POST",
+      { patientId: patient.id },
     );
     const path = "/api/encounters/" + consultation.id + "/documents";
-    expect(
-      (
-        await api.send(path, "POST", {
-          title: "Modelo incompatível",
-          kind: "referral",
-          templateId: template.id,
-          purpose: { kind: "internal_record" },
-          contentJson: blank,
-        })
-      ).status,
-    ).toBe(400);
+    await api.expectStatus(400, path, "POST", {
+      title: "Modelo incompatível",
+      kind: "referral",
+      templateId: template.id,
+      purpose: { kind: "internal_record" },
+      contentJson: blank,
+    });
     const genericResponse = await api.send(path, "POST", {
       title: "Atestado de saúde — texto livre",
       kind: "custom",
@@ -135,14 +123,10 @@ test("typed clinical templates cannot become default notes or be relabeled; gene
     expect(created.status).toBe(201);
     const doc = readDocument(await created.json()).document;
     if (!doc.sourceHead) throw new Error("Missing typed source head");
-    expect(
-      (
-        await api.send(path + "/" + doc.id, "PATCH", {
-          expectedUpdatedAt: doc.updatedAt,
-          purpose: { kind: "internal_record" },
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, path + "/" + doc.id, "PATCH", {
+      expectedUpdatedAt: doc.updatedAt,
+      purpose: { kind: "internal_record" },
+    });
     const reviewed = requireReviewableDocument(
       await prepareSyntheticDocument(api.send, {
         target: {
@@ -192,14 +176,10 @@ test("typed clinical templates cannot become default notes or be relabeled; gene
     expect(result.entity.sourceHead).toBe(result.sourceHead);
     expect(result.entity.renderedHtml).toContain("Ambulatório sintético");
     expect(result.entity.renderedHtml).not.toContain("TEXTO NÃO APROVADO");
-    expect(
-      (
-        await api.send(path + "/" + doc.id, "PATCH", {
-          expectedUpdatedAt: result.entity.updatedAt,
-          contentJson: blank,
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, path + "/" + doc.id, "PATCH", {
+      expectedUpdatedAt: result.entity.updatedAt,
+      contentJson: blank,
+    });
   } finally {
     await api.close();
   }
@@ -233,21 +213,17 @@ test("positive companion issuance retains distinct confirmed identity; whitespac
     expect(blocked.status).toBe("blocked");
     expect(blocked.reviewId).toBeNull();
     expect(blocked.issues.filter((item) => item.code === "purpose.required")).toHaveLength(2);
-    expect(
-      (
-        await api.send("/api/document-reviews/prepare", "POST", {
-          ...exam,
-          content: {
-            ...exam.content,
-            purpose: {
-              kind: "exam_request",
-              minimumNecessaryConfirmed: true,
-              diagnosisDisclosure: { kind: "absent", diagnosisText: "SEGREDO NÃO AUTORIZADO" },
-            },
-          },
-        })
-      ).status,
-    ).toBe(400);
+    await api.expectStatus(400, "/api/document-reviews/prepare", "POST", {
+      ...exam,
+      content: {
+        ...exam.content,
+        purpose: {
+          kind: "exam_request",
+          minimumNecessaryConfirmed: true,
+          diagnosisDisclosure: { kind: "absent", diagnosisText: "SEGREDO NÃO AUTORIZADO" },
+        },
+      },
+    });
     const base: PrepareDocumentReview = {
       target: { operation: "create" },
       editorScope: outside(patient.id),

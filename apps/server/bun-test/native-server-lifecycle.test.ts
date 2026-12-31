@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { startNativeApplication } from "../src/server";
-import { issueWebSocketProtocol } from "./native-http-helpers";
+import { extractCookie, issueWebSocketProtocol } from "./native-http-helpers";
 test("native application closes authenticated sockets, drains HTTP, releases its vault lease and shuts down idempotently", async () => {
   const directory = mkdtempSync(join(tmpdir(), "pluma-native-shutdown-")),
     path = join(directory, "clinic.plumavault");
@@ -32,10 +32,7 @@ test("native application closes authenticated sockets, drains HTTP, releases its
       password: credentials.password,
     });
     expect(login.ok).toBe(true);
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
+    const cookie = extractCookie(login);
     socket = new WebSocket(
       app.url.replace("http:", "ws:") + "/ws",
       [await issueWebSocketProtocol(app.url, cookie)],

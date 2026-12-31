@@ -7,7 +7,7 @@ import {
   encounterDocumentSchema,
   letterheadSchema,
 } from "@pluma/contracts/clinical/encounter-documents";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, createNativeHttpFixture } from "./native-http-helpers";
 
 const readConsultation = Schema.decodeUnknownSync(consultationOutputSchema);
 const readEncounters = Schema.decodeUnknownSync(
@@ -30,18 +30,20 @@ test("global encounter filters, signed document revisions and reversible trash v
   const api = await createNativeHttpFixture();
   try {
     const p1 = await api.patient();
-    const otherPatient = await api.send("/api/patients", "POST", {
-      requestId: crypto.randomUUID(),
-      demographics: {
-        fullName: "Zélia Sintética",
-        documentId: "52998224725",
-        dateOfBirth: "1990-01-01",
-        sexGender: "not_disclosed",
+    const { patient: p2 } = await api.read(
+      NativePatientOutputSchema,
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Zélia Sintética",
+          documentId: "52998224725",
+          dateOfBirth: "1990-01-01",
+          sexGender: "not_disclosed",
+        },
       },
-    });
-    expect(otherPatient.status).toBe(201);
-    const { patient: p2 } = Schema.decodeUnknownSync(NativePatientOutputSchema)(
-      await otherPatient.json(),
     );
     const start = async (patientId: string, title: string, templateId?: string) => {
       const response = await api.send("/api/consultations/start", "POST", {
@@ -88,8 +90,8 @@ test("global encounter filters, signed document revisions and reversible trash v
       { id: second.id, patientName: "Zélia Sintética" },
     ]);
     expect((await list("?sort=patient")).map(({ id }) => id)).toEqual([first.id, second.id]);
-    expect((await api.send("/api/encounters?sort=unknown")).status).toBe(400);
-    expect((await api.send("/api/encounters?sort=patient&sort=recent")).status).toBe(400);
+    await api.expectStatus(400, "/api/encounters?sort=unknown");
+    await api.expectStatus(400, "/api/encounters?sort=patient&sort=recent");
 
     const location = `/api/encounters/${first.id}/documents`;
     const request = {
@@ -114,15 +116,13 @@ test("global encounter filters, signed document revisions and reversible trash v
       },
     };
     // Preserve all global filters above; typing new documents requires an active encounter.
-    expect((await api.send(location, "POST", request)).status).toBe(409);
+    await api.expectStatus(409, location, "POST", request);
     const reopened = await api.send(`/api/consultations/${first.id}/reopen`, "POST", {
       expectedUpdatedAt: closed.updatedAt,
       reason: "Reabertura sintética para revisar documentos",
     });
     expect(reopened.status).toBe(200);
-    expect(
-      (await api.send(location, "POST", { ...request, templateId: crypto.randomUUID() })).status,
-    ).toBe(404);
+    await api.expectStatus(404, location, "POST", { ...request, templateId: crypto.randomUUID() });
     const created = await api.send(location, "POST", request);
     expect(created.status).toBe(201);
     const { document } = readDocument(await created.json());
@@ -138,25 +138,19 @@ test("global encounter filters, signed document revisions and reversible trash v
     expect(other.status).toBe(201);
     expect(readDocuments(await (await api.send(location)).json()).documents).toHaveLength(2);
     const docPath = `${location}/${document.id}`;
-    expect((await api.send(docPath, "PATCH", { title: "Sem versão" })).status).toBe(400);
+    await api.expectStatus(400, docPath, "PATCH", { title: "Sem versão" });
     const changed = await api.send(docPath, "PATCH", {
       expectedUpdatedAt: document.updatedAt,
       title: "Relatório final",
     });
     expect(changed.status).toBe(200);
     expect(readDocument(await changed.json()).document.title).toBe("Relatório final");
-    expect(
-      (
-        await api.send(docPath, "PATCH", {
-          expectedUpdatedAt: document.updatedAt,
-          title: "Desatualizado",
-        })
-      ).status,
-    ).toBe(409);
-    expect(
-      (await api.send(`/api/encounters/${second.id}/documents/${document.id}`, "DELETE")).status,
-    ).toBe(404);
-    expect((await api.send(docPath, "DELETE", { reason: "Teste sintético" })).status).toBe(200);
+    await api.expectStatus(409, docPath, "PATCH", {
+      expectedUpdatedAt: document.updatedAt,
+      title: "Desatualizado",
+    });
+    await api.expectStatus(404, `/api/encounters/${second.id}/documents/${document.id}`, "DELETE");
+    await api.expectStatus(200, docPath, "DELETE", { reason: "Teste sintético" });
     expect(
       readDocuments(await (await api.send(location)).json()).documents.map(({ title }) => title),
     ).toEqual(["Anexo"]);
@@ -165,22 +159,14 @@ test("global encounter filters, signed document revisions and reversible trash v
       confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
       purpose: "Conferência sintética de documentos",
     };
-    expect((await api.send(exportPath, "POST", { purpose: confirmation.purpose })).status).toBe(
-      400,
-    );
-    expect(
-      (
-        await api.send(`/api/encounters/${second.id}/documents`, "POST", {
-          title: "Documento de outro paciente",
-        })
-      ).status,
-    ).toBe(201);
+    await api.expectStatus(400, exportPath, "POST", { purpose: confirmation.purpose });
+    await api.expectStatus(201, `/api/encounters/${second.id}/documents`, "POST", {
+      title: "Documento de outro paciente",
+    });
     const exportChart = async () =>
-      Schema.decodeUnknownSync(chartExportSchema)(
-        await (await api.send(exportPath, "POST", confirmation)).json(),
-      );
+      await readJson(chartExportSchema, api.send(exportPath, "POST", confirmation));
     expect((await exportChart()).encounterDocuments.map(({ title }) => title)).toEqual(["Anexo"]);
-    expect((await api.send(docPath + "/restore", "POST")).status).toBe(200);
+    await api.expectStatus(200, docPath + "/restore", "POST");
     const chart = await exportChart();
     expect(chart.encounterDocuments.find(({ id }) => id === document.id)).toMatchObject({
       contentJson: document.contentJson,
@@ -200,24 +186,21 @@ test("global encounter filters, signed document revisions and reversible trash v
 
     const consult = `/api/consultations/${first.id}`;
     const active = readConsultation(await (await api.send(consult)).json()).consultation;
-    expect(
-      (await api.send(consult + "/complete", "POST", { expectedUpdatedAt: active.updatedAt }))
-        .status,
-    ).toBe(200);
+    await api.expectStatus(200, consult + "/complete", "POST", {
+      expectedUpdatedAt: active.updatedAt,
+    });
     // A network replay after closure retrieves the original successful result, never creates a third document.
     const afterClosure = await api.send(location, "POST", request);
     expect(afterClosure.status).toBe(201);
     expect(readDocument(await afterClosure.json()).document.sourceHead).toBe(document.sourceHead);
     expect(readDocuments(await (await api.send(location)).json()).documents).toHaveLength(2);
-    expect(
-      (await api.send(location, "POST", { ...request, requestId: crypto.randomUUID() })).status,
-    ).toBe(409);
-    expect((await api.send(consult, "DELETE")).status).toBe(200);
+    await api.expectStatus(409, location, "POST", { ...request, requestId: crypto.randomUUID() });
+    await api.expectStatus(200, consult, "DELETE");
     expect(await list()).toMatchObject([{ id: second.id }]);
     expect(await list("?trashed=1")).toMatchObject([{ id: first.id }]);
-    expect((await api.send(location)).status).toBe(404);
+    await api.expectStatus(404, location);
     expect((await exportChart()).encounterDocuments).toEqual([]);
-    expect((await api.send(consult + "/restore", "POST")).status).toBe(200);
+    await api.expectStatus(200, consult + "/restore", "POST");
     expect(readDocuments(await (await api.send(location)).json()).documents).toHaveLength(2);
   } finally {
     await api.close();
@@ -256,34 +239,19 @@ test("letterhead defaults, private visibility and mutation permissions via Hono"
       first.id,
     ]);
 
-    const viewer = {
+    const { cookie } = await api.createUserSession("viewer", {
       name: "Leitora sintética",
       email: "viewer-docs@example.invalid",
-      role: "viewer",
       password: "SYNTHETIC_VIEWER_DOCS_PASSWORD_17be",
       pin: "6543",
-    };
-    expect((await api.send("/api/users", "POST", viewer)).status).toBe(201);
-    const login = await api.send("/api/auth/sign-in/password", "POST", {
-      email: viewer.email,
-      password: viewer.password,
     });
-    expect(login.status).toBe(200);
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-    expect((await api.send("/api/encounters", "GET", undefined, cookie)).status).toBe(200);
+    await api.expectStatus(200, "/api/encounters", "GET", undefined, cookie);
     expect((await list(cookie)).map(({ id }) => id)).toEqual([first.id, second.id]);
-    expect((await api.send(`${path}/${privateHead.id}`, "GET", undefined, cookie)).status).toBe(
-      404,
-    );
-    expect(
-      (await api.send(`${path}/${first.id}`, "PATCH", { name: "Bloqueado" }, cookie)).status,
-    ).toBe(403);
+    await api.expectStatus(404, `${path}/${privateHead.id}`, "GET", undefined, cookie);
+    await api.expectStatus(403, `${path}/${first.id}`, "PATCH", { name: "Bloqueado" }, cookie);
     const removed = await api.send(`${path}/${second.id}`, "DELETE");
     expect(await removed.json()).toEqual({ ok: true });
-    expect((await api.send(`${path}/${second.id}`)).status).toBe(404);
+    await api.expectStatus(404, `${path}/${second.id}`);
   } finally {
     await api.close();
   }

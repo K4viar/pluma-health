@@ -8,8 +8,9 @@ import { Effect, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { WebSocket } from "ws";
 import * as Y from "yjs";
-import { prepareTranscriptFinal } from "@pluma/clinical-facts/record";
+import { prepareTranscriptFinal, type TranscriptFinal } from "@pluma/clinical-facts/record";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
+import type { SttProvider } from "@pluma/contracts/ai/provider-config";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import { ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
@@ -41,12 +42,14 @@ import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
 import { EncounterAiService } from "@pluma/server-runtime/encounter-ai";
 import { EncounterCollaboration } from "@pluma/server-runtime/encounter-collaboration";
 import { readVaultSession } from "@pluma/server-runtime/native-auth";
-import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { TranscriptTurnId } from "@pluma/contracts/primitives/ids";
-import type { Vault } from "@pluma/vault-store";
 import { NativeUserSessionSchema } from "@pluma/contracts/native-auth";
-import { createNativeHttpFixture, issueWebSocketProtocol } from "../bun-test/native-http-helpers";
-import { nativeSyntheticPassphrase } from "../bun-test/native-http-helpers";
+import {
+  createNativeHttpFixture,
+  extractCookie,
+  issueWebSocketProtocol,
+  nativeSyntheticPassphrase,
+} from "../bun-test/native-http-helpers";
 
 async function reaches<A extends boolean | number | string | undefined>(
   read: () => A | Promise<A>,
@@ -68,7 +71,31 @@ afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close();
 });
 
-const provider = { kind: "local", baseUrl: "http://127.0.0.1:8123/v1", model: "synthetic" };
+const provider = {
+  kind: "local",
+  baseUrl: "http://127.0.0.1:8123/v1",
+  model: "synthetic",
+} as const;
+const consultationFrom = Schema.decodeUnknownSync(consultationOutputSchema);
+const scoreProposalsFrom = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard));
+const rxProposalsFrom = Schema.decodeUnknownSync(Schema.Array(PrescriptionProposal));
+
+const audioConfig = {
+  sampleRateHz: 16000,
+  channels: 1,
+  encoding: "pcm_s16le",
+  frameDurationMs: 250,
+  ttlSeconds: 300,
+};
+
+function pcmFrame(streamId: string, pcm: Buffer, sequence = 0) {
+  const frame = Buffer.concat([Buffer.alloc(41), pcm]);
+  frame[0] = 4;
+  frame.write(streamId, 1, "ascii");
+  frame.writeUInt32BE(sequence, 37);
+  return frame;
+}
+
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 10, text: 10, reasoning: undefined },
@@ -87,40 +114,85 @@ function responses(...values: unknown[]) {
 async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
   const api = await createNativeHttpFixture(options);
   fixtures.push(api);
-  const account = {
+  const createSession = async (account: {
+    name: string;
+    role: "clinician" | "viewer";
+    email: string;
+    password: string;
+  }) => {
+    expect((await api.send("/api/users", "POST", account)).status).toBe(201);
+    const { email, password } = account;
+    const login = await api.send("/api/auth/sign-in/password", "POST", { email, password }, "");
+    expect(login.status).toBe(200);
+    return extractCookie(login);
+  };
+  const cookie = await createSession({
     name: "Clínica sintética",
+    role: "clinician",
     email: "encounter-fixture@example.invalid",
     password: "SYNTHETIC_ENCOUNTER_SESSION_51",
-    role: "clinician",
-  };
-  expect((await api.send("/api/users", "POST", account)).status).toBe(201);
-  const login = await api.send(
-    "/api/auth/sign-in/password",
-    "POST",
-    {
-      email: account.email,
-      password: account.password,
-    },
-    "",
-  );
-  expect(login.status).toBe(200);
-  const cookie = login.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  const send = (path: string, method = "GET", payload?: unknown) =>
-    api.send(path, method, payload, cookie);
+  });
+  const withCookie = (credentials: string) => (path: string, method?: string, payload?: unknown) =>
+    api.send(path, method, payload, credentials);
+  const send = withCookie(cookie);
   const actor = Schema.decodeUnknownSync(Schema.Struct({ user: NativeUserSessionSchema }))(
     await (await send("/api/session")).json(),
   ).user;
+  const startConsultation = async (patientId: string) => {
+    const started = await send("/api/consultations/start", "POST", {
+      aiPreference: "informed",
+      patientId,
+    });
+    expect(started.status).toBe(201);
+    return consultationFrom(await started.json()).consultation;
+  };
   const patient = await api.patient();
-  const started = await send("/api/consultations/start", "POST", {
-    aiPreference: "informed",
-    patientId: patient.id,
-  });
-  expect(started.status).toBe(201);
-  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
+  const consultation = await startConsultation(patient.id);
   const path = "/api/encounters/" + consultation.id;
+  const updateConsultation = async (
+    current: Pick<typeof consultation, "id" | "updatedAt">,
+    changes: Record<string, unknown>,
+  ) => {
+    const response = await send("/api/consultations/" + current.id, "PATCH", {
+      ...changes,
+      expectedUpdatedAt: current.updatedAt,
+    });
+    expect(response.status).toBe(200);
+    return response;
+  };
+  const configureStt = async (stt: SttProvider = provider) => {
+    expect((await send("/api/settings/ai", "PUT", { stt })).status).toBe(200);
+  };
+  const transcripts = async () => (await send(path + "/transcripts")).json();
+  const appendTranscript = (
+    turn: Pick<TranscriptFinal, "text" | "endedAtMs" | "segment" | "uncertainties">,
+  ) => {
+    const { id, name, role } = actor;
+    return api.inVault((vault) =>
+      Effect.sync(() => {
+        vault.append(
+          prepareTranscriptFinal(
+            { id, name, role },
+            {
+              factType: "transcript_final",
+              patientId: patient.id,
+              encounterId: consultation.id,
+              turnId: crypto.randomUUID(),
+              streamId: crypto.randomUUID(),
+              sequence: 0,
+              speaker: "unknown",
+              startedAtMs: 0,
+              recordedAt: new Date().toISOString(),
+              diarizationReconciled: false,
+              ...turn,
+            },
+            crypto.randomUUID(),
+          ),
+          nativeVaultReducer,
+        );
+      }),
+    );
+  };
   const open = async (optionsLocal: { token?: string; id?: string } = {}) => {
     const encounterId = optionsLocal.id ?? consultation.id;
     const socket = new WebSocket(
@@ -144,38 +216,69 @@ async function setup(options?: Parameters<typeof createNativeHttpFixture>[0]) {
       socket.on("error", reject);
     });
     await reaches(() => events.some(({ type }) => type === "ready"), true);
+    const sendMessage = (type: string, rest = {}) =>
+      socket.send(JSON.stringify({ version: 1, type, ...rest }));
+    const hasEvent = (name: string) => events.some(({ type }) => type === name);
     return {
       socket,
       events,
       binary,
-      send: (type: string, rest = {}) => socket.send(JSON.stringify({ version: 1, type, ...rest })),
+      send: sendMessage,
+      hasEvent,
+      join: async (clientId: number, deviceKind: "desktop" | "mobile") => {
+        sendMessage("join", { clientId, deviceKind });
+        await reaches(() => binary.length, 2);
+      },
+      startAudio: (frameDurationMs = audioConfig.frameDurationMs) => {
+        const streamId = crypto.randomUUID();
+        sendMessage("audio.start", { streamId, config: { ...audioConfig, frameDurationMs } });
+        return streamId;
+      },
+      waitForAck: (sequence: number) =>
+        reaches(
+          () =>
+            events.some(
+              ({ type, payload }) =>
+                type === "audio.ack" && payload?.["lastAckedSequence"] === sequence,
+            ),
+          true,
+        ),
     };
   };
-  const inVault = <A>(use: (vault: Vault) => Effect.Effect<A>) =>
-    api.runtime.runPromise(
-      Effect.flatMap(VaultLifecycleService, (service) => service.withVault(use)),
-    );
   return {
     ...api,
     clinicianCookie: cookie,
     actor,
     send,
+    createSession,
+    withCookie,
     registerPatient: api.patient,
     adminSend: api.send,
     patient,
+    startConsultation,
     consultation,
+    updateConsultation,
+    configureStt,
+    appendTranscript,
+    transcripts,
     path,
     open,
-    inVault,
   };
 }
 
-const confirmed = (field: string, value: unknown, excerpt: string) => ({
+const confirmed = (field: string, value: unknown, excerpt: string, sourceIndex = 0) => ({
   field,
   value,
   excerpt,
   state: "Confirmed",
-  sourceIndex: 0,
+  sourceIndex,
+});
+
+const deniedConfusion = (sourceIndex = 0) => ({
+  field: "confusion",
+  state: "ExplicitlyDenied",
+  sourceIndex,
+  excerpt: "Nega confusão",
 });
 
 test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks and persist clinician-completed scores", async () => {
@@ -186,12 +289,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
           {
             fields: [
               confirmed("mode", "curb-65", "CURB-65"),
-              {
-                field: "confusion",
-                state: "ExplicitlyDenied",
-                sourceIndex: 0,
-                excerpt: "Nega confusão",
-              },
+              deniedConfusion(),
               confirmed("respiratoryRate", 22, "FR 22"),
               confirmed("systolicBloodPressure", 120, "PAS 120"),
               confirmed("diastolicBloodPressure", 70, "PAD 70"),
@@ -199,17 +297,7 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
               confirmed("urea", { value: 5, unit: "mmol-l" }, "ureia 5 mmol/L"),
             ],
           },
-          {
-            fields: [
-              {
-                field: "mode",
-                value: "crb-65",
-                excerpt: "crb-65",
-                state: "Confirmed",
-                sourceIndex: 0,
-              },
-            ],
-          },
+          { fields: [confirmed("mode", "crb-65", "crb-65")] },
         ),
         rx_selector: responses(
           { ids: ["outpatient:pneumologia"] },
@@ -266,10 +354,9 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
       ),
     ).toBe("durable");
     const refreshed = await api.send("/api/consultations/" + api.consultation.id);
-    expect(
-      Schema.decodeUnknownSync(consultationOutputSchema)(await refreshed.json()).consultation
-        .renderedHtml,
-    ).toContain(local.getText("note").toString());
+    expect(consultationFrom(await refreshed.json()).consultation.renderedHtml).toContain(
+      local.getText("note").toString(),
+    );
     expect(
       (
         await api.send(api.path + "/yjs/snapshot", "POST", {
@@ -297,21 +384,12 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   expect(await rejected.json()).toMatchObject({ code: "ZdrPolicyViolationError" });
 
   const scorePatient = await api.registerPatient("52998224725");
-  const scoreConsult = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await (
-      await api.send("/api/consultations/start", "POST", {
-        aiPreference: "informed",
-        patientId: scorePatient.id,
-      })
-    ).json(),
-  ).consultation;
+  const scoreConsult = await api.startConsultation(scorePatient.id);
   const scorePath = "/api/encounters/" + scoreConsult.id;
-  const chart = await api.send("/api/consultations/" + scoreConsult.id, "PATCH", {
-    expectedUpdatedAt: scoreConsult.updatedAt,
+  await api.updateConsultation(scoreConsult, {
     reasonForEncounter:
       "CURB-65. Nega confusão. FR 22; PAS 120; PAD 70; idade 70; ureia 5 mmol/L. Pneumonia.",
   });
-  expect(chart.status).toBe(200);
   expect(
     (
       await api.send("/api/patient-safety", "POST", {
@@ -342,11 +420,11 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   expect(await factTypes()).toEqual([...before, "ScribeGenerated.v1"]);
   const scores = await api.send(scorePath + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(scores.status).toBe(200);
-  const [score] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await scores.json());
+  const [score] = scoreProposalsFrom(await scores.json());
   expect(score).toMatchObject({ kind: "computable", numericScore: 1 });
   const rx = await api.send(scorePath + "/rx/propose", "POST", {});
   expect(rx.status).toBe(200);
-  const [proposal] = Schema.decodeUnknownSync(Schema.Array(PrescriptionProposal))(await rx.json());
+  const [proposal] = rxProposalsFrom(await rx.json());
   expect(proposal).toMatchObject({
     blocked: true,
     alerts: expect.arrayContaining([expect.objectContaining({ severity: "blocking" })]),
@@ -375,28 +453,14 @@ test("native encounter sockets converge, commit snapshots, enforce ZDR/Rx blocks
   });
 
   const partialPatient = await api.registerPatient("11144477735");
-  const partialConsult = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await (
-      await api.send("/api/consultations/start", "POST", {
-        aiPreference: "informed",
-        patientId: partialPatient.id,
-      })
-    ).json(),
-  ).consultation;
+  const partialConsult = await api.startConsultation(partialPatient.id);
   const partialPath = "/api/encounters/" + partialConsult.id;
-  expect(
-    (
-      await api.send("/api/consultations/" + partialConsult.id, "PATCH", {
-        expectedUpdatedAt: partialConsult.updatedAt,
-        reasonForEncounter: "Avaliar crb-65.",
-      })
-    ).status,
-  ).toBe(200);
+  await api.updateConsultation(partialConsult, { reasonForEncounter: "Avaliar crb-65." });
   const suggested = await api.send(partialPath + "/scores/propose", "POST", {
     calculatorId: "curb-65",
   });
   expect(suggested.status).toBe(200);
-  const [card] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await suggested.json());
+  const [card] = scoreProposalsFrom(await suggested.json());
   if (card?.kind !== "partial") throw new Error("Expected a partial CRB-65 proposal");
   const { proposalId } = card;
   const approvePartial = (input: Readonly<Record<string, unknown>>) =>
@@ -469,11 +533,7 @@ test("a stalled proposal interrupts the model and returns a timeout without acce
       }),
   });
   const api = await setup({ models: { models: { score_extractor: model } } });
-  const note = await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
-    expectedUpdatedAt: api.consultation.updatedAt,
-    reasonForEncounter: "Revisar CURB-65.",
-  });
-  expect(note.status).toBe(200);
+  await api.updateConsultation(api.consultation, { reasonForEncounter: "Revisar CURB-65." });
   await api.runtime.runPromise(
     Effect.gen(function* () {
       const ai = yield* EncounterAiService;
@@ -497,11 +557,11 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
     "Fico em segura para sair. CRB-65. Nega confusão. FR 32. PAS 120. PAD 70. idade 70. Observação geral.";
   const model = responses({
     fields: [
-      { ...confirmed("mode", "crb-65", "CRB-65"), sourceIndex: 1 },
-      { field: "confusion", state: "ExplicitlyDenied", sourceIndex: 1, excerpt: "Nega confusão" },
-      { ...confirmed("respiratoryRate", 32, "FR 32"), sourceIndex: 1 },
-      { ...confirmed("systolicBloodPressure", 120, "PAS 120"), sourceIndex: 1 },
-      { ...confirmed("diastolicBloodPressure", 70, "PAD 70"), sourceIndex: 1 },
+      confirmed("mode", "crb-65", "CRB-65", 1),
+      deniedConfusion(1),
+      confirmed("respiratoryRate", 32, "FR 32", 1),
+      confirmed("systolicBloodPressure", 120, "PAS 120", 1),
+      confirmed("diastolicBloodPressure", 70, "PAD 70", 1),
       confirmed("ageYears", 70, "Idade: 70 anos"),
     ],
   });
@@ -522,58 +582,34 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
       })
     ).status,
   ).toBe(200);
-  const { id, name, role } = api.actor;
-  const turnId = crypto.randomUUID();
   const choices = [
     ["polar", "em segura", "insegura"],
     ["fr", "32", "22"],
     ["pas", "120", "80"],
     ["outro", "Observação geral", "Observações gerais"],
   ] as const;
-  await api.inVault((vault) =>
-    Effect.sync(() => {
-      vault.append(
-        prepareTranscriptFinal(
-          { id, name, role },
-          {
-            factType: "transcript_final",
-            patientId: api.patient.id,
-            encounterId: api.consultation.id,
-            turnId,
-            streamId: crypto.randomUUID(),
-            sequence: 0,
-            text,
-            speaker: "unknown",
-            startedAtMs: 0,
-            endedAtMs: 4000,
-            recordedAt: new Date().toISOString(),
-            diarizationReconciled: false,
-            segment: { id: "1-1", speakerId: "1", revision: 2 },
-            uncertainties: choices.map(([point, surfaceText, alt], index) => ({
-              id: point,
-              kind: "substitution",
-              surfaceText,
-              alternatives: [{ text: alt, supportCount: 1, beamSize: 4, deltaScore: 0.04 }],
-              triggerReasons: ["tight_beam_tie"],
-              wordConfidence: 0.78,
-              startMs: 1000 * index,
-              endMs: 1000 * index + 500,
-              startChar: Array.from(text.slice(0, text.indexOf(surfaceText))).length,
-              endChar: Array.from(text.slice(0, text.indexOf(surfaceText) + surfaceText.length))
-                .length,
-            })),
-          },
-          crypto.randomUUID(),
-        ),
-        nativeVaultReducer,
-      );
-    }),
-  );
+  await api.appendTranscript({
+    text,
+    endedAtMs: 4000,
+    segment: { id: "1-1", speakerId: "1", revision: 2 },
+    uncertainties: choices.map(([point, surfaceText, alt], index) => ({
+      id: point,
+      kind: "substitution",
+      surfaceText,
+      alternatives: [{ text: alt, supportCount: 1, beamSize: 4, deltaScore: 0.04 }],
+      triggerReasons: ["tight_beam_tie"],
+      wordConfidence: 0.78,
+      startMs: 1000 * index,
+      endMs: 1000 * index + 500,
+      startChar: Array.from(text.slice(0, text.indexOf(surfaceText))).length,
+      endChar: Array.from(text.slice(0, text.indexOf(surfaceText) + surfaceText.length)).length,
+    })),
+  });
   const approve = (proposalId: string) =>
     api.send(api.path + "/scores/approve", "POST", { proposalId });
   const propose = await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" });
   expect(propose.status).toBe(200);
-  const [old] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await propose.json());
+  const [old] = scoreProposalsFrom(await propose.json());
   if (!old) throw new Error("Missing score");
   expect(old).toMatchObject({
     kind: "computable",
@@ -668,14 +704,9 @@ test("reviewing audio measurements recalculates CRB-65 on the server and require
     error: "A revisão alterou outra fonte do escore. Gere uma nova proposta.",
   });
 
-  expect(
-    (
-      await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
-        expectedUpdatedAt: api.consultation.updatedAt,
-        assessment: "Nova informação clínica.",
-      })
-    ).status,
-  ).toBe(200);
+  await api.updateConsultation(api.consultation, {
+    assessment: "Nova informação clínica.",
+  });
   expect(
     (await api.send(api.path + "/scores/review", "POST", { proposalId: old.proposalId })).status,
   ).toBe(409);
@@ -688,36 +719,18 @@ test("a lab correction invalidates a computed proposal and a partial approval in
     confirmed("systolicBloodPressure", 120, "PAS 120"),
     confirmed("diastolicBloodPressure", 70, "PAD 70"),
     confirmed("ageYears", 70, "idade 70"),
-    { ...confirmed("urea", { value: 5, unit: "mmol-l" }, "Ureia: 5 mmol/L"), sourceIndex: 2 },
+    confirmed("urea", { value: 5, unit: "mmol-l" }, "Ureia: 5 mmol/L", 2),
   ];
   const api = await setup({
     models: {
       models: {
-        score_extractor: responses(
-          {
-            fields: [
-              ...common,
-              {
-                field: "confusion",
-                state: "ExplicitlyDenied",
-                sourceIndex: 3,
-                excerpt: "Nega confusão",
-              },
-            ],
-          },
-          { fields: common },
-        ),
+        score_extractor: responses({ fields: [...common, deniedConfusion(3)] }, { fields: common }),
       },
     },
   });
-  expect(
-    (
-      await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
-        expectedUpdatedAt: api.consultation.updatedAt,
-        reasonForEncounter: "CURB-65. FR 22; PAS 120; PAD 70; idade 70.",
-      })
-    ).status,
-  ).toBe(200);
+  await api.updateConsultation(api.consultation, {
+    reasonForEncounter: "CURB-65. FR 22; PAS 120; PAD 70; idade 70.",
+  });
   const labs = "/api/patients/" + api.patient.id + "/labs";
   const lab = Schema.decodeUnknownSync(VersionedEncounterLabResult)(
     await (
@@ -729,35 +742,13 @@ test("a lab correction invalidates a computed proposal and a partial approval in
       })
     ).json(),
   );
-  const { id, name, role } = api.actor;
-  await api.inVault((vault) =>
-    Effect.sync(() => {
-      vault.append(
-        prepareTranscriptFinal(
-          { id, name, role },
-          {
-            factType: "transcript_final",
-            patientId: api.patient.id,
-            encounterId: api.consultation.id,
-            turnId: crypto.randomUUID(),
-            streamId: crypto.randomUUID(),
-            sequence: 0,
-            text: "Nega confusão.",
-            speaker: "unknown",
-            startedAtMs: 0,
-            endedAtMs: 1200,
-            recordedAt: new Date().toISOString(),
-            diarizationReconciled: false,
-            segment: { id: "1-1", speakerId: "1", revision: 1 },
-          },
-          crypto.randomUUID(),
-        ),
-        nativeVaultReducer,
-      );
-    }),
-  );
+  await api.appendTranscript({
+    text: "Nega confusão.",
+    endedAtMs: 1200,
+    segment: { id: "1-1", speakerId: "1", revision: 1 },
+  });
   const propose = async () =>
-    Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(
+    scoreProposalsFrom(
       await (
         await api.send(api.path + "/scores/propose", "POST", { calculatorId: "curb-65" })
       ).json(),
@@ -823,7 +814,7 @@ test("consented audio becomes a durable document, survives snapshot restore and 
   const api = await setup({
     audio: { transcription: () => ({ recognize: ({ frames }) => Stream.drain(frames) }) },
   });
-  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  await api.configureStt();
   const consentBytes = Buffer.from("%PDF-1.7\nSynthetic test document\n%%EOF");
   const response = await api.send("/api/patient-documents", "POST", {
     patientId: api.patient.id,
@@ -838,62 +829,31 @@ test("consented audio becomes a durable document, survives snapshot restore and 
   expect(response.status).toBe(201);
   const consentId = (await response.json()).patientDocument.id;
   const client = await api.open();
-  client.send("join", { clientId: 1234, deviceKind: "desktop" });
-  await reaches(() => client.binary.length, 2);
-  const config = {
-    sampleRateHz: 16000,
-    channels: 1,
-    encoding: "pcm_s16le",
-    frameDurationMs: 250,
-    ttlSeconds: 300,
+  await client.join(1234, "desktop");
+  const startArchive = (consentDocumentId: string) => {
+    const streamId = crypto.randomUUID();
+    client.send("audio.start", {
+      streamId,
+      config: {
+        ...audioConfig,
+        archive: {
+          consentDocumentId,
+          format: "opus-16",
+          attested: true,
+          retention: { mode: "indefinite", justification: "Preservação clínica sintética" },
+        },
+      },
+    });
+    return streamId;
   };
-  client.send("audio.start", {
-    streamId: crypto.randomUUID(),
-    config: {
-      ...config,
-      archive: {
-        consentDocumentId: crypto.randomUUID(),
-        format: "opus-16",
-        attested: true,
-        retention: { mode: "indefinite", justification: "Preservação clínica sintética" },
-      },
-    },
-  });
-  await reaches(() => client.events.some(({ type }) => type === "error"), true);
-  const streamId = crypto.randomUUID();
-  client.send("audio.start", {
-    streamId,
-    config: {
-      ...config,
-      archive: {
-        consentDocumentId: consentId,
-        format: "opus-16",
-        attested: true,
-        retention: { mode: "indefinite", justification: "Preservação clínica sintética" },
-      },
-    },
-  });
-  await reaches(
-    () =>
-      client.events.some(
-        ({ type, payload }) => type === "audio.ack" && payload?.["lastAckedSequence"] === -1,
-      ),
-    true,
-  );
-  const frame = Buffer.alloc(8041, 55);
-  frame[0] = 4;
-  frame.write(streamId, 1, "ascii");
-  frame.writeUInt32BE(0, 37);
-  client.socket.send(frame);
-  await reaches(
-    () =>
-      client.events.some(
-        ({ type, payload }) => type === "audio.ack" && payload?.["lastAckedSequence"] === 0,
-      ),
-    true,
-  );
+  startArchive(crypto.randomUUID());
+  await reaches(() => client.hasEvent("error"), true);
+  const streamId = startArchive(consentId);
+  await client.waitForAck(-1);
+  client.socket.send(pcmFrame(streamId, Buffer.alloc(8000, 55)));
+  await client.waitForAck(0);
   client.send("audio.stop", { streamId });
-  await reaches(() => client.events.some(({ type }) => type === "audio.stopped"), true);
+  await reaches(() => client.hasEvent("audio.stopped"), true);
   const documents = await (
     await api.send("/api/patient-documents?patientId=" + api.patient.id)
   ).json();
@@ -1079,22 +1039,15 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
     expect(settingsFact).toBeDefined();
     expect(JSON.stringify(settingsFact?.content)).not.toContain("SYNTH_AUDIO_KEY");
     const reader = await api.open();
-    reader.send("join", { clientId: 123, deviceKind: "desktop" });
-    await reaches(() => reader.binary.length, 2);
+    await reader.join(123, "desktop");
     const issued = await api.send(api.path + "/capture-session", "POST", {});
     expect(issued.status).toBe(201);
     const { token } = Schema.decodeUnknownSync(EncounterCaptureSession)(await issued.json());
     const otherPatient = await api.registerPatient("52998224725");
-    const started = await api.send("/api/consultations/start", "POST", {
-      aiPreference: "informed",
-      patientId: otherPatient.id,
-    });
-    expect(started.status).toBe(201);
-    const other = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
-    await expect(api.open({ token, id: other.consultation.id })).rejects.toThrow(/401/u);
+    const other = await api.startConsultation(otherPatient.id);
+    await expect(api.open({ token, id: other.id })).rejects.toThrow(/401/u);
     const capture = await api.open({ token });
-    capture.send("join", { clientId: 456, deviceKind: "mobile" });
-    await reaches(() => capture.binary.length, 2);
+    await capture.join(456, "mobile");
     const draft = new Y.Doc();
     try {
       draft.getText("note").insert(0, "Nota pareada.");
@@ -1103,31 +1056,11 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
     } finally {
       draft.destroy();
     }
-    const streamId = crypto.randomUUID();
     const before = count();
-    capture.send("audio.start", {
-      streamId,
-      config: {
-        sampleRateHz: 16000,
-        channels: 1,
-        encoding: "pcm_s16le",
-        frameDurationMs: 500,
-        ttlSeconds: 300,
-      },
-    });
-    await reaches(
-      () =>
-        capture.events.some(
-          ({ type, payload }) => type === "audio.ack" && payload?.["lastAckedSequence"] === -1,
-        ),
-      true,
-    );
+    const streamId = capture.startAudio(500);
+    await capture.waitForAck(-1);
     const frameBytes = 16_000;
-    const frame = Buffer.alloc(41 + frameBytes, 55);
-    frame[0] = 4;
-    frame.write(streamId, 1, "ascii");
-    frame.writeUInt32BE(1, 37);
-    capture.socket.send(frame);
+    capture.socket.send(pcmFrame(streamId, Buffer.alloc(frameBytes, 55), 1));
     await reaches(
       () =>
         capture.events.some(
@@ -1141,9 +1074,7 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
       Buffer.alloc(frameBytes, sequence + 1),
     );
     for (const [sequence, chunk] of chunks.entries()) {
-      frame.writeUInt32BE(sequence, 37);
-      chunk.copy(frame, 41);
-      capture.socket.send(frame);
+      capture.socket.send(pcmFrame(streamId, chunk, sequence));
     }
     const acknowledgments = () =>
       capture.events
@@ -1164,13 +1095,13 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
     const staging = join(api.directory, stagingName);
     const [stagedFile] = readdirSync(staging);
     if (!stagedFile) throw new Error("Missing staged PCM");
-    expect(readFileSync(join(staging, stagedFile)).includes(frame.subarray(41))).toBe(false);
+    expect(readFileSync(join(staging, stagedFile)).includes(chunks.at(-1)!)).toBe(false);
     capture.send("audio.stop", { streamId });
     capture.send("ping", {});
-    await reaches(() => capture.events.some(({ type }) => type === "pong"), true);
-    expect(capture.events.some(({ type }) => type === "audio.stopped")).toBe(false);
+    await reaches(() => capture.hasEvent("pong"), true);
+    expect(capture.hasEvent("audio.stopped")).toBe(false);
     finishRecognition.resolve();
-    await reaches(() => capture.events.some(({ type }) => type === "audio.stopped"), true);
+    await reaches(() => capture.hasEvent("audio.stopped"), true);
     await reaches(
       () =>
         reader.events.filter(
@@ -1214,22 +1145,17 @@ test("native scoped capture drains a PCM burst in order, streams an interim with
       expect.arrayContaining(["encounter.diarization", "encounter.proposals"]),
     );
     secondPass.resolve();
-    await reaches(
-      async () => (await (await api.send(api.path + "/transcripts")).json())[0]?.speaker,
-      "patient",
-    );
+    await reaches(async () => (await api.transcripts())[0]?.speaker, "patient");
     const turnsPath = api.path + "/transcripts";
-    const [original] = await (await api.send(turnsPath)).json();
+    const [original] = await api.transcripts();
     const correction = await api.send(turnsPath + "/" + original.turnId, "PATCH", {
       speaker: "companion",
     });
     expect(correction.status).toBe(200);
     expect(await correction.json()).toEqual({ ...original, speaker: "companion" });
-    expect(await (await api.send(turnsPath)).json()).toEqual([
-      { ...original, speaker: "companion" },
-    ]);
-    await reaches(() => reader.events.some(({ type }) => type === "proposal"), true);
-    expect(capture.events.some(({ type }) => type === "proposal")).toBe(false);
+    expect(await api.transcripts()).toEqual([{ ...original, speaker: "companion" }]);
+    await reaches(() => reader.hasEvent("proposal"), true);
+    expect(capture.hasEvent("proposal")).toBe(false);
     const closed = Promise.withResolvers<number>();
     capture.socket.once("close", closed.resolve);
     expect((await api.send("/api/auth/sign-out", "POST", {})).status).toBe(200);
@@ -1263,35 +1189,14 @@ async function sendQrFixtureFrame(api: Awaited<ReturnType<typeof setup>>, expire
     ),
   );
   const capture = await api.open({ token });
-  capture.send("join", { clientId: 9876, deviceKind: "mobile" });
-  await reaches(() => capture.binary.length, 2);
-  const streamId = crypto.randomUUID();
-  capture.send("audio.start", {
-    streamId,
-    config: {
-      sampleRateHz: 16000,
-      channels: 1,
-      encoding: "pcm_s16le",
-      frameDurationMs: 250,
-      ttlSeconds: 300,
-    },
-  });
-  await reaches(() => capture.events.some(({ type }) => type === "audio.ack"), true);
+  await capture.join(9876, "mobile");
+  const streamId = capture.startAudio();
+  await reaches(() => capture.hasEvent("audio.ack"), true);
   const pcm = readFileSync(
     new URL("../../local-ai/portable/speech-test.pcm", import.meta.url),
   ).subarray(0, 8000);
-  const frame = Buffer.concat([Buffer.alloc(41), pcm]);
-  frame[0] = 4;
-  frame.write(streamId, 1, "ascii");
-  frame.writeUInt32BE(0, 37);
-  capture.socket.send(frame);
-  await reaches(
-    () =>
-      capture.events.some(
-        ({ type, payload }) => type === "audio.ack" && payload?.lastAckedSequence === 0,
-      ),
-    true,
-  );
+  capture.socket.send(pcmFrame(streamId, pcm));
+  await capture.waitForAck(0);
   return { capture, streamId, pcm };
 }
 
@@ -1317,23 +1222,22 @@ test("an expired capture grant finalizes the audio already accepted by the hub",
       }),
     },
   });
-  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  await api.configureStt();
   const actualNow = Date.now;
   const expires = actualNow() + 60_000;
   const { capture, streamId, pcm } = await sendQrFixtureFrame(api, expires);
   await observed.promise;
-  const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
-  expect(await transcripts()).toEqual([]);
+  expect(await api.transcripts()).toEqual([]);
   using clock = spyOn(Date, "now");
   clock.mockImplementation(() => actualNow() + 60_001);
-  await reaches(async () => (await transcripts())[0]?.text, text);
-  expect(await transcripts()).toMatchObject([
+  await reaches(async () => (await api.transcripts())[0]?.text, text);
+  expect(await api.transcripts()).toMatchObject([
     { text, encounterId: api.consultation.id, audioBlobId: streamId },
   ]);
   expect(
     await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId).equals(pcm))),
   ).toBe(true);
-  expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
+  expect(capture.hasEvent("transcript")).toBe(false);
 }, 30000);
 
 test("an expired capture grant drops a late interim preview without losing the final turn", async () => {
@@ -1368,19 +1272,17 @@ test("an expired capture grant drops a late interim preview without losing the f
       }),
     },
   });
-  expect((await api.send("/api/settings/ai", "PUT", { stt: provider })).status).toBe(200);
+  await api.configureStt();
   const reader = await api.open();
-  reader.send("join", { clientId: 9878, deviceKind: "desktop" });
-  await reaches(() => reader.binary.length, 2);
+  await reader.join(9878, "desktop");
   const actualNow = Date.now;
   const expires = actualNow() + 60_000;
   const { capture, streamId, pcm } = await sendQrFixtureFrame(api, expires);
   await observed.promise;
-  const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
-  expect(await transcripts()).toEqual([]);
+  expect(await api.transcripts()).toEqual([]);
   using clock = spyOn(Date, "now");
   clock.mockImplementation(() => actualNow() + 60_001);
-  await reaches(async () => (await transcripts())[0]?.text, finalText);
+  await reaches(async () => (await api.transcripts())[0]?.text, finalText);
   await reaches(
     () =>
       reader.events.some(
@@ -1389,7 +1291,7 @@ test("an expired capture grant drops a late interim preview without losing the f
       ),
     true,
   );
-  expect(await transcripts()).toMatchObject([
+  expect(await api.transcripts()).toMatchObject([
     { text: finalText, encounterId: api.consultation.id, audioBlobId: streamId },
   ]);
   expect(
@@ -1406,7 +1308,7 @@ test("an expired capture grant drops a late interim preview without losing the f
         type === "proposal.generation" && payload?.["status"] === "transcription_failed",
     ),
   ).toBe(false);
-  expect(capture.events.some(({ type }) => type === "transcript")).toBe(false);
+  expect(capture.hasEvent("transcript")).toBe(false);
 }, 30000);
 
 test("an expired capture grant seals buffered audio without sending it to Whisper and reports incomplete transcription", async () => {
@@ -1424,26 +1326,21 @@ test("an expired capture grant seals buffered audio without sending it to Whispe
   });
   try {
     const api = await setup({ audio: { diarize: async () => null } });
-    expect(
-      (
-        await api.send("/api/settings/ai", "PUT", {
-          stt: { ...provider, baseUrl: receiver.url.origin + "/v1" },
-        })
-      ).status,
-    ).toBe(200);
+    await api.configureStt({ ...provider, baseUrl: receiver.url.origin + "/v1" });
     const actualNow = Date.now;
     const expires = actualNow() + 60_000;
     const positive = await sendQrFixtureFrame(api, expires);
     positive.capture.send("audio.stop", { streamId: positive.streamId });
-    const transcripts = async () => await (await api.send(api.path + "/transcripts")).json();
-    await reaches(async () => (await transcripts())[0]?.text, "Retorno do receptor autorizado.");
-    await reaches(() => positive.capture.events.some(({ type }) => type === "audio.stopped"), true);
+    await reaches(
+      async () => (await api.transcripts())[0]?.text,
+      "Retorno do receptor autorizado.",
+    );
+    await reaches(() => positive.capture.hasEvent("audio.stopped"), true);
     expect(received).toEqual(["/v1/inference"]);
     positive.capture.socket.terminate();
 
     const reader = await api.open();
-    reader.send("join", { clientId: 9877, deviceKind: "desktop" });
-    await reaches(() => reader.binary.length, 2);
+    await reader.join(9877, "desktop");
     const denied = await sendQrFixtureFrame(api, expires);
     // Whisper has not accumulated a full inference window. Auto-finalization would
     // need its first POST; the clinician sees the incomplete state instead.
@@ -1458,7 +1355,7 @@ test("an expired capture grant seals buffered audio without sending it to Whispe
       true,
     );
     expect(received).toEqual(["/v1/inference"]);
-    expect(await transcripts()).toMatchObject([
+    expect(await api.transcripts()).toMatchObject([
       { audioBlobId: positive.streamId, text: "Retorno do receptor autorizado." },
     ]);
     expect(
@@ -1502,44 +1399,22 @@ test("audio is accepted and sealed before Nemotron has GPU capacity", async () =
         readVram: () => Effect.succeed({ freeMib: 1334, totalMib: 12282 }),
       },
     });
-    expect((await api.send("/api/settings/ai", "PUT", { stt: { kind: "nemotron" } })).status).toBe(
-      200,
-    );
+    await api.configureStt({ kind: "nemotron" });
     const client = await api.open();
-    client.send("join", { clientId: 123, deviceKind: "desktop" });
-    await reaches(() => client.binary.length, 2);
-    const streamId = crypto.randomUUID();
-    client.send("audio.start", {
-      streamId,
-      config: {
-        sampleRateHz: 16000,
-        channels: 1,
-        encoding: "pcm_s16le",
-        frameDurationMs: 250,
-        ttlSeconds: 300,
-      },
-    });
-    const acked = (sequence: number) =>
-      client.events.some(
-        ({ type, payload }) => type === "audio.ack" && payload?.["lastAckedSequence"] === sequence,
-      );
-    await reaches(() => acked(-1), true);
-    const frame = Buffer.alloc(41 + 8000, 55);
-    frame[0] = 4;
-    frame.write(streamId, 1, "ascii");
-    frame.writeUInt32BE(0, 37);
-    client.socket.send(frame);
-    await reaches(() => acked(0), true);
+    await client.join(123, "desktop");
+    const streamId = client.startAudio();
+    await client.waitForAck(-1);
+    const pcm = Buffer.alloc(8000, 55);
+    client.socket.send(pcmFrame(streamId, pcm));
+    await client.waitForAck(0);
     client.send("audio.stop", { streamId });
     capacity.resolve();
-    await reaches(() => client.events.some(({ type }) => type === "audio.stopped"), true);
+    await reaches(() => client.hasEvent("audio.stopped"), true);
     expect(client.events.find(({ type }) => type === "audio.stopped")?.payload).toMatchObject({
       streamId,
       warning: expect.stringContaining("transcrição"),
     });
-    expect(await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId)))).toEqual(
-      frame.subarray(41),
-    );
+    expect(await api.inVault((vault) => Effect.sync(() => vault.readBlob(streamId)))).toEqual(pcm);
   } finally {
     capacity.resolve();
     rmSync(directory, { recursive: true, force: true });
@@ -1594,13 +1469,11 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
         },
       },
     });
-    expect(
-      (
-        await api.send("/api/settings/ai", "PUT", {
-          stt: { ...provider, baseUrl: stt.url.origin + "/v1", apiKey: "SYNTH_STT_LOCAL_ONLY" },
-        })
-      ).status,
-    ).toBe(200);
+    await api.configureStt({
+      ...provider,
+      baseUrl: stt.url.origin + "/v1",
+      apiKey: "SYNTH_STT_LOCAL_ONLY",
+    });
     const completedJobIds = new Set<string>();
     for (const status of [404, 501] as const) {
       diarizationStatus = status;
@@ -1608,36 +1481,15 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
       const consultation =
         status === 404
           ? api.consultation
-          : Schema.decodeUnknownSync(consultationOutputSchema)(
-              await (
-                await api.send("/api/consultations/start", "POST", {
-                  aiPreference: "informed",
-                  patientId: (await api.registerPatient("52998224725")).id,
-                })
-              ).json(),
-            ).consultation;
+          : await api.startConsultation((await api.registerPatient("52998224725")).id);
       const client = await api.open({ id: consultation.id });
-      client.send("join", { clientId: 123, deviceKind: "desktop" });
-      await reaches(() => client.binary.length, 2);
-      const streamId = crypto.randomUUID();
-      client.send("audio.start", {
-        streamId,
-        config: {
-          sampleRateHz: 16000,
-          channels: 1,
-          encoding: "pcm_s16le",
-          frameDurationMs: 250,
-          ttlSeconds: 300,
-        },
-      });
-      await reaches(() => client.events.some(({ type }) => type === "audio.ack"), true);
-      const frame = Buffer.alloc(41 + 8000);
-      frame[0] = 4;
-      frame.write(streamId, 1, "ascii");
+      await client.join(123, "desktop");
+      const streamId = client.startAudio();
+      await reaches(() => client.hasEvent("audio.ack"), true);
+      const speech = Buffer.alloc(8000, 12);
+      const silence = Buffer.alloc(8000);
       for (let sequence = 0; sequence < 8; sequence++) {
-        frame.writeUInt32BE(sequence, 37);
-        frame.fill(sequence < 6 ? 12 : 0, 41);
-        client.socket.send(frame);
+        client.socket.send(pcmFrame(streamId, sequence < 6 ? speech : silence, sequence));
       }
       await reaches(
         () =>
@@ -1650,7 +1502,7 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
         true,
       );
       client.send("audio.stop", { streamId });
-      await reaches(() => client.events.some(({ type }) => type === "audio.stopped"), true);
+      await reaches(() => client.hasEvent("audio.stopped"), true);
       const jobs = await api.runtime.runPromise(
         Effect.flatMap(NativeJobsService, (service) =>
           Effect.gen(function* () {
@@ -1670,7 +1522,7 @@ test("a local OpenAI-compatible STT ends a turn at a pause and keeps final turns
       });
       const rejoined = await api.open({ id: consultation.id });
       rejoined.send("join", { clientId: 124, deviceKind: "desktop" });
-      await reaches(() => rejoined.events.some(({ type }) => type === "proposal.generation"), true);
+      await reaches(() => rejoined.hasEvent("proposal.generation"), true);
       expect(rejoined.events).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -1737,13 +1589,8 @@ test("historical encounter proposals respect consultation date and admin/clinici
   });
   expect(registered.status).toBe(201);
   const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await registered.json());
-  const started = await api.send("/api/consultations/start", "POST", {
-    aiPreference: "informed",
-    patientId: patient.id,
-  });
-  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await started.json());
-  const note = await api.send("/api/consultations/" + consultation.id, "PATCH", {
-    expectedUpdatedAt: consultation.updatedAt,
+  const consultation = await api.startConsultation(patient.id);
+  await api.updateConsultation(consultation, {
     consultationDate: "2020-11-23",
     clinicalReviewDate: "2020-11-23",
     clinicalReview: {
@@ -1753,7 +1600,6 @@ test("historical encounter proposals respect consultation date and admin/clinici
     },
     reasonForEncounter: "Avaliar anticoagulação na fibrilação atrial não valvar.",
   });
-  expect(note.status).toBe(200);
   for (const [takenAt, vital] of [
     ["2020-11-22T12:00:00.000Z", { weightKg: 59, heightCm: 170 }],
     [
@@ -1805,9 +1651,7 @@ test("historical encounter proposals respect consultation date and admin/clinici
   const encounterPath = "/api/encounters/" + consultation.id;
   const suggested = await api.send(encounterPath + "/rx/propose", "POST", {});
   expect(suggested.status).toBe(200);
-  const [proposal] = Schema.decodeUnknownSync(Schema.Array(PrescriptionProposal))(
-    await suggested.json(),
-  );
+  const [proposal] = rxProposalsFrom(await suggested.json());
   expect(proposal).toMatchObject({
     blocked: false,
     medications: [{ dcb: "apixabana", dose: { value: 5, unit: "mg" } }],
@@ -1832,9 +1676,7 @@ test("historical encounter proposals respect consultation date and admin/clinici
   ).toBe(201);
   const reevaluation = await api.send(encounterPath + "/rx/propose", "POST", {});
   expect(reevaluation.status).toBe(200);
-  const [blocked] = Schema.decodeUnknownSync(Schema.Array(PrescriptionProposal))(
-    await reevaluation.json(),
-  );
+  const [blocked] = rxProposalsFrom(await reevaluation.json());
   expect(blocked).toMatchObject({
     blocked: true,
     medications: [],
@@ -1855,44 +1697,22 @@ test("historical encounter proposals respect consultation date and admin/clinici
   expect(blockedApproval.status).toBe(409);
   expect(await blockedApproval.json()).toMatchObject({ code: "PrescriptionSafetyBlockedError" });
 
-  expect(
-    (
-      await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
-        expectedUpdatedAt: api.consultation.updatedAt,
-        reasonForEncounter: "Avaliar crise asmática.",
-      })
-    ).status,
-  ).toBe(200);
-  const viewer = {
+  await api.updateConsultation(api.consultation, {
+    reasonForEncounter: "Avaliar crise asmática.",
+  });
+  const viewerCookie = await api.createSession({
     name: "Leitor sintético",
     role: "viewer",
     email: "rx-viewer@example.invalid",
     password: "SYNTHETIC_RX_VIEWER_PASSWORD",
-  };
-  expect((await api.adminSend("/api/users", "POST", viewer)).status).toBe(201);
-  const viewerLogin = await api.adminSend(
-    "/api/auth/sign-in/password",
-    "POST",
-    { email: viewer.email, password: viewer.password },
-    "",
-  );
-  expect(viewerLogin.status).toBe(200);
-  const viewerCookie = viewerLogin.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  const viewerResponse = await fetch(api.origin + api.path + "/rx/approve", {
-    method: "POST",
-    headers: { origin: api.origin, cookie: viewerCookie, "content-type": "application/json" },
-    body: JSON.stringify({}),
   });
+  const viewerSend = api.withCookie(viewerCookie);
+  const viewerResponse = await viewerSend(api.path + "/rx/approve", "POST", {});
   expect(viewerResponse.status).toBe(403);
   for (const send of [api.adminSend, api.send]) {
     const response = await send(api.path + "/rx/propose", "POST", {});
     expect(response.status).toBe(200);
-    const [regimen] = Schema.decodeUnknownSync(Schema.Array(PrescriptionProposal))(
-      await response.json(),
-    );
+    const [regimen] = rxProposalsFrom(await response.json());
     expect(regimen).toMatchObject({
       blocked: false,
       medications: [{ dcb: "sulfato de salbutamol" }, { dcb: "prednisona", conditional: true }],
@@ -2094,27 +1914,19 @@ test("Rx uses the current renal result and reviewed pregnancy, and rejects newly
   const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(
     await (await register(demographics.dateOfBirth)).json(),
   );
-  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-    await (
-      await api.send("/api/consultations/start", "POST", {
-        aiPreference: "informed",
-        patientId: patient.id,
-      })
-    ).json(),
-  );
+  const consultation = await api.startConsultation(patient.id);
   const encounter = "/api/consultations/" + consultation.id;
   const rx = "/api/encounters/" + consultation.id + "/rx";
   let revision = consultation.updatedAt;
   async function update(fields: Record<string, unknown>) {
-    const response = await api.send(encounter, "PATCH", { ...fields, expectedUpdatedAt: revision });
-    expect(response.status).toBe(200);
-    revision = Schema.decodeUnknownSync(consultationOutputSchema)(await response.json())
-      .consultation.updatedAt;
+    const response = await api.updateConsultation(
+      { id: consultation.id, updatedAt: revision },
+      fields,
+    );
+    revision = consultationFrom(await response.json()).consultation.updatedAt;
   }
   async function currentReview() {
-    return Schema.decodeUnknownSync(consultationOutputSchema)(
-      await (await api.send(encounter)).json(),
-    ).consultation.clinicalReview;
+    return consultationFrom(await (await api.send(encounter)).json()).consultation.clinicalReview;
   }
   await update({ clinicalReview: { pregnancy: "absent" } });
   await update({ title: "Revisão sintética" });
@@ -2295,14 +2107,9 @@ test("calculator discovery is private, persistent, independent of provider setti
     ).status,
   ).toBe(200);
   expect(await (await api.send(url)).json()).toEqual({ enabled: true, excludedIds: ["curb-65"] });
-  expect(
-    (
-      await api.send("/api/consultations/" + api.consultation.id, "PATCH", {
-        expectedUpdatedAt: api.consultation.updatedAt,
-        reasonForEncounter: "Pneumonia. Avaliar CURB-65.",
-      })
-    ).status,
-  ).toBe(200);
+  await api.updateConsultation(api.consultation, {
+    reasonForEncounter: "Pneumonia. Avaliar CURB-65.",
+  });
   const discovered = await api.send(api.path + "/scores/propose", "POST", {});
   expect(discovered.status).toBe(200);
   expect(await discovered.json()).toEqual([]);
@@ -2320,12 +2127,7 @@ test("calculator discovery is private, persistent, independent of provider setti
     calculatorId: "curb-65",
   });
   expect(explicit.status).toBe(200);
-  expect(
-    String(
-      Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(await explicit.json())[0]
-        ?.calculatorId,
-    ),
-  ).toEqual("curb-65");
+  expect(String(scoreProposalsFrom(await explicit.json())[0]?.calculatorId)).toEqual("curb-65");
   expect(model.doGenerateCalls).toHaveLength(1);
   expect(
     await (await api.send(url, "PATCH", { calculatorId: "curb-65", enabled: true })).json(),
@@ -2361,9 +2163,7 @@ test("the integrated score reader keeps a censored result visible but does not s
       calculatorId: "curb-65",
     });
     expect(response.status).toBe(200);
-    const [proposal] = Schema.decodeUnknownSync(Schema.Array(ScoreProposalCard))(
-      await response.json(),
-    );
+    const [proposal] = scoreProposalsFrom(await response.json());
     return proposal?.fields.urea;
   };
   const early = await record("2025-08-01", 7);
@@ -2379,8 +2179,11 @@ test("the integrated score reader keeps a censored result visible but does not s
 
 test("versioned clinical library reviews require explicit human act, preserve prior versions, enforce RBAC, and keep consultative Rx protocols ineligible", async () => {
   const api = await setup();
-  const listReviews = async (query = "") => {
-    const res = await api.send(`/api/library/clinical-reviews${query}`);
+  const reviewsPath = "/api/library/clinical-reviews";
+  const qtc = { itemKind: "medcalc", itemId: "qtc" } as const;
+  const qtcReviewsPath = reviewsPath + "?itemKind=medcalc&itemId=qtc";
+  const listQtcReviews = async () => {
+    const res = await api.send(qtcReviewsPath);
     expect(res.status).toBe(200);
     return Schema.decodeUnknownSync(
       Schema.Struct({ reviews: Schema.Array(clinicalLibraryReviewSchema) }),
@@ -2388,12 +2191,11 @@ test("versioned clinical library reviews require explicit human act, preserve pr
   };
 
   // Default: zero reviews -> effective status is pending with humanReviewConfirmed=false
-  const initial = await listReviews("?itemKind=medcalc&itemId=qtc");
+  const initial = await listQtcReviews();
   expect(initial).toEqual([]);
   expect(
     resolveVersionedLibraryReview(initial, {
-      itemKind: "medcalc",
-      itemId: "qtc",
+      ...qtc,
       currentVersion: "1.1.0",
     }),
   ).toMatchObject({
@@ -2403,108 +2205,43 @@ test("versioned clinical library reviews require explicit human act, preserve pr
     humanReviewConfirmed: false,
   });
 
-  // Rejects approval without explicit human confirmation
-  expect(
-    (
-      await api.send("/api/library/clinical-reviews", "POST", {
-        itemKind: "medcalc",
-        itemId: "qtc",
-        itemVersion: "1.1.0",
-        status: "approved",
-        humanReviewConfirmed: false,
-      })
-    ).status,
-  ).toBe(400);
-
-  // Rejects limited without divergenceReason
-  expect(
-    (
-      await api.send("/api/library/clinical-reviews", "POST", {
-        itemKind: "medcalc",
-        itemId: "qtc",
-        itemVersion: "1.1.0",
-        status: "limited",
-        humanReviewConfirmed: true,
-      })
-    ).status,
-  ).toBe(400);
-
-  // Rejects pending status with humanReviewConfirmed === true
-  expect(
-    (
-      await api.send("/api/library/clinical-reviews", "POST", {
-        itemKind: "medcalc",
-        itemId: "qtc",
-        itemVersion: "1.1.0",
-        status: "pending",
-        humanReviewConfirmed: true,
-      })
-    ).status,
-  ).toBe(400);
-
-  // Rejects non-ISO sourceCheckedAt and validUntil earlier than sourceCheckedAt
-  expect(
-    (
-      await api.send("/api/library/clinical-reviews", "POST", {
-        itemKind: "medcalc",
-        itemId: "qtc",
-        itemVersion: "1.1.0",
-        status: "approved",
-        humanReviewConfirmed: true,
-        sourceCheckedAt: "26/12/2026",
-      })
-    ).status,
-  ).toBe(400);
-  expect(
-    (
-      await api.send("/api/library/clinical-reviews", "POST", {
-        itemKind: "medcalc",
-        itemId: "qtc",
-        itemVersion: "1.1.0",
-        status: "approved",
-        humanReviewConfirmed: true,
-        sourceCheckedAt: "2026-12-26",
-        validUntil: "2026-12-20",
-      })
-    ).status,
-  ).toBe(400);
-
-  // Rejects mismatched associatedCalculation version
-  expect(
-    (
-      await api.send("/api/library/clinical-reviews", "POST", {
-        itemKind: "medcalc",
-        itemId: "qtc",
-        itemVersion: "1.1.0",
-        status: "approved",
-        humanReviewConfirmed: true,
-        associatedCalculation: {
-          calculatorId: "qtc",
-          calculatorVersion: "0.0.1-stale",
-        },
-      })
-    ).status,
-  ).toBe(400);
-
-  // Rejects unknown calculator / protocol IDs
-  expect(
-    (
-      await api.send("/api/library/clinical-reviews", "POST", {
-        itemKind: "medcalc",
-        itemId: "inexistente",
-        itemVersion: "1.0.0",
-        status: "pending",
-      })
-    ).status,
-  ).toBe(404);
+  const review = (changes: Record<string, unknown>, send = api.send) =>
+    send(reviewsPath, "POST", {
+      ...qtc,
+      itemVersion: "1.1.0",
+      status: "approved",
+      humanReviewConfirmed: true,
+      ...changes,
+    });
+  const invalidReviews = [
+    { reason: "approval without human confirmation", changes: { humanReviewConfirmed: false } },
+    { reason: "limited review without a divergence reason", changes: { status: "limited" } },
+    { reason: "pending review with human confirmation", changes: { status: "pending" } },
+    { reason: "non-ISO source date", changes: { sourceCheckedAt: "26/12/2026" } },
+    {
+      reason: "validity ending before source check",
+      changes: { sourceCheckedAt: "2026-12-26", validUntil: "2026-12-20" },
+    },
+    {
+      reason: "mismatched associated calculation version",
+      changes: { associatedCalculation: { calculatorId: "qtc", calculatorVersion: "0.0.1-stale" } },
+    },
+  ];
+  for (const { reason, changes } of invalidReviews) {
+    expect((await review(changes)).status, reason).toBe(400);
+  }
+  const unknown = await api.send(reviewsPath, "POST", {
+    itemKind: "medcalc",
+    itemId: "inexistente",
+    itemVersion: "1.0.0",
+    status: "pending",
+  });
+  expect(unknown.status).toBe(404);
 
   // Record prior version 1.0.0 as limited with divergence reason + associated calculation + temporal provenance
-  const v100Res = await api.send("/api/library/clinical-reviews", "POST", {
-    itemKind: "medcalc",
-    itemId: "qtc",
+  const v100Res = await review({
     itemVersion: "1.0.0",
     status: "limited",
-    humanReviewConfirmed: true,
     divergenceReason: "Divergência SBC 450/470 ms vs AHA 470/480 ms documentada para conferência.",
     associatedCalculation: {
       calculatorId: "qtc",
@@ -2518,12 +2255,7 @@ test("versioned clinical library reviews require explicit human act, preserve pr
   expect(v100Res.status).toBe(201);
 
   // Record current version 1.1.0 as approved with explicit human confirmation
-  const v110Res = await api.send("/api/library/clinical-reviews", "POST", {
-    itemKind: "medcalc",
-    itemId: "qtc",
-    itemVersion: "1.1.0",
-    status: "approved",
-    humanReviewConfirmed: true,
+  const v110Res = await review({
     associatedCalculation: {
       calculatorId: "qtc",
       calculatorVersion: "1.1.0",
@@ -2533,11 +2265,10 @@ test("versioned clinical library reviews require explicit human act, preserve pr
   });
   expect(v110Res.status).toBe(201);
 
-  const allQtc = await listReviews("?itemKind=medcalc&itemId=qtc");
+  const allQtc = await listQtcReviews();
   expect(allQtc).toHaveLength(2);
   const forCurrent = resolveVersionedLibraryReview(allQtc, {
-    itemKind: "medcalc",
-    itemId: "qtc",
+    ...qtc,
     currentVersion: "1.1.0",
   });
   expect(forCurrent.effectiveStatus).toBe("approved");
@@ -2546,8 +2277,7 @@ test("versioned clinical library reviews require explicit human act, preserve pr
 
   // A future version 1.2.0 automatically falls back to pending without inheriting 1.1.0 approval
   const forFuture = resolveVersionedLibraryReview(allQtc, {
-    itemKind: "medcalc",
-    itemId: "qtc",
+    ...qtc,
     currentVersion: "1.2.0",
   });
   expect(forFuture.effectiveStatus).toBe("pending");
@@ -2555,7 +2285,7 @@ test("versioned clinical library reviews require explicit human act, preserve pr
   expect(forFuture.priorVersions.map((r) => r.itemVersion).toSorted()).toEqual(["1.0.0", "1.1.0"]);
 
   // Consultative Rx reference protocol review preserves issuanceEligible === false
-  const refReviewRes = await api.send("/api/library/clinical-reviews", "POST", {
+  const refReviewRes = await api.send(reviewsPath, "POST", {
     itemKind: "rx_protocol",
     itemId: "ref-anafilaxia",
     itemVersion: "reference-v1",
@@ -2567,45 +2297,13 @@ test("versioned clinical library reviews require explicit human act, preserve pr
   expect(getProtocol("ref-anafilaxia")?.issuanceEligible).toBe(false);
 
   // Viewer cannot write clinical library reviews (403) but can read them (200)
-  const viewer = {
+  const viewerCookie = await api.createSession({
     name: "Observador Biblioteca",
     role: "viewer",
     email: "viewer-library@example.invalid",
     password: "SYNTHETIC_LIBRARY_VIEWER_PASSWORD",
-  };
-  expect((await api.adminSend("/api/users", "POST", viewer)).status).toBe(201);
-  const viewerLogin = await api.adminSend(
-    "/api/auth/sign-in/password",
-    "POST",
-    { email: viewer.email, password: viewer.password },
-    "",
-  );
-  expect(viewerLogin.status).toBe(200);
-  const viewerCookie = viewerLogin.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
-  expect(
-    (
-      await fetch(api.origin + "/api/library/clinical-reviews?itemKind=medcalc&itemId=qtc", {
-        method: "GET",
-        headers: { origin: api.origin, cookie: viewerCookie },
-      })
-    ).status,
-  ).toBe(200);
-  expect(
-    (
-      await fetch(api.origin + "/api/library/clinical-reviews", {
-        method: "POST",
-        headers: { origin: api.origin, cookie: viewerCookie, "content-type": "application/json" },
-        body: JSON.stringify({
-          itemKind: "medcalc",
-          itemId: "qtc",
-          itemVersion: "1.1.0",
-          status: "approved",
-          humanReviewConfirmed: true,
-        }),
-      })
-    ).status,
-  ).toBe(403);
+  });
+  const viewerSend = api.withCookie(viewerCookie);
+  expect((await viewerSend(qtcReviewsPath)).status).toBe(200);
+  expect((await review({}, viewerSend)).status).toBe(403);
 }, 30_000);

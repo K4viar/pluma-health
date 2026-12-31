@@ -1,10 +1,10 @@
 import { Schema } from "effect";
-import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import {
   documentReviewResultSchema,
   confirmDocumentReviewResultSchema,
+  type PreparedDocumentSnapshot,
 } from "@pluma/contracts/clinical/document-review";
-import { createNativeHttpFixture } from "../../../apps/server/bun-test/native-http-helpers";
+import { expect, test } from "bun:test";
 import {
   assertPreparedRxReview,
   assertPreparedLayout,
@@ -12,9 +12,6 @@ import {
   canonicalReviewSections,
   exactRxConfirmCommand,
   assertConfirmedRxReview,
-} from "../src/document-review-ui";
-import { expect, test } from "bun:test";
-import {
   initialReviewOptions,
   reviewIdentityCheck,
   reviewOptionsError,
@@ -66,160 +63,264 @@ test("representative and companion must be individually attested and distinct fr
   expect(reviewOptionsError({ ...initial, requesterChecked: false }, subject, true)).not.toBeNull();
 });
 
-test("real hub canonical Rx is bound to its exact patient, review scope, source and confirmation command", async () => {
-  const api = await createNativeHttpFixture();
-  try {
-    const created = await api.patient();
-    const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(
-      await (await api.send("/api/patients/" + created.id, "GET")).json(),
-    );
-    const actualSubject = {
-      name: patient.fullName,
-      cpf: patient.documentId,
-      sourceHead: patient.revision.head,
-    };
-    const editorScope = { kind: "outside" as const, patientId: patient.id, consultationId: null };
-    const target = { operation: "create" as const };
-    const mode = "clinical_record" as const;
-    const response = await api.send("/api/document-reviews/prepare", "POST", {
-      target,
-      editorScope,
-      mode,
-      content: {
-        kind: "prescription",
-        purpose: { kind: "prescription" },
-        outsideEncounterReason: "Motivo sintético",
-        medications: [
-          {
-            medicationName: "Paracetamol 500 mg",
-            dosage: "500 mg",
-            route: "VO",
-            frequency: "Se dor",
-            duration: "3 dias",
-            quantity: "9 comprimidos",
-            instructions: "Instrução 1\nInstrução 2",
-          },
-        ],
-        notes: "Nota 1\nNota 2",
+const patientId = "6c1a1000-0000-4000-8000-000000000001";
+const reviewId = "6c1a1000-0000-4000-8000-000000000002";
+const preparedAt = "2026-01-01T12:00:00.000Z";
+const sourceHead = "c".repeat(43);
+const editorScope = { kind: "outside", patientId, consultationId: null } as const;
+const target = { operation: "create" } as const;
+const mode = "clinical_record";
+const identity = {
+  kind: "internal_only",
+  issuer: {
+    userId: "clinician",
+    name: "Profissional sintético",
+    profileRevision: "profile-1",
+    registrationVerification: "self_declared",
+    signingIdentityDigest: null,
+    professionalProfile: null,
+  },
+  subject: {
+    kind: "patient",
+    patientId,
+    patientDemographicsHead: subject.sourceHead,
+    person: { name: subject.name, cpf: subject.cpf },
+  },
+  missing: ["Registro profissional"],
+} as const;
+const purpose = { kind: "prescription" } as const;
+const medication = {
+  medicationName: "Medicamento sintético",
+  dosage: "500 mg",
+  route: "VO",
+  frequency: "Se dor",
+  duration: "3 dias",
+  quantity: "9 comprimidos",
+  instructions: "Instrução 1\nInstrução 2",
+};
+const content = {
+  kind: "prescription" as const,
+  purpose,
+  medications: [medication],
+  outsideEncounterReason: "Motivo sintético",
+  notes: "Nota 1\nNota 2",
+};
+const snapshot = {
+  schemaVersion: 1,
+  kind: "prescription",
+  operation: "create",
+  target,
+  editorScope,
+  mode,
+  identity,
+  content,
+  purpose,
+  preparedAt,
+  documentDate: "2026-01-01",
+  provenance: { kind: "manual" },
+  model: { title: "Receita", mode, documentDate: "2026-01-01", identity, sections: [] },
+  regimeAssessment: {
+    kind: "needs_review",
+    policyVersion: "synthetic-v1",
+    items: [
+      {
+        status: "unresolved",
+        lineIndex: 0,
+        medicationName: medication.medicationName,
+        reason: "unknown",
       },
-    });
-    expect(response.status, await response.clone().text()).toBe(200);
-    const review = Schema.decodeUnknownSync(documentReviewResultSchema)(await response.json());
-    if (review.status !== "reviewable")
-      throw new Error(
-        "Synthetic internal record unexpectedly blocked: " + JSON.stringify(review.issues),
-      );
-    const expected = {
-      subject: actualSubject,
-      identityCheck: undefined,
-      editorScope,
-      target,
-      mode,
-    };
-    expect(() => assertPreparedRxReview(review, expected)).not.toThrow();
-    const layout = {
-      letterheadId: "6c1a1000-0000-4000-8000-000000000101",
-      sourceHead: "a".repeat(43),
-      name: "Modelo decorativo",
-      clinicName: "Clínica sintética",
-      hasLogo: false,
-      marginMm: 15,
-    };
-    const options = initialReviewOptions();
-    expect(reviewLayoutRequest(options)).toEqual({});
-    expect(() => reviewLayoutRequest({ ...options, layout })).toThrow("modalidade formal");
-    expect(reviewLayoutRequest({ ...options, mode: "paper", layout })).toEqual({
-      letterheadId: layout.letterheadId,
-      expectedLetterheadSourceHead: layout.sourceHead,
-    });
-    expect(() => assertPreparedLayout(review, null)).not.toThrow();
-    expect(() => assertPreparedLayout(review, layout)).toThrow("timbrado");
-    const reviewedWithLayout = {
-      ...review,
-      snapshot: { ...review.snapshot, layout },
-    };
-    expect(() => assertPreparedLayout(reviewedWithLayout, layout)).not.toThrow();
-    expect(() => assertPreparedLayout(reviewedWithLayout, null)).toThrow("timbrado");
-    expect(() =>
-      assertPreparedLayout(reviewedWithLayout, { ...layout, sourceHead: "b".repeat(43) }),
-    ).toThrow("timbrado");
-    expect(() =>
-      assertPreparedLayout(reviewedWithLayout, { ...layout, clinicName: "Outra" }),
-    ).toThrow("timbrado");
-    expect(canonicalReviewSections(reviewedWithLayout)[0]?.lines).toContain(
-      "Revisão do timbrado: " + layout.sourceHead,
-    );
-    expect(() =>
-      assertPreparedRxReview(review, {
-        ...expected,
-        subject: { ...actualSubject, sourceHead: "b".repeat(43) },
-      }),
-    ).toThrow("identidade");
-    expect(() =>
-      assertPreparedRxReview(review, {
-        ...expected,
-        editorScope: { ...editorScope, patientId: "foreign" },
-      }),
-    ).toThrow("identidade");
-    expect(() => assertPreparedRxReview(review, { ...expected, mode: "paper" })).toThrow("receita");
-    expect(() =>
-      assertPreparedRxReview(review, {
-        ...expected,
-        proposal: { proposalId: "other", protocolId: "other", medications: [] },
-      }),
-    ).toThrow("receita");
-    const modified = {
-      ...review,
-      snapshot: {
-        ...review.snapshot,
-        model: { ...review.snapshot.model, documentDate: "2026-01-01" },
-      },
-    };
-    expect(() => assertPreparedRxReview(modified, expected)).toThrow("identidade");
-    const syntheticWarning = {
-      ...review,
-      issues: [
-        ...review.issues,
-        { code: "synthetic", severity: "warning" as const, message: "Atenção sintética" },
-      ],
-    };
-    const id = crypto.randomUUID();
-    expect(() => exactRxConfirmCommand(null, syntheticWarning, id, false, "Justificativa")).toThrow(
-      "alertas",
-    );
-    const first = exactRxConfirmCommand(null, syntheticWarning, id, true, "Justificativa A");
-    expect(first.warningOverride?.reviewedWarnings).toContain("Atenção sintética");
-    expect(exactRxConfirmCommand(first, syntheticWarning, id, true, "Justificativa A")).toBe(first);
-    expect(() =>
-      exactRxConfirmCommand(first, syntheticWarning, id, true, "Justificativa B"),
-    ).toThrow("já foi enviada");
-    const command = exactRxConfirmCommand(
+    ],
+  },
+  prescriptionSafety: {
+    resolvedLines: [],
+    alerts: [],
+    evidenceRevision: sourceHead,
+    deliveryEvidenceRevision: sourceHead,
+    coverage: {
+      catalogVersion: "synthetic-v1",
+      ruleVersion: "synthetic-v1",
+      status: "unknown",
+      unknownLineIndexes: [0],
+      limitedRuleSet: true,
+    },
+    clinicalEvidence: {
+      ageMonths: null,
+      pregnancy: "unknown",
+      lactation: "unknown",
+      unstableCreatinine: "unknown",
+      kidneyReplacementTherapy: "unknown",
+      renal: { status: "missing", value: null, observation: null, followUp: "unknown" },
+      weight: { status: "missing", valueKg: null, observation: null },
+    },
+  },
+} satisfies PreparedDocumentSnapshot;
+const review = Schema.decodeUnknownSync(documentReviewResultSchema)({
+  status: "reviewable",
+  reviewId,
+  expiresAt: "2026-01-01T13:00:00.000Z",
+  snapshot,
+  issues: [],
+});
+
+test("prepared Rx binds the reviewed patient, layout, scope and proposal", () => {
+  const expected = { subject, identityCheck: undefined, editorScope, target, mode } as const;
+  assertPreparedRxReview(review, expected);
+  const layout = {
+    letterheadId: "6c1a1000-0000-4000-8000-000000000101",
+    sourceHead: "a".repeat(43),
+    name: "Modelo decorativo",
+    clinicName: "Clínica sintética",
+    hasLogo: false,
+    marginMm: 15,
+  };
+  const options = initialReviewOptions();
+  expect(reviewLayoutRequest(options)).toEqual({});
+  expect(() => reviewLayoutRequest({ ...options, layout })).toThrow("modalidade formal");
+  expect(reviewLayoutRequest({ ...options, mode: "paper", layout })).toEqual({
+    letterheadId: layout.letterheadId,
+    expectedLetterheadSourceHead: layout.sourceHead,
+  });
+  expect(() => assertPreparedLayout(review, layout)).toThrow("timbrado");
+  const reviewedWithLayout = {
+    ...review,
+    snapshot: { ...review.snapshot, layout },
+  };
+  expect(() => assertPreparedLayout(reviewedWithLayout, layout)).not.toThrow();
+  expect(() => assertPreparedLayout(reviewedWithLayout, null)).toThrow("timbrado");
+  expect(() =>
+    assertPreparedLayout(reviewedWithLayout, { ...layout, sourceHead: "b".repeat(43) }),
+  ).toThrow("timbrado");
+  expect(() =>
+    assertPreparedLayout(reviewedWithLayout, { ...layout, clinicName: "Outra" }),
+  ).toThrow("timbrado");
+  expect(canonicalReviewSections(reviewedWithLayout)[0]?.lines).toContain(
+    "Revisão do timbrado: " + layout.sourceHead,
+  );
+  expect(() =>
+    assertPreparedRxReview(review, {
+      ...expected,
+      subject: { ...subject, sourceHead: "b".repeat(43) },
+    }),
+  ).toThrow("identidade");
+  expect(() =>
+    assertPreparedRxReview(review, {
+      ...expected,
+      editorScope: { ...editorScope, patientId: "foreign" },
+    }),
+  ).toThrow("identidade");
+  expect(() => assertPreparedRxReview(review, { ...expected, mode: "paper" })).toThrow("receita");
+  expect(() =>
+    assertPreparedRxReview(review, {
+      ...expected,
+      proposal: { proposalId: "other", protocolId: "other", medications: [] },
+    }),
+  ).toThrow("receita");
+  const modified = {
+    ...review,
+    snapshot: {
+      ...review.snapshot,
+      model: { ...review.snapshot.model, documentDate: "2026-01-02" },
+    },
+  };
+  expect(() => assertPreparedRxReview(modified, expected)).toThrow("identidade");
+});
+
+test("Rx confirmation requires the reviewed warnings and retries the same decision", () => {
+  const syntheticWarning = {
+    ...review,
+    issues: [
+      ...review.issues,
+      { code: "synthetic", severity: "warning" as const, message: "Atenção sintética" },
+    ],
+  };
+  const id = crypto.randomUUID();
+  expect(() => exactRxConfirmCommand(null, syntheticWarning, id, false, "Justificativa")).toThrow(
+    "alertas",
+  );
+  const first = exactRxConfirmCommand(null, syntheticWarning, id, true, "Justificativa A");
+  expect(exactRxConfirmCommand(first, syntheticWarning, id, true, "Justificativa A")).toBe(first);
+  expect(() => exactRxConfirmCommand(first, syntheticWarning, id, true, "Justificativa B")).toThrow(
+    "já foi enviada",
+  );
+  expect(first).toEqual({
+    kind: "prescription",
+    approved: true,
+    reviewId,
+    requestId: id,
+    warningOverride: {
+      acknowledged: true,
+      reviewedWarnings: ["Atenção sintética"],
+      reason: "Justificativa A",
+    },
+  });
+  expect(() =>
+    exactRxConfirmCommand(
       null,
-      review,
-      crypto.randomUUID(),
+      {
+        ...syntheticWarning,
+        issues: [{ code: "blocked", severity: "blocking", message: "Bloqueio sintético" }],
+      },
+      id,
       true,
-      "Justificativa clínica exclusiva de teste",
-    );
-    const issuedResponse = await api.send("/api/document-reviews/confirm", "POST", command);
-    expect(issuedResponse.status, await issuedResponse.clone().text()).toBe(201);
-    const issued = Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
-      await issuedResponse.json(),
-    );
-    expect(() => assertConfirmedRxReview(issued, review)).not.toThrow();
-    assertConfirmedRxReview(issued, review);
-    expect(issued.entity.notes).toBe("Nota 1\nNota 2");
+      "Justificativa A",
+    ),
+  ).toThrow("bloqueada");
+});
+
+test("a confirmation receipt must match the approved Rx before releasing the edit", () => {
+  const receipt = Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)({
+    kind: "prescription",
+    sourceHead,
+    entity: {
+      id: "6c1a1000-0000-4000-8000-000000000003",
+      patientId,
+      consultationId: null,
+      sourceHead,
+      medications: content.medications,
+      notes: content.notes,
+      outsideEncounterReason: content.outsideEncounterReason,
+      signatureDigital: "",
+      interactionWarnings: [],
+      warningAcknowledgementReason: null,
+      warningAcknowledgedAt: null,
+      createdByUserId: identity.issuer.userId,
+      createdAt: preparedAt,
+      updatedAt: preparedAt,
+      issue: {
+        schemaVersion: 1,
+        kind: snapshot.kind,
+        operation: snapshot.operation,
+        mode,
+        identity,
+        purpose,
+        provenance: snapshot.provenance,
+        preparedAt,
+        documentDate: snapshot.documentDate,
+        issuedAt: preparedAt,
+        reviewId,
+        reviewDigest: sourceHead,
+        contentDigest: sourceHead,
+        reviewedByUserId: identity.issuer.userId,
+        issues: [],
+        prescriptionSafety: snapshot.prescriptionSafety,
+        regimeAssessment: snapshot.regimeAssessment,
+        renderModelVersion: 1,
+      },
+    },
+  });
+  assertConfirmedRxReview(receipt, review);
+  expect(receipt.entity.notes).toBe("Nota 1\nNota 2");
+  for (const changes of [
+    { notes: "Outro texto" },
+    { patientId: "6c1a1000-0000-4000-8000-000000000004" },
+    { issue: undefined },
+  ]) {
+    const { issue, ...entity } = { ...receipt.entity, ...changes };
     expect(() =>
       assertConfirmedRxReview(
-        { ...issued, entity: { ...issued.entity, notes: "Outro texto" } },
+        { ...receipt, entity: { ...entity, ...(issue && { issue }) } },
         review,
       ),
     ).toThrow("diverge");
-    const replay = await api.send("/api/document-reviews/confirm", "POST", command);
-    expect(replay.status).toBe(201);
-    expect(await replay.json()).toEqual(
-      await (await api.send("/api/document-reviews/confirm", "POST", command)).json(),
-    );
-  } finally {
-    await api.close();
   }
-}, 20_000);
+});

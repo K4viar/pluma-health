@@ -73,14 +73,10 @@ test("patients, groups, operational tasks, alerts, and reversible trash use the 
     expect(filteredWithCompleteness.completeness).toEqual(standaloneCompleteness);
     const reason = "Cadastro sintético duplicado";
     await json(api, `/api/patients/${patient.id}/archive`, "POST", { reason });
-    expect(
-      (
-        await api.send(profile, "PUT", {
-          expectedUpdatedAt: initialVersion,
-          familyHistory: "Desatualizada",
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, profile, "PUT", {
+      expectedUpdatedAt: initialVersion,
+      familyHistory: "Desatualizada",
+    });
     await json(api, profile, "PUT", {
       expectedUpdatedAt: (await json(api, profile)).profile.updatedAt,
       consentNotes: "Conferido",
@@ -314,9 +310,9 @@ test("patient filters follow current links and suppress reassigned or deleted au
     const reason = "Arquivamento sintético";
     await json(api, `/api/patients/${a.id}/archive`, "POST", { reason });
     expect((await pending(a.id)).items).toEqual([]);
-    expect(
-      (await api.send(`/api/pending-items/${consultation.id}`, "PATCH", { status: "done" })).status,
-    ).toBe(404);
+    await api.expectStatus(404, `/api/pending-items/${consultation.id}`, "PATCH", {
+      status: "done",
+    });
     await json(api, "/api/trash/restore", "POST", { entityType: "patient", entityId: a.id });
 
     const itemPath = `/api/pending-items/${consultation.id}`;
@@ -324,7 +320,7 @@ test("patient filters follow current links and suppress reassigned or deleted au
     expect((await pending(a.id)).items).toEqual([]);
     expect((await pending(b.id)).items).toMatchObject([{ id: consultation.id, patientId: b.id }]);
     await json(api, itemPath, "DELETE", { reason: "Remoção sintética" });
-    expect((await api.send(itemPath, "PATCH", { status: "open" })).status).toBe(404);
+    await api.expectStatus(404, itemPath, "PATCH", { status: "open" });
     expect((await pending(a.id)).items).toEqual([]);
     expect((await pending(b.id)).items).toEqual([]);
     expect((await json(api, "/api/pending-items")).items).toMatchObject([{ id: appointment.id }]);
@@ -409,14 +405,10 @@ test("organization trash restores each supported clinical record and retains the
     );
     const actor = { id, name, role };
     const before = await inVault(api, (vault) => vault.verify().facts);
-    expect(
-      (
-        await api.send("/api/trash/restore", "POST", {
-          entityType: "encounterDocument",
-          entityId: document.id,
-        })
-      ).status,
-    ).toBe(404);
+    await api.expectStatus(404, "/api/trash/restore", "POST", {
+      entityType: "encounterDocument",
+      entityId: document.id,
+    });
     for (const [entityType, entityId] of [rows[1], rows[0], ...rows.slice(2)]) {
       await json(api, "/api/trash/restore", "POST", { entityType, entityId });
       await api.runtime.runPromise(
@@ -560,13 +552,9 @@ test("integration credentials stay private and anonymized exports omit patient i
       calendarId: "private-calendar@example.invalid",
       direction: "bidirectional_busy_only",
     };
-    expect(
-      (await api.send(calendar, "PUT", { ...calendarData, syncBusyBlocksOnly: false })).status,
-    ).toBe(400);
-    expect(
-      (await api.send(calendar, "PUT", { ...calendarData, syncBusyBlocksOnly: true })).status,
-    ).toBe(409);
-    expect((await api.send(calendar + "/connect", "POST")).status).toBe(503);
+    await api.expectStatus(400, calendar, "PUT", { ...calendarData, syncBusyBlocksOnly: false });
+    await api.expectStatus(409, calendar, "PUT", { ...calendarData, syncBusyBlocksOnly: true });
+    await api.expectStatus(503, calendar + "/connect", "POST");
     expect(await json(api, calendar)).toMatchObject({
       configured: false,
       status: "disconnected",
@@ -599,13 +587,12 @@ test("integration credentials stay private and anonymized exports omit patient i
     });
     const exportPath = `/api/exports/patients/${patient.id}/anonymized-case`;
     expect((await api.send(exportPath, "GET")).ok).toBe(false);
-    expect((await api.send(exportPath, "POST", {})).status).toBe(400);
+    await api.expectStatus(400, exportPath, "POST", {});
     await json(api, "/api/settings/ai", "PUT", { deidentifier: { kind: "openmed_pii" } });
     detectorAvailable = false;
-    expect(
-      (await api.send(exportPath, "POST", { confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA" }))
-        .status,
-    ).toBe(409);
+    await api.expectStatus(409, exportPath, "POST", {
+      confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+    });
     detectorAvailable = true;
     const exported = await json(api, exportPath, "POST", {
       confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",

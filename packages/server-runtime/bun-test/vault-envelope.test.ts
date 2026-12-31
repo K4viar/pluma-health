@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
 import { readNativePatient } from "@pluma/projections/patient";
@@ -18,13 +17,17 @@ import { VaultManager, readVaultMeta, vaultMetaPath, writeVaultMetaAtomic } from
 import type { OsKeyringAdapter } from "../src/vault";
 import { VaultLifecycleError } from "@pluma/contracts/vault";
 
-const directories: string[] = [];
+import { runtimeFixtures } from "./helpers";
+
+const fixtures = runtimeFixtures();
 const managers: VaultManager[] = [];
 
-afterEach(() => {
-  for (const manager of managers.splice(0)) manager.lock();
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
+afterEach(async () => {
+  try {
+    for (const manager of managers.splice(0)) manager.lock();
+  } finally {
+    await fixtures.cleanup();
+  }
 });
 
 function createMemoryOsKeyring(available = true): {
@@ -67,9 +70,7 @@ function createMemoryOsKeyring(available = true): {
 }
 
 function makeWorkspace(osAvailable = true) {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-vault-envelope-"));
-  directories.push(directory);
-  const vaultPath = join(directory, "clinic.plumavault");
+  const { directory, path: vaultPath } = fixtures.location("pluma-vault-envelope-");
   const keyring = createMemoryOsKeyring(osAvailable);
   const manager = new VaultManager(vaultPath, { osKeyring: keyring.adapter });
   managers.push(manager);
@@ -272,10 +273,9 @@ test("rotations keep VMK, erase old envelopes and exported backup restores clean
     }
   }
 
-  const workDir = mkdtempSync(join(tmpdir(), "pluma-backup-work-"));
-  const backupDir = mkdtempSync(join(tmpdir(), "pluma-backup-out-"));
-  const cleanRestoreDir = mkdtempSync(join(tmpdir(), "pluma-backup-clean-restore-"));
-  directories.push(workDir, backupDir, cleanRestoreDir);
+  const workDir = fixtures.tempDir("pluma-backup-work-");
+  const backupDir = fixtures.tempDir("pluma-backup-out-");
+  const cleanRestoreDir = fixtures.tempDir("pluma-backup-clean-restore-");
 
   const snapshot = await publishSnapshot(byOs.vault, workDir, backupDir);
   manager.lock();

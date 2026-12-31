@@ -23,7 +23,7 @@ function isAlreadyLockedError(error: unknown): boolean {
  * Registra falha de bloqueio mesmo quando o Shell desmonta durante
  * pausePrivateAccess() e remonta após resumePrivateAccess().
  */
-export function reportLockError(kind: LockKind, error?: unknown): void {
+function reportLockError(kind: LockKind, error?: unknown): void {
   if (isAlreadyLockedError(error)) return;
   if (listeners.size > 0) {
     for (const listener of listeners) listener(kind);

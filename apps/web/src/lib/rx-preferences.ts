@@ -14,7 +14,7 @@ function decodeFavoriteIds(raw: string): readonly string[] {
   return [...new Set(decoded.map((item) => item.trim()).filter(Boolean))];
 }
 
-export function readFavoriteRxIds(): readonly string[] {
+function readFavoriteRxIds(): readonly string[] {
   if (typeof window === "undefined") return EMPTY_FAVORITES;
   let raw: string | null;
   try {
@@ -46,7 +46,7 @@ function subscribe(notify: () => void) {
   };
 }
 
-export function toggleFavoriteRxId(protocolId: string): readonly string[] {
+function toggleFavoriteRxId(protocolId: string): readonly string[] {
   const trimmed = protocolId.trim();
   const current = readFavoriteRxIds();
   if (!trimmed) return current;

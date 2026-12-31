@@ -121,18 +121,14 @@ test("large assistant turns append once, preserving legacy text, the last-12 pro
     expect(decodeThread(await (await api.send(path)).json()).messages).toEqual(expected);
     failResponse = false;
     duringModel = async () => {
-      expect((await api.send(path, "PATCH", { title: "Alterado durante a geração" })).status).toBe(
-        200,
-      );
+      await api.expectStatus(200, path, "PATCH", { title: "Alterado durante a geração" });
     };
-    expect(
-      (await api.send(path + "/messages", "POST", { content: "Contexto desatualizado" })).status,
-    ).toBe(409);
+    await api.expectStatus(409, path + "/messages", "POST", { content: "Contexto desatualizado" });
     duringModel = undefined;
     const renamed = await api.send(path, "PATCH", { title: "Título posterior" });
     expect(decodeThread(await renamed.json()).messages).toEqual(expected);
-    expect((await api.send(path, "DELETE")).status).toBe(200);
-    expect((await api.send(path)).status).toBe(404);
+    await api.expectStatus(200, path, "DELETE");
+    await api.expectStatus(404, path);
     const restored = await api.send(path + "/restore", "POST");
     expect(decodeThread(await restored.json()).messages).toEqual(expected);
     const items = Schema.decodeUnknownSync(Schema.Array(assistantThreadSchema), {
@@ -270,7 +266,7 @@ test("a migration with a different same-length legacy prefix is refused on resto
       snapshot: baseline.path,
       passphrase: nativeSyntheticPassphrase,
     });
-    expect((await peer.send(path, "PATCH", { title: "Alternativa local" })).status).toBe(200);
+    await peer.expectStatus(200, path, "PATCH", { title: "Alternativa local" });
     const { snapshot, file } = await inVault(api, async (v) => {
       const previous = getClinicalRecord(v, "assistantThread", thread.id)!;
       // Accidental historical attachment replacement in an otherwise well-formed, authentic turn.

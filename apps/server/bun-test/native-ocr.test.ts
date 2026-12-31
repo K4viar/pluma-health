@@ -2,10 +2,10 @@ import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { LabExtractionProposal, OcrExtractionResult } from "@pluma/contracts/ai/ocr";
 import { GpuScheduler } from "@pluma/server-runtime/gpu-scheduler";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, createNativeHttpFixture } from "./native-http-helpers";
 import { createOcrSidecarFixture, ocrTestUpload } from "./fixtures/ocr";
 
 test("OCR reaches its sidecar directly when the host configures an HTTP proxy", async () => {
@@ -55,9 +55,13 @@ test("native OCR launches lazily, leases a CPU slot, and disposes its loopback c
   let closed = false;
   try {
     expect(existsSync(fixture.started)).toBe(false);
-    const response = await api.send("/api/ocr/extract", "POST", ocrTestUpload());
-    expect(response.status).toBe(200);
-    const report = Schema.decodeUnknownSync(OcrExtractionResult)(await response.json());
+    const report = await api.read(
+      OcrExtractionResult,
+      200,
+      "/api/ocr/extract",
+      "POST",
+      ocrTestUpload(),
+    );
     expect(report.pages[0].blocks[1]).toBe("Creatinina: 3,20 mg/dL");
     expect(gpuProbes).toBe(0);
     expect(existsSync(fixture.started)).toBe(true);
@@ -83,7 +87,7 @@ test("native OCR launches lazily, leases a CPU slot, and disposes its loopback c
 });
 
 const readConsultation = async (response: Response) =>
-  Schema.decodeUnknownSync(consultationOutputSchema)(await response.json()).consultation;
+  (await readJson(consultationOutputSchema, response)).consultation;
 
 test("batch lab approval rejects mixed rows atomically and deduplicates concurrent retries", async () => {
   const fixture = createOcrSidecarFixture();
@@ -107,13 +111,12 @@ test("batch lab approval rejects mixed rows atomically and deduplicates concurre
         aiPreference: "informed",
       }),
     );
-    const scoped = Schema.decodeUnknownSync(LabExtractionProposal)(
-      await (
-        await api.send(labs + "/extract-from-file", "POST", {
-          ...original,
-          consultationId: start.id,
-        })
-      ).json(),
+    const scoped = await readJson(
+      LabExtractionProposal,
+      api.send(labs + "/extract-from-file", "POST", {
+        ...original,
+        consultationId: start.id,
+      }),
     );
     const encounterPath = "/api/consultations/" + start.id;
     const declined = await readConsultation(
@@ -141,16 +144,12 @@ test("batch lab approval rejects mixed rows atomically and deduplicates concurre
       deviceRequest,
       { ...deviceRequest, expectedAiChoiceAt: start.aiPreferenceRecordedAt },
     ])
-      expect((await api.send(labs + "/extract-from-file", "POST", request)).status).toBe(409);
+      await api.expectStatus(409, labs + "/extract-from-file", "POST", request);
     const fresh = await readConsultation(await api.send(encounterPath));
-    expect(
-      (
-        await api.send(labs + "/extract-from-file", "POST", {
-          ...deviceRequest,
-          expectedAiChoiceAt: fresh.aiPreferenceRecordedAt,
-        })
-      ).status,
-    ).toBe(200);
+    await api.expectStatus(200, labs + "/extract-from-file", "POST", {
+      ...deviceRequest,
+      expectedAiChoiceAt: fresh.aiPreferenceRecordedAt,
+    });
     const stale = await api.send(labs + "/proposals/" + scoped.proposalId + "/approve", "POST", {
       approved: true,
       expectedRevision: scoped.revision,
@@ -164,14 +163,14 @@ test("batch lab approval rejects mixed rows atomically and deduplicates concurre
     expect(stale.status).toBe(409);
     expect(await (await api.send(labs)).json()).toEqual([]);
     expect((await (await api.send(documents)).json()).patientDocuments).toEqual([]);
-    expect((await api.send(labs + "/extract-from-file", "POST", original)).status).toBe(409);
+    await api.expectStatus(409, labs + "/extract-from-file", "POST", original);
     const summary = await api.send(labs + "/extract-from-file", "POST", {
       ...original,
       consultationId: start.id,
     });
     expect(summary.status).toBe(200);
     expect((await (await api.send(documents)).json()).patientDocuments).toEqual([]);
-    const proposal = Schema.decodeUnknownSync(LabExtractionProposal)(await summary.json());
+    const proposal = await readJson(LabExtractionProposal, summary);
     const approval = `${labs}/proposals/${proposal.proposalId}/approve`;
     const rows = proposal.rows.map(({ id, value, unit, collectionDate }) => ({
       id,
@@ -246,9 +245,13 @@ test("an explicitly selected current bound archives once; omitted rows stay out 
         ],
       },
     };
-    const response = await api.send(base + "/extract-from-file", "POST", report);
-    expect(response.status).toBe(200);
-    const proposal = Schema.decodeUnknownSync(LabExtractionProposal)(await response.json());
+    const proposal = await api.read(
+      LabExtractionProposal,
+      200,
+      base + "/extract-from-file",
+      "POST",
+      report,
+    );
     expect(proposal.reviewSummary).toMatchObject({
       currentCandidates: 1,
       counts: { ambiguous_result: 1, prior_or_reference: 1, blank_page: 1 },
@@ -262,12 +265,13 @@ test("an explicitly selected current bound archives once; omitted rows stay out 
       collectionDate,
     }));
     const command = { approved: true, expectedRevision: proposal.revision, rows };
-    expect((await api.send(approve, "POST", command)).status).toBe(400);
+    await api.expectStatus(400, approve, "POST", command);
     const reviewed = { ...command, partialReviewAcknowledged: true };
     for (const edit of [{ value: 0.5 }, { unit: "mg/mL" }, { collectionDate: "1980-01-01" }]) {
-      expect(
-        (await api.send(approve, "POST", { ...reviewed, rows: [{ ...rows[0], ...edit }] })).status,
-      ).toBe(400);
+      await api.expectStatus(400, approve, "POST", {
+        ...reviewed,
+        rows: [{ ...rows[0], ...edit }],
+      });
     }
     const docs = "/api/patient-documents?patientId=" + patient.id;
     expect(await (await api.send(base)).json()).toEqual([]);
@@ -289,22 +293,18 @@ test("an explicitly selected current bound archives once; omitted rows stay out 
     expect(await (await api.send(approve, "POST", reviewed)).json()).toEqual(labs);
     expect((await (await api.send(docs)).json()).patientDocuments).toHaveLength(1);
     const again = await api.send(base + "/extract-from-file", "POST", report);
-    const canceled = Schema.decodeUnknownSync(LabExtractionProposal)(await again.json());
+    const canceled = await readJson(LabExtractionProposal, again);
     expect((await api.send(base + "/proposals/" + canceled.proposalId, "DELETE")).ok).toBe(true);
-    expect(
-      (
-        await api.send(base + "/proposals/" + canceled.proposalId + "/approve", "POST", {
-          ...reviewed,
-          expectedRevision: canceled.revision,
-          rows: canceled.rows.map(({ id, value, unit, collectionDate }) => ({
-            id,
-            value,
-            unit,
-            collectionDate,
-          })),
-        })
-      ).status,
-    ).toBe(404);
+    await api.expectStatus(404, base + "/proposals/" + canceled.proposalId + "/approve", "POST", {
+      ...reviewed,
+      expectedRevision: canceled.revision,
+      rows: canceled.rows.map(({ id, value, unit, collectionDate }) => ({
+        id,
+        value,
+        unit,
+        collectionDate,
+      })),
+    });
     expect(await (await api.send(base)).json()).toHaveLength(1);
   } finally {
     await api.close();

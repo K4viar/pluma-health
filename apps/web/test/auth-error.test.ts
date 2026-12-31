@@ -1,4 +1,5 @@
-import { describe, expect, it } from "bun:test";
+import { isValidOptionalPin, setupPasswordsMatch } from "../src/features/auth/setup-validation";
+import { describe, expect, it, test } from "bun:test";
 import { authErrorMessage } from "../src/features/auth/auth-error";
 
 describe("authErrorMessage", () => {
@@ -33,4 +34,19 @@ describe("authErrorMessage", () => {
     const vault = "Não foi possível abrir o cofre. Confira a senha mestra.";
     expect(authErrorMessage(new Error(vault), "fallback")).toBe(vault);
   });
+});
+
+test("optional PIN accepts empty or 4-6 digits only", () => {
+  expect(isValidOptionalPin("")).toBe(true);
+  expect(isValidOptionalPin("1234")).toBe(true);
+  expect(isValidOptionalPin("123456")).toBe(true);
+  expect(isValidOptionalPin("123")).toBe(false);
+  expect(isValidOptionalPin("1234567")).toBe(false);
+  expect(isValidOptionalPin("12a4")).toBe(false);
+});
+
+test("setup password confirmation must match exactly", () => {
+  expect(setupPasswordsMatch("senha-segura", "senha-segura")).toBe(true);
+  expect(setupPasswordsMatch("senha-segura", "senha-segur")).toBe(false);
+  expect(setupPasswordsMatch("senha-segura", "")).toBe(false);
 });

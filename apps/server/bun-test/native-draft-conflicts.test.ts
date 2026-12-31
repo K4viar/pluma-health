@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import {
-  consultationOutputSchema,
   encounterDraftOutputSchema,
   clinicalFormDraftOutputSchema,
 } from "@pluma/contracts/consultation";
@@ -13,10 +12,7 @@ test.each(["draft", "form-drafts/vitals"])(
     const api = await createNativeHttpFixture();
     try {
       const patient = await api.patient();
-      const start = await api.send("/api/consultations/start", "POST", { patientId: patient.id });
-      const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-        await start.json(),
-      );
+      const consultation = await api.startConsultation({ patientId: patient.id });
       const path = "/api/consultations/" + consultation.id + "/" + kind;
       const body = (title: string, expectedRevision: unknown) =>
         kind === "draft"
@@ -42,14 +38,10 @@ test.each(["draft", "form-drafts/vitals"])(
         return draft;
       };
       const original = await save("Primeiro");
-      expect((await api.send(path, "DELETE", { expectedRevision: original.revision })).status).toBe(
-        200,
-      );
+      await api.expectStatus(200, path, "DELETE", { expectedRevision: original.revision });
       const replacement = await save("Segundo");
-      expect((await api.send(path, "PATCH", body("Atrasado", original.revision))).status).toBe(409);
-      expect((await api.send(path, "DELETE", { expectedRevision: original.revision })).status).toBe(
-        409,
-      );
+      await api.expectStatus(409, path, "PATCH", body("Atrasado", original.revision));
+      await api.expectStatus(409, path, "DELETE", { expectedRevision: original.revision });
       expect(await (await api.send(path)).json()).toEqual({ draft: replacement });
     } finally {
       await api.close();
