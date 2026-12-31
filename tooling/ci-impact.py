@@ -110,9 +110,70 @@ def toolchain_input(path):
             or name.endswith((".sh", ".ps1", ".cmd", ".bat")))
 
 
-def batches(paths, count):
-    # Deterministic round-robin, so expensive integration files do not all land in one contiguous block.
-    return [paths[i::count] for i in range(count) if paths[i::count]]
+# Measured slow-file weights (seconds) used for LPT bin-packing across CI shards.
+# Unknown/new files default to 5s (E2E) or 2s (unit/integration), keeping scheduling deterministic.
+E2E_WEIGHTS = {
+    "quality/e2e/medcalc-hub-and-clinical-workflows.spec.ts": 65,
+    "quality/e2e/native-vault.spec.ts": 60,
+    "quality/e2e/patient-clinical-flow.spec.ts": 43,
+    "quality/e2e/responsive-keyboard.spec.ts": 34,
+    "quality/e2e/documents-print-flow.spec.ts": 33,
+    "quality/e2e/settings-backup-pairing.spec.ts": 32,
+    "quality/e2e/realtime-ai-clinical-flow.spec.ts": 27,
+    "quality/e2e/patient-overview-density.spec.ts": 26,
+    "quality/e2e/clinical-agenda-labs-flow.spec.ts": 25,
+    "quality/e2e/encounter-form-ergonomics.spec.ts": 22,
+    "quality/e2e/remote-microphone.spec.ts": 21,
+    "quality/e2e/connect-delta-handover.spec.ts": 13,
+    "quality/e2e/lab-chart-context.spec.ts": 12,
+    "quality/e2e/clinical-trends.spec.ts": 11,
+    "quality/e2e/rx-editor-review.spec.ts": 10,
+    "quality/e2e/acoustic-review.spec.ts": 10,
+    "quality/e2e/google-calendar.spec.ts": 9,
+    "quality/e2e/rx-library.spec.ts": 9,
+}
+TEST_WEIGHTS = {
+    "apps/server/test/native-encounter.test.ts": 32,
+    "apps/server/bun-test/native-backup-api.test.ts": 27,
+    "apps/android/test/clinical-integration.test.ts": 25,
+    "apps/server/bun-test/native-vidaas.test.ts": 23,
+    "apps/server/bun-test/native-clinical-api.test.ts": 17,
+    "apps/server/bun-test/native-restore-discard.test.ts": 15,
+    "packages/server-runtime/bun-test/recovery-drills.test.ts": 14,
+    "packages/server-runtime/bun-test/vault-lifecycle.test.ts": 14,
+    "apps/server/bun-test/google-calendar.test.ts": 13,
+    "apps/server/bun-test/native-scribe-receipts.test.ts": 13,
+    "packages/server-runtime/bun-test/vault-envelope.test.ts": 13,
+    "apps/server/bun-test/native-document-review.test.ts": 12,
+    "apps/server/bun-test/assistant.test.ts": 11,
+    "apps/server/bun-test/library.test.ts": 10,
+    "packages/server-runtime/bun-test/native-clinical.test.ts": 10,
+    "apps/server/bun-test/device-clinical-integration.test.ts": 8,
+    "apps/server/bun-test/reception-and-audit.test.ts": 8,
+    "formal/invariants/audit-order.test.ts": 8,
+    "formal/invariants/invariants.test.ts": 8,
+    "packages/server-runtime/bun-test/prescription-safety.test.ts": 8,
+    "apps/server/bun-test/prescription-provider.test.ts": 8,
+    "apps/server/bun-test/workspace-ops.test.ts": 7,
+    "apps/server/bun-test/assistant-history.test.ts": 7,
+    "apps/server/bun-test/document-output-conflict.test.ts": 7,
+    "packages/client-runtime/test/encounter-live.test.ts": 7,
+}
+
+
+def batches(paths, count, weights=None, default_weight=2):
+    # Deterministic LPT (Longest Processing Time first) bin-packing keeps shard durations balanced.
+    if count <= 1 or len(paths) <= 1:
+        return [list(paths)] if paths else []
+    weight_map = weights or {}
+    buckets = [[] for _ in range(min(count, len(paths)))]
+    loads = [0] * len(buckets)
+    ordered = sorted(paths, key=lambda path: (-weight_map.get(path, default_weight), path))
+    for path in ordered:
+        idx = min(range(len(buckets)), key=lambda i: (loads[i], len(buckets[i]), i))
+        buckets[idx].append(path)
+        loads[idx] += weight_map.get(path, default_weight)
+    return [sorted(bucket) for bucket in buckets if bucket]
 
 
 def plan(changes, files, full=False, dev=False):
@@ -235,13 +296,16 @@ def plan(changes, files, full=False, dev=False):
     browser = sorted(p for p in units if is_browser(p))
     integration = sorted(p for p in units - set(browser) if p.startswith(("apps/server/", "packages/server-runtime/", "packages/vault-crypto/", "packages/vault-store/", "formal/invariants/")) or p.endswith("/encounter-live.test.ts") or p.startswith("apps/android/test/") or p.endswith("/server-manager.test.ts"))
     pure = sorted(units - set(browser) - set(integration))
+    integration_shards = 6 if len(integration) > 50 else 4 if len(integration) > 30 else 2 if len(integration) > 12 else 1
     jobs = []
-    for kind, paths, count, parallel in [("unit", pure, 2 if full else 1, 2), ("integration", integration, 3 if len(integration) > 60 else 2 if len(integration) > 35 else 1, 1), ("browser", browser, 1, 1)]:
-        for idx, batch in enumerate(batches(paths, count), 1):
+    for kind, paths, count, parallel in [("unit", pure, 2 if full else 1, 2), ("integration", integration, integration_shards, 1), ("browser", browser, 1, 1)]:
+        for idx, batch in enumerate(batches(paths, count, TEST_WEIGHTS, 2), 1):
             jobs.append({"name": f"{kind}-{idx}", "files": batch, "browser": kind == "browser", "parallel": parallel})
     e2e_jobs = []
     ocr = E2E + "ocr-lab-extraction.spec.ts"
-    for idx, batch in enumerate(batches(sorted(e2e_exact - {ocr}), 3 if full or e2e_all else 1), 1):
+    non_ocr = sorted(e2e_exact - {ocr})
+    e2e_shards = 8 if len(non_ocr) >= 16 else 4 if len(non_ocr) >= 8 else 2 if len(non_ocr) >= 4 else 1
+    for idx, batch in enumerate(batches(non_ocr, e2e_shards, E2E_WEIGHTS, 5), 1):
         e2e_jobs.append({"name": f"journey-{idx}", "files": batch, "ocr": False})
     if ocr in e2e_exact:
         e2e_jobs.append({"name": "ocr", "files": [ocr], "ocr": True})

@@ -1,6 +1,6 @@
 import { isPatientOverviewSummaryPath } from "../src/bun-listener";
 import { Effect, Schema } from "effect";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeNativeRuntime } from "@pluma/server-runtime/native-runtime";
@@ -24,6 +24,98 @@ import { websocket } from "@hono/bun";
 import { restoreNativeCopy } from "../src/native-maintenance";
 
 export const nativeSyntheticPassphrase = "SYNTHETIC_NATIVE_FULL_HTTP_RECOVERY_73e4";
+
+interface ClonedVaultTemplate {
+  readonly directory: string;
+  readonly files: readonly string[];
+  readonly recoveryKey: string;
+  readonly cookie: string;
+}
+
+const vaultTemplates = new Map<string, Promise<ClonedVaultTemplate>>();
+const activeTemplateClones = new Map<string, number>();
+const templateDirs: string[] = [];
+let cleanupRegistered = false;
+
+function registerTemplateCleanup(directory: string) {
+  templateDirs.push(directory);
+  if (cleanupRegistered) return;
+  cleanupRegistered = true;
+  process.once("exit", () => {
+    for (const dir of templateDirs) rmSync(dir, { recursive: true, force: true });
+  });
+}
+
+async function buildVaultTemplate(crm?: string): Promise<ClonedVaultTemplate> {
+  const directory = mkdtempSync(join(tmpdir(), "pluma-native-http-template-"));
+  registerTemplateCleanup(directory);
+  const vaultPath = join(directory, "clinic.plumavault");
+  const runtime = makeNativeRuntime(vaultPath);
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) => app.fetch(request),
+    websocket,
+  });
+  const origin = server.url.origin;
+  const app = createNativeApp({ runtime, baseUrl: origin, webOrigin: origin });
+  const send = (path: string, body: unknown) =>
+    fetch(origin + path, {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  try {
+    const created = await send("/api/vault/create", { passphrase: nativeSyntheticPassphrase });
+    if (created.status !== 201) throw new Error("Synthetic template vault initialization failed");
+    const recoveryKey = Schema.decodeUnknownSync(Schema.Struct({ recoveryKey: Schema.String }))(
+      await created.json(),
+    ).recoveryKey;
+    const admin = {
+      name: "Administradora Sintética",
+      ...(crm ? { crm } : {}),
+      email: "synthetic-full@example.invalid",
+      password: "SYNTHETIC_FULL_HTTP_PASSWORD_1a09",
+    };
+    if ((await send("/api/setup/admin", admin)).status !== 201)
+      throw new Error("Synthetic template administrator initialization failed");
+    const login = await send("/api/auth/sign-in/password", {
+      email: admin.email,
+      password: admin.password,
+    });
+    if (!login.ok) throw new Error("Synthetic template authentication failed");
+    const cookie = login.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    await server.stop(true);
+    await runtime.dispose();
+    const files = readdirSync(directory, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isFile() && entry.name !== "environment-id" && !entry.name.endsWith(".lock"),
+      )
+      .map((entry) => entry.name);
+    return { directory, files, recoveryKey, cookie };
+  } catch (error) {
+    await server.stop(true);
+    await runtime.dispose();
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function getVaultTemplate(crm?: string): Promise<ClonedVaultTemplate> {
+  const key = crm ?? "";
+  const existing = vaultTemplates.get(key);
+  if (existing) return existing;
+  const created = buildVaultTemplate(crm).catch((error) => {
+    vaultTemplates.delete(key);
+    throw error;
+  });
+  vaultTemplates.set(key, created);
+  return created;
+}
 
 export async function openSyntheticNote(
   runtime: ReturnType<typeof makeNativeRuntime>,
@@ -121,7 +213,7 @@ export async function readEncounterSocketStateSize(
 }
 
 export async function createNativeHttpFixture(
-  options?: Parameters<typeof makeNativeRuntime>[1],
+  options?: Parameters<typeof makeNativeRuntime>[1] & { readonly freshVault?: boolean },
   seed?: { snapshot: string; passphrase: string },
   signing?: {
     configuration: NonNullable<Parameters<typeof createNativeApp>[0]["vidaasConfiguration"]>;
@@ -130,15 +222,45 @@ export async function createNativeHttpFixture(
   },
   tls?: { cert: string; key: string; ca: string },
 ) {
+  const { freshVault, ...runtimeOptions } = options ?? {};
   const directory = mkdtempSync(join(tmpdir(), "pluma-native-full-http-"));
   const vaultPath = join(directory, "clinic.plumavault");
+  const templateKey = signing?.crm ?? "";
+  const canCloneTemplate =
+    !freshVault &&
+    !seed &&
+    !runtimeOptions.checkpointPath &&
+    !runtimeOptions.metaPath &&
+    !runtimeOptions.osKeyring &&
+    (activeTemplateClones.get(templateKey) ?? 0) === 0;
+  let template: ClonedVaultTemplate | undefined;
+  let claimedTemplate = false;
+  if (canCloneTemplate) {
+    activeTemplateClones.set(templateKey, (activeTemplateClones.get(templateKey) ?? 0) + 1);
+    claimedTemplate = true;
+  }
+  const releaseTemplateClaim = () => {
+    if (!claimedTemplate) return;
+    claimedTemplate = false;
+    const remaining = (activeTemplateClones.get(templateKey) ?? 1) - 1;
+    if (remaining <= 0) activeTemplateClones.delete(templateKey);
+    else activeTemplateClones.set(templateKey, remaining);
+  };
   try {
-    if (seed) await restoreNativeCopy(seed.snapshot, vaultPath, { passphrase: seed.passphrase });
+    if (seed) {
+      await restoreNativeCopy(seed.snapshot, vaultPath, { passphrase: seed.passphrase });
+    } else if (canCloneTemplate) {
+      template = await getVaultTemplate(signing?.crm);
+      for (const name of template.files) {
+        copyFileSync(join(template.directory, name), join(directory, name));
+      }
+    }
   } catch (error) {
+    releaseTemplateClaim();
     rmSync(directory, { recursive: true, force: true });
     throw error;
   }
-  const runtime = makeNativeRuntime(vaultPath, options);
+  const runtime = makeNativeRuntime(vaultPath, runtimeOptions);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -188,6 +310,7 @@ export async function createNativeHttpFixture(
       try {
         await runtime.dispose();
       } finally {
+        releaseTemplateClaim();
         rmSync(directory, { recursive: true, force: true });
       }
     }
@@ -203,6 +326,22 @@ export async function createNativeHttpFixture(
     if (seed) {
       const unlocked = await send("/api/vault/unlock", "POST", { passphrase: seed.passphrase });
       if (!unlocked.ok) throw new Error("Synthetic peer unlock failed");
+      const login = await send("/api/auth/sign-in/password", "POST", {
+        email: admin.email,
+        password: admin.password,
+      });
+      if (!login.ok) throw new Error("Synthetic authentication failed");
+      cookie = login.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; ");
+    } else if (template) {
+      const unlocked = await send("/api/vault/unlock", "POST", {
+        passphrase: nativeSyntheticPassphrase,
+      });
+      if (!unlocked.ok) throw new Error("Synthetic cloned vault unlock failed");
+      recoveryKey = template.recoveryKey;
+      cookie = template.cookie;
     } else {
       const created = await send("/api/vault/create", "POST", {
         passphrase: nativeSyntheticPassphrase,
@@ -213,16 +352,16 @@ export async function createNativeHttpFixture(
       ).recoveryKey;
       if ((await send("/api/setup/admin", "POST", admin)).status !== 201)
         throw new Error("Synthetic administrator initialization failed");
+      const login = await send("/api/auth/sign-in/password", "POST", {
+        email: admin.email,
+        password: admin.password,
+      });
+      if (!login.ok) throw new Error("Synthetic authentication failed");
+      cookie = login.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; ");
     }
-    const login = await send("/api/auth/sign-in/password", "POST", {
-      email: admin.email,
-      password: admin.password,
-    });
-    if (!login.ok) throw new Error("Synthetic authentication failed");
-    cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
     const patient = async (documentId = "93541134780") => {
       const response = await send("/api/patients", "POST", {
         requestId: crypto.randomUUID(),
