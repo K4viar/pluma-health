@@ -1,6 +1,6 @@
 {
   "name": "pluma-health",
-  "version": "0.0.5-alpha",
+  "version": "0.0.6-alpha",
   "private": true,
   "license": "SUL-1.0",
   "workspaces": {
