@@ -229,7 +229,7 @@ test("large assistant turns append once, preserving legacy text, the last-12 pro
 }, 60000);
 
 test("a migration with a different same-length legacy prefix is refused on restore and divergent delta preflight", async () => {
-  const api = await createNativeHttpFixture();
+  const api = await createNativeHttpFixture({ freshVault: true });
   let peer: Fixture | undefined;
   try {
     const thread = decodeThread(

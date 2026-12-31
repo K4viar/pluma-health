@@ -89,26 +89,50 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-      - name: Check formatting
-        run: bun fmt --no-script --check
-      - name: Lint
-        run: bun run lint
-      - name: Check package boundaries and platform parity
+      - name: Cache React Compiler file verdicts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/pluma-react-compiler
+          key: react-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'tooling/check-react-compiler.mjs') }}-${{ github.sha }}
+          restore-keys: |
+            react-compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'tooling/check-react-compiler.mjs') }}-
+      - name: Run formatting, lint, boundaries, compliance, typecheck, hygiene and audit in parallel lanes
         run: |
-          bun run check:boundaries
-          bun run check:parity
-      - name: Verify scoped normative evidence with synthetic records
-        run: python3 -B tooling/check-compliance.py
-      - name: Check generated design tokens
-        run: bun run tokens:check
-      - name: Typecheck
-        run: |
-          bun run check
-          bun run tools:typecheck
-      - name: Check workspace hygiene
-        run: bun run hygiene
-      - name: Audit dependencies
-        run: bun run security:audit
+          set -euo pipefail
+          export PLUMA_COMPILER_CACHE_FILE="$HOME/.cache/pluma-react-compiler/cache.json"
+          # Lane A: formatting, toolchain/mode/comment/native lint, React Compiler, boundaries, parity, tokens
+          (
+            bun fmt --no-script --check
+            bun run lint
+            bun run check:boundaries
+            bun run check:parity
+            bun run tokens:check
+          ) > "$RUNNER_TEMP/static-lane-a.log" 2>&1 &
+          pid_a=$!
+
+          # Lane B: typecheck, compliance evidence, workspace hygiene, dependency audit
+          (
+            bun run check
+            bun run tools:typecheck
+            python3 -B tooling/check-compliance.py
+            bun run hygiene
+            bun run security:audit
+          ) > "$RUNNER_TEMP/static-lane-b.log" 2>&1 &
+          pid_b=$!
+
+          rc_a=0; wait "$pid_a" || rc_a=$?
+          rc_b=0; wait "$pid_b" || rc_b=$?
+
+          echo "::group::Static Lane A (fmt, lint, compiler, boundaries, parity, tokens) [exit=$rc_a]"
+          cat "$RUNNER_TEMP/static-lane-a.log"
+          echo "::endgroup::"
+          echo "::group::Static Lane B (typecheck, compliance, hygiene, audit) [exit=$rc_b]"
+          cat "$RUNNER_TEMP/static-lane-b.log"
+          echo "::endgroup::"
+
+          if [[ "$rc_a" -ne 0 || "$rc_b" -ne 0 ]]; then
+            exit 1
+          fi
 
   worker:
     needs: plan
@@ -172,12 +196,23 @@ jobs:
         with:
           path: formal/medcalc-lean/.lake/build/bin/medcalc_native
           key: lean-verified-noble-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean', 'packages/medcalc-core/scripts/**', 'packages/medcalc-core/src/**', 'packages/contracts/**', 'packages/medcalc-core/lean-engine/**', 'docs/clinical-references/medcalc/**', 'tooling/lean-build.mjs', '.bun-version', 'bun.lock', 'package.json') }}
+      - name: Restore Lean proof outputs for unchanged .lean sources
+        id: lean-proof-outputs
+        if: steps.verified-lean.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            formal/medcalc-lean/.lake/build/bin/medcalc_native
+            formal/medcalc-lean/.lake/build/clinical-evidence.json
+          key: lean-proof-outputs-noble-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean') }}
       - name: Setup workspace for Lean verification
         if: steps.verified-lean.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-workspace
+        with:
+          node: "false"
       - name: Restore elan and Lean build cache
         id: lean-cache
-        if: steps.verified-lean.outputs.cache-hit != 'true'
+        if: steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -187,7 +222,7 @@ jobs:
           restore-keys: |
             lean-noble-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json') }}-
       - name: Install elan and the pinned Lean toolchain
-        if: steps.verified-lean.outputs.cache-hit != 'true'
+        if: steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true'
         shell: bash
         working-directory: formal/medcalc-lean
         run: |
@@ -203,7 +238,22 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Verify Lean proofs and published documentation assets
         if: steps.verified-lean.outputs.cache-hit != 'true'
-        run: bun run lean:verify -- --check-only
+        env:
+          REUSE_REPORT: ${{ steps.lean-proof-outputs.outputs.cache-hit == 'true' }}
+        run: |
+          if [[ "$REUSE_REPORT" == true ]]; then
+            bun run lean:verify -- --check-only --reuse-report
+          else
+            bun run lean:verify -- --check-only
+          fi
+      - name: Save Lean proof outputs cache
+        if: steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            formal/medcalc-lean/.lake/build/bin/medcalc_native
+            formal/medcalc-lean/.lake/build/clinical-evidence.json
+          key: ${{ steps.lean-proof-outputs.outputs.cache-primary-key }}
       - name: Save verified native Lean engine cache
         if: steps.verified-lean.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -211,7 +261,7 @@ jobs:
           path: formal/medcalc-lean/.lake/build/bin/medcalc_native
           key: ${{ steps.verified-lean.outputs.cache-primary-key }}
       - name: Save verified elan and Lean build cache
-        if: steps.verified-lean.outputs.cache-hit != 'true' && github.event_name == 'push' && steps.lean-cache.outputs.cache-hit != 'true'
+        if: steps.verified-lean.outputs.cache-hit != 'true' && steps.lean-proof-outputs.outputs.cache-hit != 'true' && github.event_name == 'push' && steps.lean-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -242,41 +292,18 @@ jobs:
           retention-days: 1
 
   build:
-    needs: [plan, lean]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.build == 'true' && needs.lean.result == 'success'
+    needs: [plan]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.build == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-      - name: Download native Lean engine
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: medcalc-native
-          path: formal/medcalc-lean/.lake/build/bin
-      - name: Restore native Lean executable permission
-        run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
-      - name: Build standalone server for shared tests
-        if: needs.plan.outputs.standalone == 'true'
-        env:
-          PLUMA_RELEASE_RELAY_URL: https://telemetry.example.invalid
-        run: bun run build:standalone
-      - name: Build web assets only
-        if: needs.plan.outputs.standalone != 'true'
+      - name: Build web assets
         run: bun run --filter @pluma/web build
-      - name: Test native dependencies with the AOT compiler
-        if: needs.plan.outputs.standalone == 'true'
-        run: bun run test:aot
-      - name: Verify compiled standalone server
-        if: needs.plan.outputs.standalone == 'true'
-        env:
-          PLUMA_TEST_STANDALONE_BIN: output/release/pluma-health
-          PLUMA_EXPECT_COMPILED_TELEMETRY: "true"
-        run: bun test apps/server/bun-test/standalone-clinical.test.ts apps/server/bun-test/standalone-telemetry.test.ts
       - name: Upload built web assets
-        if: needs.plan.outputs.e2e == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-dist
@@ -284,6 +311,42 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+  standalone:
+    needs: [plan, lean, build]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.standalone == 'true' && needs.lean.result == 'success' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        with:
+          node: "false"
+      - name: Download native Lean engine
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: medcalc-native
+          path: formal/medcalc-lean/.lake/build/bin
+      - name: Restore native Lean executable permission
+        run: chmod +x formal/medcalc-lean/.lake/build/bin/medcalc_native
+      - name: Download built web assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+      - name: Build standalone server for shared tests
+        env:
+          PLUMA_RELEASE_RELAY_URL: https://telemetry.example.invalid
+        run: bun tooling/build-standalone.ts --skip-web
+      - name: Test native dependencies with the AOT compiler
+        run: bun run test:aot
+      - name: Verify compiled standalone server
+        env:
+          PLUMA_TEST_STANDALONE_BIN: output/release/pluma-health
+          PLUMA_EXPECT_COMPILED_TELEMETRY: "true"
+        run: bun test apps/server/bun-test/standalone-clinical.test.ts apps/server/bun-test/standalone-telemetry.test.ts
 
   test:
     needs: [plan, lean]
@@ -299,6 +362,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+        with:
+          node: "false"
       - name: Download native Lean engine
         if: matrix.lean
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -331,6 +396,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+        with:
+          node: "false"
       - name: Download native Lean engine
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -386,6 +453,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+      - name: Cache declared Android NDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: /usr/local/lib/android/sdk/ndk/27.1.12297006
+          key: android-ndk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/build.gradle') }}
       - name: Select JDK 17 and install declared Android SDK packages
         run: |
           test -x "$JAVA_HOME_17_X64/bin/java"
@@ -394,15 +466,17 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
           python3 -B tooling/ci-run-selection.py android-sdk
-      - name: Cache Gradle dependencies
+      - name: Cache Gradle dependencies and build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
+            apps/android/android/.gradle
+            apps/android/android/app/.cxx
+          key: gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/android/android/**/*.gradle', 'apps/android/android/gradle.properties', 'apps/android/android/gradle/wrapper/gradle-wrapper.properties', 'bun.lock') }}
           restore-keys: |
-            gradle-${{ runner.os }}-${{ runner.arch }}-
+            gradle-v2-${{ runner.os }}-${{ runner.arch }}-
       - name: Compile Android and run JVM unit tests
         working-directory: apps/android/android
         env:
@@ -412,7 +486,7 @@ jobs:
           if [[ "$FULL" == true ]]; then abis=x86_64,arm64-v8a; fi
           set -o pipefail
           for attempt in 1 2 3; do
-            if ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:createBundleReleaseJsAndAssets -PreactNativeArchitectures="$abis" --max-workers=2 --console=plain --info 2>&1 | tee "$RUNNER_TEMP/android-ci.log"; then
+            if ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:createBundleReleaseJsAndAssets -PreactNativeArchitectures="$abis" --build-cache --parallel --max-workers=4 --console=plain --info 2>&1 | tee "$RUNNER_TEMP/android-ci.log"; then
               exit 0
             fi
             if [[ "$attempt" == 3 ]] || ! grep -Eq 'could not resolve plugin artifact|Could not (GET|HEAD|resolve|download)|Could not find org\.gradle\.toolchains' "$RUNNER_TEMP/android-ci.log"; then
@@ -423,7 +497,7 @@ jobs:
 
   release-gate:
     name: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'dev-gate' || 'release-gate' }}
-    needs: [plan, static, worker, python, lean, test, build, e2e, android]
+    needs: [plan, static, worker, python, lean, build, standalone, test, e2e, android]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

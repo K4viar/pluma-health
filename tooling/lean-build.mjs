@@ -17,6 +17,7 @@ const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const leanDir = path.join(rootDir, "formal", "medcalc-lean");
 const assetsOutDir = path.join(rootDir, "packages", "medcalc-core", "lean-engine");
 const isCheckOnly = process.argv.includes("--check-only");
+const reuseReport = process.argv.includes("--reuse-report");
 
 function listFiles(directory) {
   return existsSync(directory)
@@ -65,9 +66,18 @@ function runStep(cmd, cwd, env) {
 
 const env = resolvePathEnv();
 const evidenceReport = path.join(leanDir, ".lake", "build", "clinical-evidence.json");
+const nativeBinary = path.join(
+  leanDir,
+  ".lake",
+  "build",
+  "bin",
+  process.platform === "win32" ? "medcalc_native.exe" : "medcalc_native",
+);
 
-runStep(["lake", "build", "medcalc_native", "medcalc_check_axioms"], leanDir, env);
-runStep(["lake", "exe", "medcalc_check_axioms", evidenceReport], leanDir, env);
+if (!(reuseReport && existsSync(evidenceReport) && existsSync(nativeBinary))) {
+  runStep(["lake", "build", "medcalc_native", "medcalc_check_axioms"], leanDir, env);
+  runStep(["lake", "exe", "medcalc_check_axioms", evidenceReport], leanDir, env);
+}
 const evidence = prepareClinicalEvidence({ rootDir, reportPath: evidenceReport });
 
 function preparePublishedAssets() {
