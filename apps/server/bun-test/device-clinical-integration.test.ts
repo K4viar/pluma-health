@@ -14,15 +14,14 @@ import { readVaultSession } from "@pluma/server-runtime/native-auth";
 import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { DeviceDelegatedRequest } from "@pluma/contracts/ai/device-execution";
-import { createNativeHttpFixture, openSyntheticNote } from "./native-http-helpers";
+import { readJson, createNativeHttpFixture, openSyntheticNote } from "./native-http-helpers";
 
 async function deviceFixture(api: Awaited<ReturnType<typeof createNativeHttpFixture>>) {
   const patient = await api.patient();
-  const start = await api.send("/api/consultations/start", "POST", {
+  const consultation = await api.startConsultation({
     aiPreference: "informed",
     patientId: patient.id,
   });
-  const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
   const session = await api.runtime.runPromise(
     Effect.flatMap(VaultLifecycleService, (lifecycle) =>
       lifecycle.withVault((vault) =>
@@ -204,10 +203,9 @@ test("device recognition is persisted through the authorized clinical audio pipe
       }),
     ]);
 
-    const capture = Schema.decodeUnknownSync(EncounterCaptureSession)(
-      await (
-        await api.send("/api/encounters/" + consultation.id + "/capture-session", "POST", {})
-      ).json(),
+    const capture = await readJson(
+      EncounterCaptureSession,
+      api.send("/api/encounters/" + consultation.id + "/capture-session", "POST", {}),
     );
     expect(consultation.aiPreferenceRecordedAt).toBe(consultation.startedAt);
     expect(consultation.aiPreferenceRecordedByUserId).toBe(id);
@@ -229,8 +227,8 @@ test("device recognition is persisted through the authorized clinical audio pipe
     // Repeating the same preference leaves the original grant in force.
     expect((await identity()).scope.vaultId).toBe(scope.vaultId);
     const declined = await api.send("/api/consultations/" + consultation.id, "PATCH", {
-      expectedUpdatedAt: Schema.decodeUnknownSync(consultationOutputSchema)(await informed.json())
-        .consultation.updatedAt,
+      expectedUpdatedAt: (await readJson(consultationOutputSchema, informed)).consultation
+        .updatedAt,
       aiPreference: "declined",
     });
     expect(declined.status).toBe(200);
@@ -243,8 +241,8 @@ test("device recognition is persisted through the authorized clinical audio pipe
     ).rejects.toThrow("Fluxo de áudio indisponível.");
     await expect(run((audio) => audio.resume(access, secondStream, 0))).rejects.toThrow();
     const renewed = await api.send("/api/consultations/" + consultation.id, "PATCH", {
-      expectedUpdatedAt: Schema.decodeUnknownSync(consultationOutputSchema)(await declined.json())
-        .consultation.updatedAt,
+      expectedUpdatedAt: (await readJson(consultationOutputSchema, declined)).consultation
+        .updatedAt,
       aiPreference: "informed",
     });
     expect(renewed.ok).toBe(true);
@@ -273,9 +271,7 @@ test("device recognition is persisted through the authorized clinical audio pipe
       {},
     );
     expect(newGrant.ok).toBe(true);
-    expect(Schema.decodeUnknownSync(EncounterCaptureSession)(await newGrant.json()).token).not.toBe(
-      capture.token,
-    );
+    expect((await readJson(EncounterCaptureSession, newGrant)).token).not.toBe(capture.token);
     expect(
       await (await api.send("/api/encounters/" + consultation.id + "/transcripts")).json(),
     ).toHaveLength(1);
@@ -288,11 +284,10 @@ test("foreground score proposal delegates decisions to the authenticated device"
   const api = await createNativeHttpFixture();
   try {
     const patient = await api.patient();
-    const start = await api.send("/api/consultations/start", "POST", {
+    const consultation = await api.startConsultation({
       aiPreference: "informed",
       patientId: patient.id,
     });
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
     const actor = await api.runtime.runPromise(
       Effect.flatMap(VaultLifecycleService, (lifecycle) =>
         lifecycle.withVault((vault) =>
@@ -330,7 +325,7 @@ test("foreground score proposal delegates decisions to the authenticated device"
         },
       );
       try {
-        expect((await api.send(taskUrl, "GET", undefined, "")).status).toBe(401);
+        await api.expectStatus(401, taskUrl, "GET", undefined, "");
         const decode = Schema.decodeUnknownSync(
           Schema.NullOr(Schema.Struct({ id: Schema.String, request: DeviceDelegatedRequest })),
         );
@@ -346,14 +341,10 @@ test("foreground score proposal delegates decisions to the authenticated device"
               Object.keys(task.request.questions).map((key) => [key, { type: "noul", noul: 0 }]),
             );
             // eslint-disable-next-line no-await-in-loop -- The foreground request consumes this task.
-            expect(
-              (
-                await api.send(taskUrl, "POST", {
-                  taskId: task.id,
-                  result: { kind: "decide", answers },
-                })
-              ).status,
-            ).toBe(200);
+            await api.expectStatus(200, taskUrl, "POST", {
+              taskId: task.id,
+              result: { kind: "decide", answers },
+            });
           }
           // eslint-disable-next-line no-await-in-loop -- Bound the polling delay in the integration test.
           await Bun.sleep(20);
@@ -560,10 +551,7 @@ test("queued diarization never opens the audio blob or calls its receiver if a c
     using info = output.info;
     using read = output.read;
     const route = "/api/encounters/" + consultation.id + "/transcripts";
-    const history = async () =>
-      Schema.decodeUnknownSync(Schema.Array(EncounterTranscript))(
-        await (await api.send(route)).json(),
-      );
+    const history = async () => await readJson(Schema.Array(EncounterTranscript), api.send(route));
     const allowed = await record();
     await firstReceiver.promise;
     // Only one worker drains the real job queue. Its first valid request keeps the second

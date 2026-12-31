@@ -16,7 +16,11 @@ import {
   patientSafetyListOutputSchema,
 } from "@pluma/contracts/patient-safety";
 import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  readJson,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 const uuid = () => crypto.randomUUID();
 const make = (state: typeof carePlanViewSchema.Type, changes: unknown[]) => ({
@@ -34,7 +38,7 @@ const add = (kind: string, item: unknown) => ({
 });
 const readView = async (r: Response) => {
   expect(r.status).toBe(200);
-  return Schema.decodeUnknownSync(carePlanViewSchema)(await r.json());
+  return await readJson(carePlanViewSchema, r);
 };
 test("historical care goals remain byte-faithful while new writes require valid dates and non-blank titles", () => {
   const id = uuid(),
@@ -75,15 +79,10 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
       other = await api.patient("52998224725");
     const path = "/api/patients/" + id,
       planPath = path + "/care-plan";
-    const visit = async (patientId: string) =>
-      Schema.decodeUnknownSync(consultationOutputSchema)(
-        await (await api.send("/api/consultations/start", "POST", { patientId })).json(),
-      ).consultation;
+    const visit = async (patientId: string) => await api.startConsultation({ patientId });
     const first = await visit(id),
       createDate = "2022-04-20";
-    const base = Schema.decodeUnknownSync(carePlanViewSchema)(
-      await (await api.send(planPath)).json(),
-    );
+    const base = await readJson(carePlanViewSchema, api.send(planPath));
     const course = {
       effectiveStartDate: createDate,
       effectiveEndDate: null,
@@ -99,15 +98,16 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
       targetDate: null,
       notes: "",
     };
-    const problem = Schema.decodeUnknownSync(patientSafetyEntryOutputSchema)(
-      await (
-        await api.send("/api/patient-safety", "POST", {
+    const problem = (
+      await readJson(
+        patientSafetyEntryOutputSchema,
+        api.send("/api/patient-safety", "POST", {
           patientId: id,
           category: "problem",
           label: "Problema sintético",
           requestId: uuid(),
-        })
-      ).json(),
+        }),
+      )
     ).entry;
     const intervention = {
       ...goal,
@@ -122,29 +122,21 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
     const one = await readView(await post(command));
     expect(one.goals[0]?.course?.confirmedBy).toBe(first.createdByUserId);
     expect(one.interventions[0]?.goalId).toBe(goal.id);
-    expect(
-      (
-        await api.send("/api/patient-safety/" + problem.id, "PATCH", {
-          requestId: uuid(),
-          expectedUpdatedAt: problem.updatedAt,
-          category: "medication",
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, "/api/patient-safety/" + problem.id, "PATCH", {
+      requestId: uuid(),
+      expectedUpdatedAt: problem.updatedAt,
+      category: "medication",
+    });
 
     expect(await readView(await post(command))).toEqual(one);
     expect((await post({ ...command, requestId: uuid() })).status).toBe(409);
     expect(
       (await post({ ...command, changes: [add("goal", { ...goal, title: "Outro" })] })).status,
     ).toBe(409);
-    expect(
-      (
-        await api.send(path + "/extended", "PUT", {
-          expectedUpdatedAt: one.profileUpdatedAt,
-          careGoals: [],
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, path + "/extended", "PUT", {
+      expectedUpdatedAt: one.profileUpdatedAt,
+      careGoals: [],
+    });
     expect(
       (
         await post(
@@ -165,35 +157,31 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
         .status,
     ).toBe(400);
     expect((await post({ ...command, confirmed: false })).status).toBe(400);
-    const revised = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await (
-        await api.send("/api/consultations/" + first.id, "PATCH", {
+    const revised = (
+      await readJson(
+        consultationOutputSchema,
+        api.send("/api/consultations/" + first.id, "PATCH", {
           expectedUpdatedAt: first.updatedAt,
           plan: "Plano anterior sintético",
           assessment: "Avaliação fictícia",
           reasonForEncounter: "Retorno fictício",
-        })
-      ).json(),
+        }),
+      )
     ).consultation;
-    expect(
-      (
-        await api.send("/api/consultations/" + first.id + "/complete", "POST", {
-          expectedUpdatedAt: revised.updatedAt,
-        })
-      ).status,
-    ).toBe(200);
+    await api.expectStatus(200, "/api/consultations/" + first.id + "/complete", "POST", {
+      expectedUpdatedAt: revised.updatedAt,
+    });
     const next = await visit(id),
       otherVisit = await visit(other.id);
     const readReturn = async () =>
-      Schema.decodeUnknownSync(returnReviewSchema)(
-        await (await api.send(path + "/return-review?consultationId=" + next.id)).json(),
+      await readJson(
+        returnReviewSchema,
+        api.send(path + "/return-review?consultationId=" + next.id),
       );
     const initial = await readReturn();
     expect(initial.previous?.plan).toBe("Plano anterior sintético");
     expect(initial.changes).toEqual([]);
-    expect((await api.send(path + "/return-review?consultationId=" + otherVisit.id)).status).toBe(
-      409,
-    );
+    await api.expectStatus(409, path + "/return-review?consultationId=" + otherVisit.id);
     expect(
       (
         await post(
@@ -239,8 +227,8 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
       requestId: uuid(),
     });
     expect(sr.status).toBe(201);
-    const safety = Schema.decodeUnknownSync(patientSafetyListOutputSchema)(
-      await (await api.send(path + "/safety")).json(),
+    const safety = (
+      await readJson(patientSafetyListOutputSchema, api.send(path + "/safety"))
     ).entries.find((row) => row.category === "medication")!;
     expect(safety.sourceHead).toBeTruthy();
     const stopped = {
@@ -251,15 +239,11 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
       expectedUpdatedAt: safety.updatedAt,
       course: { ...course, effectiveEndDate: "2024-05-10" },
     };
-    expect(
-      (
-        await api.send("/api/patient-safety/" + safety.id, "PATCH", {
-          ...stopped,
-          expectedSourceHead: initial.consultationSourceHead,
-        })
-      ).status,
-    ).toBe(409);
-    expect((await api.send("/api/patient-safety/" + safety.id, "PATCH", stopped)).status).toBe(200);
+    await api.expectStatus(409, "/api/patient-safety/" + safety.id, "PATCH", {
+      ...stopped,
+      expectedSourceHead: initial.consultationSourceHead,
+    });
+    await api.expectStatus(200, "/api/patient-safety/" + safety.id, "PATCH", stopped);
     const result = await readReturn();
     expect(
       result.changes.filter((c) => c.kind === "medication").map((c) => c.after?.status),
@@ -267,19 +251,17 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
     expect(result.changes.find((c) => c.kind === "intervention")?.before?.status).toBe("planned");
     expect(result.changes.some((c) => c.kind === "goal")).toBe(false);
     expect(await readReturn()).toEqual(result);
-    expect(
-      (
-        await api.send(path + "/extended", "PUT", {
-          expectedUpdatedAt: second.profileUpdatedAt,
-          cns: "PRIVATE-SYNTHETIC-CNS",
-        })
-      ).status,
-    ).toBe(200);
+    await api.expectStatus(200, path + "/extended", "PUT", {
+      expectedUpdatedAt: second.profileUpdatedAt,
+      cns: "PRIVATE-SYNTHETIC-CNS",
+    });
     expect((await readReturn()).changes).toEqual(result.changes);
-    const history = await api.send("/api/revisions?entityType=patientCarePlan&entityId=" + id);
-    expect(history.status).toBe(200);
-    const revisions = Schema.decodeUnknownSync(clinicalRevisionListOutputSchema)(
-      await history.json(),
+    const revisions = (
+      await api.read(
+        clinicalRevisionListOutputSchema,
+        200,
+        "/api/revisions?entityType=patientCarePlan&entityId=" + id,
+      )
     ).revisions;
     expect(revisions.length).toBe(2);
     expect(JSON.stringify(revisions)).not.toContain("PRIVATE-SYNTHETIC-CNS");
@@ -316,8 +298,9 @@ test("manual longitudinal care uses exact revisions; return reads never copy, cl
       const check = await readView(await restored.send(planPath));
       expect(check.interventions).toEqual(second.interventions);
       expect(check.goals).toEqual(renamed.goals);
-      const returned = Schema.decodeUnknownSync(returnReviewSchema)(
-        await (await restored.send(path + "/return-review?consultationId=" + next.id)).json(),
+      const returned = await readJson(
+        returnReviewSchema,
+        restored.send(path + "/return-review?consultationId=" + next.id),
       );
       expect(returned.changes).toEqual(afterRename.changes);
     } finally {

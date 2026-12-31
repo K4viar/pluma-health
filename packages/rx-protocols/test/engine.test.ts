@@ -354,51 +354,13 @@ test("protocolos adultos exigem idade válida e funções renais específicas da
     await evaluate(cipro, { ...base, activeMedications: [{ name: "tizanidina" }] }),
     "ciprofloxacin_tizanidine",
   );
-  for (const [clearance, frequency] of [
-    [14.99, null],
-    [15, "18 horas"],
-    [29.99, "18 horas"],
-    [30, "12 horas"],
-    [30.01, "12 horas"],
-  ] as const) {
-    const proposal = await evaluate(cipro, {
-      egfrMlMin173m2: 85,
-      creatinineClearanceMlMin: clearance,
-    });
-    if (frequency) expect(proposal.medications[0]?.frequency).toContain(frequency);
-    else expectBlocked(proposal, "renal_block");
-  }
-  expectBlocked(
-    await evaluate(cipro, { ...base, kidneyReplacementTherapy: true }),
-    "kidney_replacement_therapy",
-  );
-  expectBlocked(
-    await evaluate(cipro, { ...base, creatinineClearanceMlMin: null }),
-    "renal_data_missing",
-  );
-  expectBlocked(await evaluate(protocol.cellulitis, { egfrMlMin173m2: 80 }), "renal_data_missing");
-  for (const [clearance, frequency] of [
-    [29.99, null],
-    [30, "12 horas"],
-    [59.99, "12 horas"],
-    [60, "6 horas"],
-  ] as const) {
-    const proposal = await evaluate(protocol.cellulitis, { creatinineClearanceMlMin: clearance });
-    if (frequency) expect(proposal.medications[0]?.frequency).toContain(frequency);
-    else expectBlocked(proposal, "renal_block");
-  }
-  expectBlocked(await evaluate(protocol.pharyngitis, { egfrMlMin173m2: 80 }), "renal_data_missing");
-  for (const [gfr, frequency] of [
-    [9.99, null],
-    [10, "12 horas"],
-    [29.99, "12 horas"],
-    [30, "12 horas"],
-    [30.01, "8 horas"],
-  ] as const) {
-    const proposal = await evaluate("rinossinusite-bacteriana", { absoluteGfrMlMin: gfr });
-    if (frequency) expect(proposal.medications[0]?.frequency).toContain(frequency);
-    else expectBlocked(proposal, "renal_block");
-  }
+  for (const [protocolId, context, code] of [
+    [cipro, { ...base, kidneyReplacementTherapy: true }, "kidney_replacement_therapy"],
+    [cipro, { ...base, creatinineClearanceMlMin: null }, "renal_data_missing"],
+    [protocol.cellulitis, { egfrMlMin173m2: 80 }, "renal_data_missing"],
+    [protocol.pharyngitis, { egfrMlMin173m2: 80 }, "renal_data_missing"],
+  ] as const)
+    expectBlocked(await evaluate(protocolId, context), code);
   const deindexed = await evaluate("rinossinusite-bacteriana", { ...base, egfrMlMin173m2: 35 });
   expect(deindexed.medications[0]?.frequency).toContain("12 horas");
   expect(deindexed.alerts).toContainEqual(
@@ -411,6 +373,53 @@ test("protocolos adultos exigem idade válida e funções renais específicas da
   expect(caution.alerts.map((a) => a.code)).toContain("renal_caution");
   expect(caution.alerts.map((a) => a.code)).not.toContain("renal_adjustment");
 });
+
+test.each([
+  [
+    "pielonefrite-aguda",
+    "creatinineClearanceMlMin",
+    { egfrMlMin173m2: 85 },
+    [
+      [14.99, null],
+      [15, "18 horas"],
+      [29.99, "18 horas"],
+      [30, "12 horas"],
+      [30.01, "12 horas"],
+    ],
+  ],
+  [
+    protocol.cellulitis,
+    "creatinineClearanceMlMin",
+    {},
+    [
+      [29.99, null],
+      [30, "12 horas"],
+      [59.99, "12 horas"],
+      [60, "6 horas"],
+    ],
+  ],
+  [
+    "rinossinusite-bacteriana",
+    "absoluteGfrMlMin",
+    {},
+    [
+      [9.99, null],
+      [10, "12 horas"],
+      [29.99, "12 horas"],
+      [30, "12 horas"],
+      [30.01, "8 horas"],
+    ],
+  ],
+] as const)(
+  "%s aplica os limites da bula à medida %s",
+  async (protocolId, measurement, otherEvidence, boundaries) => {
+    for (const [value, frequency] of boundaries) {
+      const proposal = await evaluate(protocolId, { ...otherEvidence, [measurement]: value });
+      if (frequency === null) expectBlocked(proposal, "renal_block");
+      else expect(proposal.medications[0]?.frequency).toContain(frequency);
+    }
+  },
+);
 
 test("Clínica Médica: referências consultivas permanecem inelegíveis e cenários prioritários respeitam contraindicações e limites", async () => {
   const consultative = listProtocols().filter((entry) => !entry.issuanceEligible);

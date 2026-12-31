@@ -18,7 +18,7 @@ test("authorizes in a browser popup and displays read-only busy blocks in the ag
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem("theme", "dark"));
-  await setupFirstAdmin(page, { origin: native.webUrl });
+  await setupFirstAdmin(page, { origin: native.webUrl, auditOnboarding: false });
   await signInAsAdmin(page, native.webUrl);
   await page.goto(native.webUrl + "/settings");
   const connect = page.getByRole("button", { name: "Conectar Google Agenda", exact: true });

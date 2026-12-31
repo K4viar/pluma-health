@@ -7,20 +7,11 @@ import { VaultLifecycleError } from "@pluma/contracts/vault";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import type { Vault } from "@pluma/vault-store";
 import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
-
-async function cookie(
-  api: Awaited<ReturnType<typeof createNativeHttpFixture>>,
-  email: string,
-  password: string,
-) {
-  const response = await api.send("/api/auth/sign-in/password", "POST", { email, password }, "");
-  expect(response.status).toBe(200);
-  return response.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
-}
+import {
+  readJson,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 async function fixture() {
   const api = await createNativeHttpFixture();
@@ -28,14 +19,11 @@ async function fixture() {
     const actor = Schema.decodeUnknownSync(NativeActorSchema)(
       (await (await api.send("/api/session")).json()).user,
     );
-    const other = {
+    const { cookie: otherCookie } = await api.createUserSession("admin", {
       name: "Second Synthetic Administrator",
       email: "discard-admin@example.invalid",
       password: "SYNTHETIC_DISCARD_ADMIN_PASSWORD",
-      role: "admin",
-    };
-    expect((await api.send("/api/users", "POST", other)).status).toBe(201);
-    const otherCookie = await cookie(api, other.email, other.password);
+    });
     return { ...api, actor, ownCookie: api.cookie, otherCookie };
   } catch (error) {
     await api.close();
@@ -65,15 +53,16 @@ async function queue(
   data: Record<string, unknown>,
   session = api.ownCookie,
 ) {
-  const response = await api.send(
-    path,
-    "POST",
-    { requestId: crypto.randomUUID(), ...data },
-    session,
-  );
-  expect(response.status).toBe(202);
-  return Schema.decodeUnknownSync(Schema.Struct({ jobId: Schema.String }))(await response.json())
-    .jobId;
+  return (
+    await api.read(
+      Schema.Struct({ jobId: Schema.String }),
+      202,
+      path,
+      "POST",
+      { requestId: crypto.randomUUID(), ...data },
+      session,
+    )
+  ).jobId;
 }
 
 async function snapshot(api: Api) {
@@ -86,14 +75,21 @@ async function snapshot(api: Api) {
 }
 
 async function upload(api: Api, bytes: Uint8Array<ArrayBuffer>, session: string) {
-  const response = await fetch(api.origin + "/api/vault/restore/uploads", {
-    method: "POST",
-    headers: { Origin: api.origin, Cookie: session, "Content-Type": "application/octet-stream" },
-    body: bytes,
-  });
-  expect(response.status).toBe(201);
-  return Schema.decodeUnknownSync(Schema.Struct({ uploadId: Schema.String }))(await response.json())
-    .uploadId;
+  return (
+    await readJson(
+      Schema.Struct({ uploadId: Schema.String }),
+      fetch(api.origin + "/api/vault/restore/uploads", {
+        method: "POST",
+        headers: {
+          Origin: api.origin,
+          Cookie: session,
+          "Content-Type": "application/octet-stream",
+        },
+        body: bytes,
+      }),
+      201,
+    )
+  ).uploadId;
 }
 
 async function preflight(api: Api, uploadId: string, session: string) {
@@ -112,27 +108,27 @@ test("discard enforces permissions and isolates completed uploads, queued prefli
   const api = await fixture();
   const release = Effect.runSync(Deferred.make<void>());
   try {
-    expect((await api.send("/api/vault/restore/transient", "DELETE", undefined, "")).status).toBe(
-      401,
-    );
+    await api.expectStatus(401, "/api/vault/restore/transient", "DELETE", undefined, "");
     const viewer = {
       name: "Synthetic Viewer",
       email: "discard-viewer@example.invalid",
       password: "SYNTHETIC_DISCARD_VIEWER_PASSWORD",
       role: "viewer",
     };
-    expect((await api.send("/api/users", "POST", viewer)).status).toBe(201);
-    const viewerCookie = await cookie(api, viewer.email, viewer.password);
-    expect(
-      (await api.send("/api/vault/restore/transient", "DELETE", undefined, viewerCookie)).status,
-    ).toBe(403);
+    await api.expectStatus(201, "/api/users", "POST", viewer);
+    const viewerCookie = await api.signIn(viewer.email, viewer.password);
+    await api.expectStatus(403, "/api/vault/restore/transient", "DELETE", undefined, viewerCookie);
 
     const saved = await snapshot(api),
       ownUpload = await upload(api, saved.bytes, api.ownCookie),
       otherUpload = await upload(api, saved.bytes, api.otherCookie);
-    expect(
-      (await api.send("/api/vault/restore/transient", "DELETE", undefined, api.otherCookie)).status,
-    ).toBe(200);
+    await api.expectStatus(
+      200,
+      "/api/vault/restore/transient",
+      "DELETE",
+      undefined,
+      api.otherCookie,
+    );
     expect((await preflight(api, otherUpload, api.otherCookie)).status).toBe("failed");
     expect((await preflight(api, ownUpload, api.ownCookie)).status).toBe("succeeded");
     const fresh = await upload(api, saved.bytes, api.otherCookie);
@@ -160,9 +156,7 @@ test("discard enforces permissions and isolates completed uploads, queued prefli
         { sourcePath, passphrase: nativeSyntheticPassphrase },
         api.otherCookie,
       );
-    expect(
-      (await api.send("/api/vault/restore/transient", "DELETE", undefined, api.ownCookie)).status,
-    ).toBe(200);
+    await api.expectStatus(200, "/api/vault/restore/transient", "DELETE", undefined, api.ownCookie);
     Effect.runSync(Deferred.succeed(release, undefined));
     expect((await completed(api, ownId)).status).toBe("failed");
     expect((await completed(api, otherId)).status).toBe("succeeded");
@@ -183,24 +177,25 @@ test("discard enforces permissions and isolates completed uploads, queued prefli
     expect(other.status).toBe("succeeded");
     if (own.result?.type !== "preflight" || other.result?.type !== "preflight")
       throw new Error("Missing synthetic preflight");
-    expect(
-      (await api.send("/api/vault/restore/transient", "DELETE", undefined, api.otherCookie)).status,
-    ).toBe(200);
-    expect(
-      (
-        await api.send(
-          "/api/vault/restore/apply",
-          "POST",
-          {
-            requestId: crypto.randomUUID(),
-            preflightId: other.result.preflightId,
-            passphrase: nativeSyntheticPassphrase,
-            confirmation: "RESTAURAR",
-          },
-          api.otherCookie,
-        )
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(
+      200,
+      "/api/vault/restore/transient",
+      "DELETE",
+      undefined,
+      api.otherCookie,
+    );
+    await api.expectStatus(
+      409,
+      "/api/vault/restore/apply",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        preflightId: other.result.preflightId,
+        passphrase: nativeSyntheticPassphrase,
+        confirmation: "RESTAURAR",
+      },
+      api.otherCookie,
+    );
     const restored = await completed(
       api,
       await queue(api, "/api/vault/restore/apply", {
@@ -229,27 +224,23 @@ test("locking the vault still clears every administrator's uploads and preflight
     );
     expect(otherPreview.status).toBe("succeeded");
     if (otherPreview.result?.type !== "preflight") throw new Error("Missing synthetic preflight");
-    expect((await api.send("/api/vault/lock", "POST", {}, api.ownCookie)).status).toBe(200);
-    expect(
-      (await api.send("/api/vault/unlock", "POST", { passphrase: nativeSyntheticPassphrase }))
-        .status,
-    ).toBe(200);
+    await api.expectStatus(200, "/api/vault/lock", "POST", {}, api.ownCookie);
+    await api.expectStatus(200, "/api/vault/unlock", "POST", {
+      passphrase: nativeSyntheticPassphrase,
+    });
     expect((await preflight(api, ownUpload, api.ownCookie)).status).toBe("failed");
-    expect(
-      (
-        await api.send(
-          "/api/vault/restore/apply",
-          "POST",
-          {
-            requestId: crypto.randomUUID(),
-            preflightId: otherPreview.result.preflightId,
-            passphrase: nativeSyntheticPassphrase,
-            confirmation: "RESTAURAR",
-          },
-          api.otherCookie,
-        )
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(
+      409,
+      "/api/vault/restore/apply",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        preflightId: otherPreview.result.preflightId,
+        passphrase: nativeSyntheticPassphrase,
+        confirmation: "RESTAURAR",
+      },
+      api.otherCookie,
+    );
     expect(
       (await preflight(api, await upload(api, saved.bytes, api.otherCookie), api.otherCookie))
         .status,
@@ -327,7 +318,7 @@ test("failed safety publication releases the staged restore database", async () 
     );
     expect(existsSync(join(api.directory, "clinic.plumavault.restore-journal"))).toBe(false);
     expect((await (await api.send("/api/session")).json()).authenticated).toBe(true);
-    expect((await api.send("/api/patients/" + retained.id)).status).toBe(200);
+    await api.expectStatus(200, "/api/patients/" + retained.id);
     const original = await api.send("/api/vault/snapshots/" + saved.result.artifactId + "/file");
     expect(original.status).toBe(200);
     expect(new Uint8Array(await original.arrayBuffer())).toEqual(saved.bytes);

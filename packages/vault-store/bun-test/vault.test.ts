@@ -5,39 +5,22 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { tmpdir } from "node:os";
 import { newId } from "@pluma/shared/ids";
 import { canonicalBytes } from "@pluma/vault-crypto";
 import { createVault, openVault, repairProjections } from "../src/index";
 import type { ProjectionReducer, Vault } from "../src/index";
 import { migrate, verifySchema } from "../src/schema";
-import { command, passphrase, reducer, sentinels } from "./helpers";
+import { command, passphrase, reducer, sentinels, vaultFixtures } from "./helpers";
 
-const owned: string[] = [];
-const handles: Vault[] = [];
-afterEach(() => {
-  for (const vault of handles.splice(0)) vault.close();
-  for (const path of owned.splice(0)) rmSync(path, { recursive: true, force: true });
-});
-function location() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-health-vault-"));
-  owned.push(directory);
-  return { directory, path: join(directory, "clinic.plumavault") };
-}
-async function fixture() {
-  const place = location();
-  const vault = await createVault(place.path, passphrase);
-  handles.push(vault);
-  return { ...place, vault };
-}
+const fixtures = vaultFixtures("pluma-health-vault-");
+afterEach(fixtures.cleanup);
+
 function visited(source: Vault, since?: number) {
   const states: unknown[] = [];
   source.verifyProjectionReplay(reducer, since, (id, previous, current) =>
@@ -79,7 +62,7 @@ test("the current layout authenticates its indexes and rejects an unsupported ve
 });
 
 test("SQLite receives ciphertext only; DB, WAL, SHM, opaque actors and verified copies contain no sentinels", async () => {
-  const { vault, path, directory } = await fixture();
+  const { vault, path, directory } = await fixtures.create();
   const actorId = "local_auth_actor_opaque_7a8vK";
   const result = vault.append(command({ actorId }), reducer);
   expect(vault.readStream(result.streamId)[0]?.content.actorId).toBe(actorId);
@@ -124,8 +107,7 @@ test("SQLite receives ciphertext only; DB, WAL, SHM, opaque actors and verified 
   );
   if (process.platform !== "win32") expect(statSync(copy.path).mode & 0o777).toBe(0o600);
 
-  const restored = await openVault(copy.path, passphrase, { readonly: true });
-  handles.push(restored);
+  const restored = await fixtures.open(copy.path, { readonly: true });
   expect(restored.readStream(result.streamId)).toEqual(vault.readStream(result.streamId));
   expect(restored.readProjection(result.streamId)).toEqual(vault.readProjection(result.streamId));
   expect(restored.verify().checkpoint).toEqual(vault.verify().checkpoint);
@@ -143,7 +125,7 @@ test("SQLite receives ciphertext only; DB, WAL, SHM, opaque actors and verified 
 }, 15000);
 
 test("plaintext scanner detects unencrypted DB/journal sentinels and malformed vaults fail closed", async () => {
-  const { directory, path } = location();
+  const { directory, path } = fixtures.location();
   using raw = new Database(path);
   raw.exec(
     "PRAGMA journal_mode=DELETE; CREATE TABLE control(value TEXT); INSERT INTO control VALUES (NULL)",
@@ -156,7 +138,7 @@ test("plaintext scanner detects unencrypted DB/journal sentinels and malformed v
   expect(scan(directory)).toContain(path + "-journal");
   raw.exec("ROLLBACK");
 
-  const missing = location().path;
+  const missing = fixtures.location().path;
   await expect(openVault(missing, passphrase)).rejects.toThrow();
   expect(existsSync(missing)).toBe(false);
   writeFileSync(missing, "not a vault");
@@ -166,7 +148,7 @@ test("plaintext scanner detects unencrypted DB/journal sentinels and malformed v
 });
 
 test("exclusive create, wrong-key open, retries, actor binding, unique claims and rollback are atomic", async () => {
-  const { vault, path } = await fixture();
+  const { vault, path } = await fixtures.create();
   const input = command();
   const first = vault.append(input, reducer);
   expect(vault.append(input, reducer)).toEqual(first);
@@ -226,8 +208,7 @@ test("exclusive create, wrong-key open, retries, actor binding, unique claims an
   await expect(createVault(path, passphrase)).rejects.toThrow();
   await expect(openVault(path, "WRONG_RECOVERY_SENTINEL_93847")).rejects.toThrow();
   expect(digest(path)).toBe(before);
-  const reopened = await openVault(path, passphrase);
-  handles.push(reopened);
+  const reopened = await fixtures.open(path);
   expect(reopened.verify().facts).toBe(3);
   reopened.close();
   expect(() => reopened.findExact("cpf/v1", "98765432100")).toThrow();
@@ -235,7 +216,7 @@ test("exclusive create, wrong-key open, retries, actor binding, unique claims an
 }, 15000);
 
 test("exact reads preserve binary UUID order and authenticated labels across multiple matches", async () => {
-  const { vault } = await fixture();
+  const { vault } = await fixtures.create();
   const grouped: ProjectionReducer = {
     version: 1,
     reduce(_previous, fact) {
@@ -267,7 +248,7 @@ test("exact reads preserve binary UUID order and authenticated labels across mul
 });
 
 test("incremental projections match deterministic rebuild; corruption requires explicit repair", async () => {
-  const { vault, path } = await fixture();
+  const { vault, path } = await fixtures.create();
   const first = vault.append(command(), reducer);
   const firstProjection = vault.readProjection(first.streamId);
   vault.append(
@@ -300,8 +281,7 @@ test("incremental projections match deterministic rebuild; corruption requires e
   }
   await expect(openVault(path, passphrase)).rejects.toThrow();
   await repairProjections(path, passphrase, reducer);
-  const repaired = await openVault(path, passphrase);
-  handles.push(repaired);
+  const repaired = await fixtures.open(path);
   expect(canonicalBytes(repaired.readProjection(first.streamId))).toEqual(before);
   expect(repaired.readStream(first.streamId)).toEqual(history);
   expect(visited(repaired, 1)).toEqual([[first.streamId, firstProjection, latest]]);
@@ -309,7 +289,7 @@ test("incremental projections match deterministic rebuild; corruption requires e
 }, 15000);
 
 test("SQLite triggers block mutation, and tampered tables, dropped triggers, missing results and key corruption fail closed", async () => {
-  const { vault, path, directory } = await fixture();
+  const { vault, path, directory } = await fixtures.create();
   const first = vault.append(command(), reducer);
   vault.close();
 
@@ -387,8 +367,7 @@ test("SQLite triggers block mutation, and tampered tables, dropped triggers, mis
 
   {
     const liveCorrupt = clone("live-key-corrupt");
-    const opened = await openVault(liveCorrupt, passphrase);
-    handles.push(opened);
+    const opened = await fixtures.open(liveCorrupt);
     using raw = new Database(liveCorrupt);
     raw.exec("UPDATE key_envelopes SET record=zeroblob(length(record))");
     expect(() => opened.readProjection(first.streamId)).toThrow("integrity");

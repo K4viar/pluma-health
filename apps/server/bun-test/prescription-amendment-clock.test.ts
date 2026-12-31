@@ -15,7 +15,7 @@ import {
   syntheticPrescriptionContent,
   syntheticReviewWarnings,
 } from "../../../quality/fixtures/document-review";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, createNativeHttpFixture } from "./native-http-helpers";
 
 function urinarySelector() {
   return new MockLanguageModelV4({
@@ -57,30 +57,25 @@ test("protocol amendment review refuses a newly effective contraindicating renal
     api = await createNativeHttpFixture({ models: { models: { rx_selector: urinarySelector() } } });
     const fixture = api;
     const patient = await fixture.patient();
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
-      await (
-        await fixture.send("/api/consultations/start", "POST", {
-          patientId: patient.id,
-          aiPreference: "informed",
-        })
-      ).json(),
+    const { consultation } = await readJson(
+      consultationOutputSchema,
+      await fixture.send("/api/consultations/start", "POST", {
+        patientId: patient.id,
+        aiPreference: "informed",
+      }),
     );
     const visit = "/api/consultations/" + consultation.id;
-    expect(
-      (
-        await fixture.send(visit, "PATCH", {
-          expectedUpdatedAt: consultation.updatedAt,
-          clinicalReviewDate: date,
-          clinicalReview: {
-            pregnancy: "absent",
-            lactation: "absent",
-            unstableCreatinine: "absent",
-            kidneyReplacementTherapy: "absent",
-          },
-          reasonForEncounter: "Pielonefrite aguda sintética.",
-        })
-      ).status,
-    ).toBe(200);
+    await fixture.expectStatus(200, visit, "PATCH", {
+      expectedUpdatedAt: consultation.updatedAt,
+      clinicalReviewDate: date,
+      clinicalReview: {
+        pregnancy: "absent",
+        lactation: "absent",
+        unstableCreatinine: "absent",
+        kidneyReplacementTherapy: "absent",
+      },
+      reasonForEncounter: "Pielonefrite aguda sintética.",
+    });
     // Seed at a clock where both measurements are valid, then evaluate an earlier review instant.
     clock = base + 120000;
     for (const [value, at] of [
@@ -97,14 +92,12 @@ test("protocol amendment review refuses a newly effective contraindicating renal
       expect(result.status).toBe(201);
     }
     clock = base + 1000;
-    const proposed = await fixture.send(
+    const [proposal] = await fixture.read(
+      Schema.NonEmptyArray(PrescriptionProposal),
+      200,
       "/api/encounters/" + consultation.id + "/rx/propose",
       "POST",
       {},
-    );
-    expect(proposed.status).toBe(200);
-    const [proposal] = Schema.decodeUnknownSync(Schema.NonEmptyArray(PrescriptionProposal))(
-      await proposed.json(),
     );
     expect(proposal.blocked).toBe(false);
     expect(proposal.medications[0]?.frequency).toContain("12 horas");
@@ -165,17 +158,17 @@ test("protocol amendment review refuses a newly effective contraindicating renal
     // The already persisted, future-dated observation enters the encounter cutoff.
     // No record or source head changes between review and confirmation.
     clock = base + 121000;
-    const advisory = await fixture.send(
-      "/api/prescriptions/" + edited.entity.id + "/preview",
-      "POST",
-      {
-        expectedUpdatedAt: edited.entity.updatedAt,
-        notes: "Revisão clínica depois da transição.",
-      },
-    );
-    expect(advisory.status).toBe(200);
     expect(
-      Schema.decodeUnknownSync(prescriptionPreviewOutputSchema)(await advisory.json()),
+      await fixture.read(
+        prescriptionPreviewOutputSchema,
+        200,
+        "/api/prescriptions/" + edited.entity.id + "/preview",
+        "POST",
+        {
+          expectedUpdatedAt: edited.entity.updatedAt,
+          notes: "Revisão clínica depois da transição.",
+        },
+      ),
     ).toMatchObject({
       blocked: true,
       alerts: expect.arrayContaining([

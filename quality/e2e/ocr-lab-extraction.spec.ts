@@ -62,7 +62,7 @@ test("reviewed local OCR writes labs shared immediately with the deterministic r
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await setupFirstAdmin(page);
+    await setupFirstAdmin(page, { auditOnboarding: false });
     await signInAsAdmin(page);
     await createPatientAndOpen(page, {
       name: "Paciente Laudo Sintético",
@@ -321,7 +321,7 @@ test("an incomplete OCR review starts empty and archives only the explicitly sel
   const context = await browser.newContext({ baseURL: native.webUrl });
   try {
     const page = await context.newPage();
-    await setupFirstAdmin(page);
+    await setupFirstAdmin(page, { auditOnboarding: false });
     await signInAsAdmin(page);
     const created = await page.request.post(native.apiUrl + "/api/patients", {
       headers: { Origin: native.webUrl },

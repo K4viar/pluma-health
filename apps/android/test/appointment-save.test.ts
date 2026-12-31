@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import { waitlistEntrySchema } from "@pluma/contracts/clinical/schedule";
+import { calendarDayWindow, parseClinicDateTime } from "@pluma/shared/agenda-calendar";
 import type { CreateAppointmentInput } from "@pluma/contracts/appointment";
 import { saveReviewedAppointment } from "../src/screens/appointment-save";
 import { createAndroidFixture } from "./hub-fixture";
@@ -14,13 +15,19 @@ test("Android appointment confirmation cannot outlive its session or update the 
     const data: CreateAppointmentInput = {
       patientId: patient.id,
       patientName: patient.fullName,
-      startsAt: "2030-05-07T12:15:00Z",
+      startsAt: parseClinicDateTime("2030-05-07T09:15")!.toISOString(),
       durationMinutes: 30,
       reason: "Consulta sintética",
       notes: "",
       requestId: hub.newRequestId(),
     };
     await hub.agenda.createAppointment(data);
+    await expect(
+      hub.agenda.createAppointment({
+        ...data,
+        requestId: hub.newRequestId(),
+      }),
+    ).rejects.toThrow("Conflito de agenda");
     const waitlist = await hub.request("/api/schedule/waitlist", waitlistEntrySchema, {
       method: "POST",
       body: { patientId: patient.id, patientName: patient.fullName },
@@ -113,8 +120,11 @@ test("Android appointment confirmation cannot outlive its session or update the 
         confirm: async () => true,
       },
     );
-    expect(fresh.appointment.patientId).toBe(patient.id);
-    expect((await hub.agenda.listAppointments()).total).toBe(3);
+    expect(fresh.appointment).toMatchObject({
+      patientId: patient.id,
+      startsAt: "2030-05-07T12:15:00.000Z",
+    });
+    expect((await hub.agenda.listAppointments(calendarDayWindow("2030-05-07"))).total).toBe(3);
     expect(await listStatus()).toBe("booked");
   } finally {
     await fixture.close();

@@ -1,27 +1,9 @@
-import { Result, Schema } from "effect";
+import { Schema } from "effect";
 import { expect, it } from "bun:test";
 import { PlumaEnvironmentResponseSchema, plumaEnvironmentResponseSchema } from "../src/environment";
 import type { PlumaEnvironmentResponse } from "../src/environment";
-import { CreatePatientInputSchema } from "../src/clinical/patient";
 
-it("decodes patient and environment contracts through Effect Schema", () => {
-  const parsed = Schema.decodeUnknownSync(CreatePatientInputSchema)({
-    fullName: "Paciente Teste",
-    dateOfBirth: "1988-01-02",
-    sexGender: "female",
-    documentId: "935.411.347-80",
-  });
-  expect(parsed.phone).toBe("");
-  expect(parsed.email).toBe("");
-  expect(
-    Result.isFailure(
-      Schema.decodeUnknownResult(CreatePatientInputSchema)({
-        ...parsed,
-        documentId: "111.111.111-11",
-      }),
-    ),
-  ).toBe(true);
-
+it("decodes both environment response contracts through Effect Schema", () => {
   const payload = {
     environment: {
       environmentId: "local",

@@ -1,7 +1,7 @@
 import { documentLayoutListSchema } from "@pluma/contracts/clinical/document-review";
 import { expect } from "bun:test";
 import { Schema } from "effect";
-import { createHash } from "node:crypto";
+import { createHash, createPrivateKey, sign, X509Certificate } from "node:crypto";
 import { encounterDocumentSchema } from "@pluma/contracts/clinical/encounter-documents";
 import { clinicalSigningPrepared, clinicalSigningPreview } from "@pluma/contracts/patient-document";
 import {
@@ -12,6 +12,48 @@ import {
   readActiveSyntheticEditorScope,
   requireReviewableDocument,
 } from "../../../quality/fixtures/document-review";
+import fixture from "./fixtures/synthetic-pades.json";
+import { createNativeHttpFixture } from "./native-http-helpers";
+
+export function syntheticSigningMaterial() {
+  const certificate = Buffer.from(fixture.leaf, "base64");
+  return {
+    certificate,
+    cert: new X509Certificate(certificate),
+    fingerprint: createHash("sha256").update(certificate).digest("hex"),
+    key: createPrivateKey({
+      key: Buffer.from(fixture.testPrivateKey, "base64"),
+      format: "der",
+      type: "pkcs8",
+    }),
+    trust: {
+      roots: [Buffer.from(fixture.root, "base64")],
+      intermediates: [],
+      crls: [Buffer.from(fixture.fresh, "base64")],
+    },
+  };
+}
+
+export async function createSyntheticWindowsSigningFixture(onSign?: () => void) {
+  const { certificate, cert, fingerprint, key, trust } = syntheticSigningMaterial();
+  const api = await createNativeHttpFixture(undefined, undefined, {
+    configuration: () => null,
+    crm: "CRM-SP 12345",
+    localSigningAdapter: {
+      available: () => true,
+      list: async () => [
+        { fingerprint, subject: "Synthetic", expiresAt: cert.validTo, certificate },
+      ],
+      sign: async (_id, attributes) => {
+        onSign?.();
+        return sign("sha256", attributes, key);
+      },
+      trust: async () => trust,
+    },
+  });
+  return { ...api, fingerprint, trust };
+}
+
 type Send = (path: string, method?: string, body?: unknown, cookie?: string) => Promise<Response>;
 
 export async function configureSigningProfessional(send: Send) {

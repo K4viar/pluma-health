@@ -183,23 +183,15 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
       return { original, url, reviewed: review.reviewed };
     };
     const unsigned = await attempt();
-    expect(
-      (
-        await api.send(unsigned.url + "/import-signed", "POST", {
-          ...unsigned.reviewed,
-          pdfBase64: unsigned.original.toString("base64"),
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, unsigned.url + "/import-signed", "POST", {
+      ...unsigned.reviewed,
+      pdfBase64: unsigned.original.toString("base64"),
+    });
     const wrongCpf = await attempt("12345678901");
-    expect(
-      (
-        await api.send(wrongCpf.url + "/import-signed", "POST", {
-          ...wrongCpf.reviewed,
-          pdfBase64: (await signIncrement(wrongCpf.original)).toString("base64"),
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, wrongCpf.url + "/import-signed", "POST", {
+      ...wrongCpf.reviewed,
+      pdfBase64: (await signIncrement(wrongCpf.original)).toString("base64"),
+    });
     for (const alteration of [
       "page",
       "xref",
@@ -257,14 +249,10 @@ test("external import archives only a matching whole-document ICP-Brasil signatu
         rmSync(directory, { recursive: true, force: true });
       }
     }
-    expect(
-      (
-        await api.send(a.url + "/import-signed", "POST", {
-          ...a.reviewed,
-          pdfBase64: pdf.toString("base64"),
-        })
-      ).status,
-    ).toBe(404);
+    await api.expectStatus(404, a.url + "/import-signed", "POST", {
+      ...a.reviewed,
+      pdfBase64: pdf.toString("base64"),
+    });
   } finally {
     if (previous === undefined) delete process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW;
     else process.env.PLUMA_EXTERNAL_SIGNING_PREVIEW = previous;

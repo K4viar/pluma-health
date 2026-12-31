@@ -6,7 +6,7 @@ import {
   PatientLongitudinalContext,
 } from "@pluma/contracts/realtime/encounter-api";
 import { expect, test } from "bun:test";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import {
   applyDelta,
   exportDelta,
@@ -31,7 +31,11 @@ import {
   requireReviewableDocument,
 } from "../../../quality/fixtures/document-review";
 import { configureSigningProfessional } from "./signing-review-helpers";
-import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
+import {
+  readJson,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 const unexpectedEarlyReply = (response: Response) => {
   throw new Error("Operação terminou antes da alteração clínica: " + response.status);
@@ -55,18 +59,15 @@ test("new formal output and a pending signing preview reject identity or layout 
     await configureSigningProfessional(api.send);
     const identityPatient = await api.patient();
     const layoutPatient = await api.patient("52998224725");
-    expect(
-      (
-        await api.send("/api/letterheads", "POST", {
-          name: "Timbrado sintético",
-          clinicName: "Clínica exclusivamente sintética",
-          sharedWithClinic: true,
-          marginMm: 18,
-        })
-      ).status,
-    ).toBe(201);
-    const layouts = Schema.decodeUnknownSync(documentLayoutListSchema)(
-      await (await api.send("/api/letterheads?view=review")).json(),
+    await api.expectStatus(201, "/api/letterheads", "POST", {
+      name: "Timbrado sintético",
+      clinicName: "Clínica exclusivamente sintética",
+      sharedWithClinic: true,
+      marginMm: 18,
+    });
+    const layouts = await readJson(
+      documentLayoutListSchema,
+      await api.send("/api/letterheads?view=review"),
     );
     const layout = layouts.letterheads[0];
     if (!layout) throw Error("Missing synthetic layout");
@@ -110,9 +111,7 @@ test("new formal output and a pending signing preview reject identity or layout 
     const identityIssue = await issue(identityPatient);
     const layoutIssue = await issue(layoutPatient, layout);
     const output = async ({ expectedUpdatedAt: _unused, ...input }: typeof identityIssue) =>
-      Schema.decodeUnknownSync(documentOutputSchema)(
-        await (await api.send("/api/document-output", "POST", input)).json(),
-      );
+      await readJson(documentOutputSchema, await api.send("/api/document-output", "POST", input));
     expect((await output(identityIssue)).status).toBe("paper");
     expect((await output(layoutIssue)).status).toBe("electronic_candidate");
 
@@ -123,9 +122,9 @@ test("new formal output and a pending signing preview reject identity or layout 
       cpf: "12345678909",
     });
     expect(pendingResponse.status, await pendingResponse.clone().text()).toBe(201);
-    const pending = Schema.decodeUnknownSync(clinicalSigningPrepared)(await pendingResponse.json());
+    const pending = await readJson(clinicalSigningPrepared, pendingResponse);
     const previewPath = "/api/vidaas/attempts/" + pending.attemptId + "/preview-json";
-    expect((await api.send(previewPath)).status).toBe(200);
+    await api.expectStatus(200, previewPath);
 
     const snapshot = await inVault(api, (vault) =>
       publishSnapshot(vault, api.directory, api.directory),
@@ -152,13 +151,9 @@ test("new formal output and a pending signing preview reject identity or layout 
         demographics: { ...demographics, fullName: name },
       });
       expect(corrected.status, await corrected.clone().text()).toBe(200);
-      expect(
-        (
-          await fixture.send("/api/letterheads/" + layout.letterheadId, "PATCH", {
-            marginMm: margin,
-          })
-        ).status,
-      ).toBe(200);
+      await fixture.expectStatus(200, "/api/letterheads/" + layout.letterheadId, "PATCH", {
+        marginMm: margin,
+      });
     }
     const delta = await inVault(peer, (vault) => exportDelta(vault, { directory: api.directory }));
     await inVault(api, async (vault) => {
@@ -175,8 +170,11 @@ test("new formal output and a pending signing preview reject identity or layout 
       expect(layoutAncestor.entity.marginMm).toBe(18);
       expect(vault.readStreamConflict(layoutAncestor.streamId)?.alternatives).toHaveLength(2);
     });
-    const currentPatient = Schema.decodeUnknownSync(NativePatientOutputSchema)(
-      await (await api.send("/api/patients/" + identityPatient.id)).json(),
+    const currentPatient = (
+      await readJson(
+        NativePatientOutputSchema,
+        await api.send("/api/patients/" + identityPatient.id),
+      )
     ).patient;
     expect(currentPatient.revision.head).toBe(identityPatient.revision.head);
     const [identityBlocked, layoutBlocked, pendingStatus] = await Promise.all([
@@ -246,14 +244,18 @@ test("manual history remains reviewable while model/score/Rx and anonymized expo
   let peer: Fixture | undefined;
   try {
     const patient = await api.patient();
-    const start = await api.send("/api/consultations/start", "POST", {
-      patientId: patient.id,
-      aiPreference: "informed",
-    });
-    expect(start.status).toBe(201);
-    const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(await start.json());
+    const { consultation } = await api.read(
+      consultationOutputSchema,
+      201,
+      "/api/consultations/start",
+      "POST",
+      {
+        patientId: patient.id,
+        aiPreference: "informed",
+      },
+    );
     const labs = "/api/patients/" + patient.id + "/labs";
-    const create = await api.send(labs, "POST", {
+    const lab = await api.read(VersionedEncounterLabResult, 201, labs, "POST", {
       requestId: crypto.randomUUID(),
       consultationId: consultation.id,
       analyte: "creatinine",
@@ -261,16 +263,14 @@ test("manual history remains reviewable while model/score/Rx and anonymized expo
       value: 1.0,
       measuredAt: "2025-12-01",
     });
-    expect(create.status).toBe(201);
-    const lab = Schema.decodeUnknownSync(VersionedEncounterLabResult)(await create.json());
     const snapshot = await inVault(api, (v) => publishSnapshot(v, api.directory, api.directory));
     peer = await createNativeHttpFixture(undefined, {
       snapshot: snapshot.path,
       passphrase: nativeSyntheticPassphrase,
     });
-    expect(
-      (await api.send("/api/settings/ai", "PUT", { deidentifier: { kind: "openmed_pii" } })).status,
-    ).toBe(200);
+    await api.expectStatus(200, "/api/settings/ai", "PUT", {
+      deidentifier: { kind: "openmed_pii" },
+    });
     const exportUrl = "/api/exports/patients/" + patient.id + "/anonymized-case";
     const pendingExport = api.send(exportUrl, "POST", {
       confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
@@ -306,12 +306,10 @@ test("manual history remains reviewable while model/score/Rx and anonymized expo
         body: expect.stringContaining("resultados laboratoriais mudaram durante a geração"),
       });
     }
-    const opened = await api.send("/api/assistant/threads", "POST", {
+    const thread = await api.read(assistantThreadSchema, 201, "/api/assistant/threads", "POST", {
       title: "Discussão sintética",
       consultationId: consultation.id,
     });
-    expect(opened.status).toBe(201);
-    const thread = Schema.decodeUnknownSync(assistantThreadSchema)(await opened.json());
     const threadUrl = "/api/assistant/threads/" + thread.id;
     const pending = api.send(threadUrl + "/messages", "POST", {
       content: "Confira o contexto laboratorial.",
@@ -339,12 +337,13 @@ test("manual history remains reviewable while model/score/Rx and anonymized expo
     const rejected = await pending;
     expect(rejected.status, await rejected.clone().text()).toBe(409);
     expect(
-      Schema.decodeUnknownSync(assistantThreadSchema)(await (await api.send(threadUrl)).json())
-        .messages,
+      (await readJson(assistantThreadSchema, await api.send(threadUrl))).messages,
     ).toHaveLength(0);
-    const context = await api.send("/api/patients/" + patient.id + "/longitudinal");
-    expect(context.status).toBe(200);
-    const result = Schema.decodeUnknownSync(PatientLongitudinalContext)(await context.json());
+    const result = await api.read(
+      PatientLongitudinalContext,
+      200,
+      "/api/patients/" + patient.id + "/longitudinal",
+    );
     expect(result.latestCreatinine).toBeNull();
     expect(result.labs[0]?.pendingConflict?.alternativeHeads).toHaveLength(2);
     const prefix = "/api/encounters/" + consultation.id;

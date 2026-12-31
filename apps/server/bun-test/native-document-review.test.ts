@@ -1,3 +1,7 @@
+import {
+  requireReviewableDocument,
+  syntheticWarningOverride,
+} from "../../../quality/fixtures/document-review";
 import { validateDocumentReuseOrigin } from "@pluma/projections/integrity";
 import { examRequestOutputSchema } from "@pluma/contracts/exam-request";
 import {
@@ -12,7 +16,7 @@ import { examOrderListSchema } from "@pluma/contracts/clinical/exam-order-tracki
 import { VersionedEncounterLabResult } from "@pluma/contracts/realtime/encounter-api";
 import { chartExportSchema } from "@pluma/contracts/chart-export";
 import { clinicalRevisionListOutputSchema } from "@pluma/contracts/revision";
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { publishSnapshot } from "@pluma/vault-store";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
@@ -31,17 +35,7 @@ import {
 } from "@pluma/contracts/consultation";
 import { createNativeHttpFixture, nativeSyntheticPassphrase } from "./native-http-helpers";
 
-const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];
-afterEach(async () => {
-  const results = await Promise.allSettled(fixtures.splice(0).map((f) => f.close()));
-  for (const result of results) if (result.status === "rejected") throw result.reason;
-});
-async function fixture() {
-  const item = await createNativeHttpFixture();
-  fixtures.push(item);
-  return item;
-}
-type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Fixture = Awaited<ReturnType<typeof createNativeHttpFixture>>;
 const examContent = {
   kind: "examRequest",
   purpose: {
@@ -70,36 +64,30 @@ async function okJson(response: Response, status: number) {
   expect({ status: response.status, body }).toEqual({ status, body });
   return body;
 }
-async function prepare(api: Fixture, input: PrepareDocumentReview, cookie?: string) {
-  return Schema.decodeUnknownSync(documentReviewResultSchema)(
-    await okJson(await api.send("/api/document-reviews/prepare", "POST", input, cookie), 200),
-  );
-}
-function approval(review: Awaited<ReturnType<typeof prepare>>): ConfirmDocumentReview {
-  if (review.status !== "reviewable")
-    throw new Error("Review blocked: " + JSON.stringify(review.issues));
-  const warnings = [
-    ...new Set(review.issues.filter((i) => i.severity === "warning").map((i) => i.message)),
-  ];
+const prepare = (api: Fixture, input: PrepareDocumentReview, cookie?: string) =>
+  api.read(documentReviewResultSchema, 200, "/api/document-reviews/prepare", "POST", input, cookie);
+
+function approval(result: Awaited<ReturnType<typeof prepare>>): ConfirmDocumentReview {
+  const review = requireReviewableDocument(result);
+  const warningOverride = syntheticWarningOverride(review, "SYNTHETIC CLINICIAN REVIEW");
   return {
     kind: review.snapshot.kind,
     reviewId: review.reviewId,
     requestId: crypto.randomUUID(),
     approved: true,
-    ...(warnings.length && {
-      warningOverride: {
-        acknowledged: true,
-        reviewedWarnings: warnings,
-        reason: "SYNTHETIC CLINICIAN REVIEW",
-      },
-    }),
+    ...(warningOverride ? { warningOverride } : {}),
   };
 }
-async function commit(api: Fixture, input: ConfirmDocumentReview, cookie?: string) {
-  return Schema.decodeUnknownSync(confirmDocumentReviewResultSchema)(
-    await okJson(await api.send("/api/document-reviews/confirm", "POST", input, cookie), 201),
+const commit = (api: Fixture, input: ConfirmDocumentReview, cookie?: string) =>
+  api.read(
+    confirmDocumentReviewResultSchema,
+    201,
+    "/api/document-reviews/confirm",
+    "POST",
+    input,
+    cookie,
   );
-}
+
 const professional = {
   crmNumber: "123456",
   crmUf: "SP",
@@ -110,22 +98,18 @@ const professional = {
 } as const;
 
 test("exact hub review, originating session, immutable retry, historical patient/scope and draft CAS", async () => {
-  const api = await fixture();
+  await using api = await createNativeHttpFixture();
   const patient = await api.patient();
   const foreign = await api.patient("52998224725");
   const input = outsideExam(patient.id);
-  expect(
-    (await api.send("/api/exam-requests", "POST", { patientId: patient.id, ...examContent }))
-      .status,
-  ).toBe(409);
-  expect(
-    (
-      await api.send("/api/document-reviews/prepare", "POST", {
-        ...input,
-        issuer: { name: "spoofed" },
-      })
-    ).status,
-  ).toBe(400);
+  await api.expectStatus(409, "/api/exam-requests", "POST", {
+    patientId: patient.id,
+    ...examContent,
+  });
+  await api.expectStatus(400, "/api/document-reviews/prepare", "POST", {
+    ...input,
+    issuer: { name: "spoofed" },
+  });
   const reviewed = await prepare(api, input);
   expect(reviewed.snapshot.identity.kind).toBe("internal_only");
   expect(reviewed.snapshot.content).toEqual(input.content);
@@ -133,25 +117,13 @@ test("exact hub review, originating session, immutable retry, historical patient
     "SYNTHETIC NOTES",
   );
   const command = approval(reviewed);
-  const second = await api.send("/api/auth/sign-in/password", "POST", {
-    email: api.admin.email,
-    password: api.admin.password,
-  });
-  const peer = second.headers
-    .getSetCookie()
-    .map((s) => s.split(";")[0])
-    .join("; ");
-  expect(second.ok).toBe(true);
+  const peer = await api.signIn(api.admin.email, api.admin.password);
   expect(peer).not.toBe(api.cookie);
-  expect((await api.send("/api/document-reviews/confirm", "POST", command, peer)).status).toBe(409);
-  expect(
-    (
-      await api.send("/api/document-reviews/confirm", "POST", {
-        ...command,
-        content: { notes: "substituted" },
-      })
-    ).status,
-  ).toBe(400);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", command, peer);
+  await api.expectStatus(400, "/api/document-reviews/confirm", "POST", {
+    ...command,
+    content: { notes: "substituted" },
+  });
   const original = await commit(api, command);
   expect(original.kind).toBe("examRequest");
   if (original.kind !== "examRequest") throw new Error("Unexpected kind");
@@ -160,37 +132,25 @@ test("exact hub review, originating session, immutable retry, historical patient
   expect(original.entity.issue?.identity.kind).toBe("internal_only");
   expect(original.entity.signatureDigital).not.toContain("Assinado eletronicamente");
   expect(await commit(api, command, peer)).toEqual(original);
-  expect(
-    (
-      await api.send("/api/document-reviews/confirm", "POST", {
-        ...command,
-        requestId: crypto.randomUUID(),
-      })
-    ).status,
-  ).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", {
+    ...command,
+    requestId: crypto.randomUUID(),
+  });
 
-  expect(
-    (
-      await api.send("/api/document-reviews/confirm", "POST", {
-        ...command,
-        kind: "medicalCertificate",
-      })
-    ).status,
-  ).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", {
+    ...command,
+    kind: "medicalCertificate",
+  });
   const target = {
     operation: "amend",
     id: original.entity.id,
     expectedUpdatedAt: original.entity.updatedAt,
     expectedSourceHead: original.sourceHead,
   } as const;
-  expect(
-    (
-      await api.send("/api/document-reviews/prepare", "POST", {
-        ...outsideExam(foreign.id),
-        target,
-      })
-    ).status,
-  ).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/prepare", "POST", {
+    ...outsideExam(foreign.id),
+    target,
+  });
   const { consultation } = Schema.decodeUnknownSync(consultationOutputSchema)(
     await okJson(
       await api.send("/api/consultations/start", "POST", { patientId: patient.id }),
@@ -219,17 +179,11 @@ test("exact hub review, originating session, immutable retry, historical patient
   };
   const noDraftReview = approval(await prepare(api, noDraftInput));
   const transient = await draftOf({ notes: "temporary" }, null);
-  expect(
-    (await api.send(draftPath, "DELETE", { expectedRevision: transient.revision }, peer)).status,
-  ).toBe(200);
-  expect(
-    (
-      await api.send("/api/document-reviews/confirm", "POST", {
-        ...noDraftReview,
-        amendmentReason: "SYNTHETIC CORRECTION",
-      })
-    ).status,
-  ).toBe(409);
+  await api.expectStatus(200, draftPath, "DELETE", { expectedRevision: transient.revision }, peer);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", {
+    ...noDraftReview,
+    amendmentReason: "SYNTHETIC CORRECTION",
+  });
   const draft = await draftOf({ notes: "private first" }, null);
   const amend: PrepareDocumentReview = {
     ...input,
@@ -249,14 +203,10 @@ test("exact hub review, originating session, immutable retry, historical patient
   };
   const stale = approval(await prepare(api, amend));
   const freshDraft = await draftOf({ notes: "private second" }, draft.revision, peer);
-  expect(
-    (
-      await api.send("/api/document-reviews/confirm", "POST", {
-        ...stale,
-        amendmentReason: "SYNTHETIC CORRECTION",
-      })
-    ).status,
-  ).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", {
+    ...stale,
+    amendmentReason: "SYNTHETIC CORRECTION",
+  });
   expect(
     Schema.decodeUnknownSync(clinicalFormDraftOutputSchema)(
       await okJson(await api.send(draftPath), 200),
@@ -345,14 +295,12 @@ test("exact hub review, originating session, immutable retry, historical patient
     )?.sourceHead,
   ).toBe(created.document.sourceHead);
 
-  expect(
-    (await api.send(richPath, "POST", { ...richCommand, requestId: crypto.randomUUID() })).status,
-  ).toBe(409);
+  await api.expectStatus(409, richPath, "POST", { ...richCommand, requestId: crypto.randomUUID() });
 }, 30000);
 
 test("formal identity is explicit, profile ABA invalidates a lease, approved issuer cannot be rewritten", async () => {
-  const api = await fixture(),
-    patient = await api.patient();
+  await using api = await createNativeHttpFixture();
+  const patient = await api.patient();
   const input = outsideExam(patient.id, "electronic_candidate");
   const blocked = await prepare(api, input);
   expect(blocked.status).toBe("blocked");
@@ -396,7 +344,7 @@ test("formal identity is explicit, profile ABA invalidates a lease, approved iss
     await api.send("/api/auth/profile", "PATCH", { professionalDocumentProfile: professional }),
     200,
   );
-  expect((await api.send("/api/document-reviews/confirm", "POST", stale)).status).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", stale);
   const result = await commit(api, approval(await prepare(api, attested)));
   if (result.kind !== "examRequest") throw new Error("Unexpected kind");
   expect(result.entity.issue?.identity.kind).toBe("complete");
@@ -432,8 +380,8 @@ test("formal identity is explicit, profile ABA invalidates a lease, approved iss
 }, 30000);
 
 test("a reviewed Rx is invalidated by new allergy facts and cannot override a blocking alert", async () => {
-  const api = await fixture(),
-    patient = await api.patient();
+  await using api = await createNativeHttpFixture();
+  const patient = await api.patient();
   const input: PrepareDocumentReview = {
     target: { operation: "create" },
     editorScope: { kind: "outside", patientId: patient.id, consultationId: null },
@@ -462,14 +410,10 @@ test("a reviewed Rx is invalidated by new allergy facts and cannot override a bl
     "instrução sintética",
   );
   if (command.warningOverride)
-    expect(
-      (
-        await api.send("/api/document-reviews/confirm", "POST", {
-          ...command,
-          warningOverride: null,
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, "/api/document-reviews/confirm", "POST", {
+      ...command,
+      warningOverride: null,
+    });
   const allergy = await api.send("/api/patient-safety", "POST", {
     patientId: patient.id,
     category: "allergy",
@@ -477,7 +421,7 @@ test("a reviewed Rx is invalidated by new allergy facts and cannot override a bl
     details: "SYNTHETIC ALLERGY",
   });
   expect(allergy.status).toBe(201);
-  expect((await api.send("/api/document-reviews/confirm", "POST", command)).status).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", command);
   const blocked = await prepare(api, input);
   expect(blocked.status).toBe("blocked");
   expect(blocked.reviewId).toBeNull();
@@ -488,8 +432,8 @@ test("a reviewed Rx is invalidated by new allergy facts and cannot override a bl
 }, 30000);
 
 test("exam order occurrences stay distinct; complete human review closes only the selected item and correction reopens it", async () => {
-  const api = await fixture(),
-    patient = await api.patient(),
+  await using api = await createNativeHttpFixture();
+  const patient = await api.patient(),
     other = await api.patient("52998224725");
   const scope = "/api/patients/" + patient.id,
     path = scope + "/exam-tracking";
@@ -516,8 +460,8 @@ test("exam order occurrences stay distinct; complete human review closes only th
   expect(item.issuedSourceHead).toBe(issued.sourceHead);
   const itemPath = path + "/items/" + item.id,
     pending = "/api/pending-items/" + item.id;
-  expect((await api.send(pending, "PATCH", { status: "done" })).status).toBe(409);
-  expect((await api.send(pending, "DELETE", { reason: "Tentativa sintética" })).status).toBe(409);
+  await api.expectStatus(409, pending, "PATCH", { status: "done" });
+  await api.expectStatus(409, pending, "DELETE", { reason: "Tentativa sintética" });
   const identify = async () => (await list()).items.find((i) => i.id === item.id)!;
   const update = async (fields: Record<string, unknown>, status: number) => {
     const cmd = {
@@ -557,20 +501,19 @@ test("exam order occurrences stay distinct; complete human review closes only th
     evidence,
     reason: "Resultado parcial do painel sintético",
   };
-  expect(
-    (
-      await api.send("/api/patients/" + other.id + "/exam-tracking/items/" + item.id, "POST", {
-        requestId: crypto.randomUUID(),
-        expectedSourceHead: item.sourceHead,
-        ...receive,
-      })
-    ).status,
-  ).toBe(404);
+  await api.expectStatus(
+    404,
+    "/api/patients/" + other.id + "/exam-tracking/items/" + item.id,
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      expectedSourceHead: item.sourceHead,
+      ...receive,
+    },
+  );
   const replay = await update(receive, 200);
   await okJson(await api.send(itemPath, "POST", replay), 200);
-  expect(
-    (await api.send(itemPath, "POST", { ...replay, reason: "Intento diferente" })).status,
-  ).toBe(409);
+  await api.expectStatus(409, itemPath, "POST", { ...replay, reason: "Intento diferente" });
   const review = {
     kind: "review",
     evidence,
@@ -699,11 +642,10 @@ test("exam order occurrences stay distinct; complete human review closes only th
       s.withVault((v) => Effect.promise(() => publishSnapshot(v, api.directory, api.directory))),
     ),
   );
-  const restored = await createNativeHttpFixture(undefined, {
+  await using restored = await createNativeHttpFixture(undefined, {
     snapshot: snapshot.path,
     passphrase: nativeSyntheticPassphrase,
   });
-  fixtures.push(restored);
   const rebuilt = Schema.decodeUnknownSync(examOrderListSchema)(
     await okJson(await restored.send(path), 200),
   );
@@ -727,8 +669,8 @@ test("exam order occurrences stay distinct; complete human review closes only th
   ).toBeGreaterThan(3);
 }, 30000);
 test("a reused order stays immutable and its exact reviewed origin is rechecked at confirmation", async () => {
-  const api = await fixture(),
-    first = await api.patient(),
+  await using api = await createNativeHttpFixture();
+  const first = await api.patient(),
     other = await api.patient("52998224725");
   const fresh = outsideExam(first.id);
   const original = await commit(api, approval(await prepare(api, fresh)));
@@ -739,14 +681,10 @@ test("a reused order stays immutable and its exact reviewed origin is rechecked 
     sourceHead: original.sourceHead,
   };
   const fromOriginal = { ...fresh, reuseSource };
-  expect(
-    (
-      await api.send("/api/document-reviews/prepare", "POST", {
-        ...outsideExam(other.id),
-        reuseSource,
-      })
-    ).status,
-  ).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/prepare", "POST", {
+    ...outsideExam(other.id),
+    reuseSource,
+  });
   const review = await prepare(api, fromOriginal);
   expect(review.snapshot.reuseSource).toEqual(reuseSource);
   const copy = await commit(api, approval(review));
@@ -768,10 +706,8 @@ test("a reused order stays immutable and its exact reviewed origin is rechecked 
     amendmentReason: "Revisão sintética do pedido.",
   });
   expect(changed.sourceHead).not.toBe(original.sourceHead);
-  expect((await api.send("/api/document-reviews/confirm", "POST", approval(waiting))).status).toBe(
-    409,
-  );
-  expect((await api.send("/api/document-reviews/prepare", "POST", fromOriginal)).status).toBe(409);
+  await api.expectStatus(409, "/api/document-reviews/confirm", "POST", approval(waiting));
+  await api.expectStatus(409, "/api/document-reviews/prepare", "POST", fromOriginal);
   // Restore the actual copy after the original has been amended; validate the older source
   // head, not today's head. Negative controls exercise the reference checker in memory,
   // without constructing modified vault files or injecting records.
@@ -798,11 +734,10 @@ test("a reused order stays immutable and its exact reviewed origin is rechecked 
       ),
     ),
   );
-  const restored = await createNativeHttpFixture(undefined, {
+  await using restored = await createNativeHttpFixture(undefined, {
     snapshot: snapshot.path,
     passphrase: nativeSyntheticPassphrase,
   });
-  fixtures.push(restored);
   const restoredCopy = Schema.decodeUnknownSync(examRequestOutputSchema)(
     await okJson(await restored.send("/api/exam-requests/" + copy.entity.id), 200),
   );
@@ -811,8 +746,8 @@ test("a reused order stays immutable and its exact reviewed origin is rechecked 
 }, 30_000);
 
 test("retry of a confirmed legacy tracking activation survives a later amendment without duplicating work", async () => {
-  const api = await fixture(),
-    patient = await api.patient(),
+  await using api = await createNativeHttpFixture();
+  const patient = await api.patient(),
     id = crypto.randomUUID(),
     now = new Date().toISOString();
   const old = await api.runtime.runPromise(
@@ -851,7 +786,7 @@ test("retry of a confirmed legacy tracking activation survives a later amendment
   );
   const path = "/api/patients/" + patient.id + "/exam-tracking/orders/" + id;
   const cmd = { requestId: crypto.randomUUID(), expectedSourceHead: old.revision.head };
-  expect((await api.send(path, "POST", cmd, "")).status).toBe(401);
+  await api.expectStatus(401, path, "POST", cmd, "");
   await okJson(await api.send(path, "POST", cmd), 200);
   const amend = await prepare(api, {
     ...outsideExam(patient.id),
@@ -873,12 +808,8 @@ test("retry of a confirmed legacy tracking activation survives a later amendment
   ).length;
   const originalReplay = await api.send(path, "POST", cmd);
   expect(originalReplay.status).toBe(200);
-  expect((await api.send(path, "POST", { ...cmd, requestId: crypto.randomUUID() })).status).toBe(
-    409,
-  );
-  expect(
-    (await api.send(path, "POST", { ...cmd, expectedSourceHead: updated.sourceHead })).status,
-  ).toBe(409);
+  await api.expectStatus(409, path, "POST", { ...cmd, requestId: crypto.randomUUID() });
+  await api.expectStatus(409, path, "POST", { ...cmd, expectedSourceHead: updated.sourceHead });
   expect(
     (await api.clinicalFacts()).filter((f) => f.content.type === "ExamOrderItemStarted.v1").length,
   ).toBe(before);

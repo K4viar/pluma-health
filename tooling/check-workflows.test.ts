@@ -17,6 +17,9 @@ const actionFiles = existsSync(actionsDir)
 const shaPinnedUses = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/u;
 
 function expectPinnedExternalActions(content: string) {
+  if (content.includes("leanprover/elan/releases/download/")) {
+    expect(content).toMatch(/sha256sum|shasum -a 256|Get-FileHash -Algorithm SHA256/u);
+  }
   const lines = content.split(/\r?\n/u);
   for (const line of lines) {
     const trimmed = line.trimStart();
@@ -61,7 +64,7 @@ describe("GitHub Actions workflow hardening", () => {
       });
     }
 
-    test(`${file} pins every external action to a 40-char commit SHA`, () => {
+    test(`${file} pins external actions and checks elan downloads`, () => {
       expectPinnedExternalActions(content);
     });
 
@@ -78,18 +81,13 @@ describe("GitHub Actions workflow hardening", () => {
         expect(block.join("\n")).toContain("persist-credentials: false");
       }
     });
-
-    test(`${file} verifies SHA-256 digests when downloading elan`, () => {
-      if (!content.includes("leanprover/elan/releases/download/")) return;
-      expect(content).toMatch(/sha256sum|shasum -a 256|Get-FileHash -Algorithm SHA256/u);
-    });
   }
 
   for (const actionPath of actionFiles) {
     const content = readFileSync(actionPath, "utf8");
     const label = actionPath.slice(actionsDir.length + 1);
 
-    test(`composite action ${label} pins every external action to a 40-char commit SHA`, () => {
+    test(`composite action ${label} pins external actions and checks elan downloads`, () => {
       expectPinnedExternalActions(content);
     });
   }

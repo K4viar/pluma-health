@@ -1,0 +1,41 @@
+name: Setup Windows Lean
+description: Restore or build the native Windows calculator engine.
+runs:
+  using: composite
+  steps:
+    - name: Cache the native Lean executable
+      id: lean-engine
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: formal/medcalc-lean/.lake/build/bin/medcalc_native.exe
+        key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('formal/medcalc-lean/lean-toolchain', 'formal/medcalc-lean/lake-manifest.json', 'formal/medcalc-lean/**/*.lean') }}
+    - name: Install elan and the pinned Lean toolchain on Windows
+      if: steps.lean-engine.outputs.cache-hit != 'true'
+      shell: pwsh
+      working-directory: formal/medcalc-lean
+      run: |
+        $bin = Join-Path $HOME '.elan/bin'
+        $elan = Join-Path $bin 'elan.exe'
+        if (-not (Test-Path $elan)) {
+          $stage = Join-Path $env:RUNNER_TEMP 'elan-install'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $archive = Join-Path $stage 'elan.zip'
+          $base = "https://github.com/leanprover/elan/releases/download/$env:ELAN_VERSION"
+          $expectedSha256 = '63f50605424284927799702347e2bdbd99d017b9d80ae083c65ee2189c4caf75'
+          Invoke-WebRequest "$base/elan-x86_64-pc-windows-msvc.zip" -OutFile $archive
+          $actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $archive).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "elan archive SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
+          }
+          Expand-Archive $archive $stage
+          & (Join-Path $stage 'elan-init.exe') -y --no-modify-path --default-toolchain none
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        & $elan toolchain install (Get-Content lean-toolchain -Raw).Trim()
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $bin >> $env:GITHUB_PATH
+    - name: Build native Lean engine
+      shell: pwsh
+      if: steps.lean-engine.outputs.cache-hit != 'true'
+      working-directory: formal/medcalc-lean
+      run: lake build medcalc_native

@@ -1,49 +1,34 @@
-import { expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createVault, type Vault } from "@pluma/vault-store";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { clinicDate } from "@pluma/clinical-domain/clinic-calendar";
-import type { NativeActor } from "@pluma/contracts/native-patient";
-import { ClinicalContext } from "../src/native-clinical/context";
-import { NativeClinicalRepository } from "../src/services/native-clinical";
-import { createInitialLocalAdmin, signInWithPassword } from "../src/auth/local-auth";
 import {
   requireCurrentPrescriptionSafety,
   resolvePrescriptionSafety,
 } from "../src/native-clinical/prescription-safety";
 import { prescriptionAmendmentPatientFromContext } from "../src/native-clinical/prescription-context";
 
+import { runtimeFixtures, signInAsAdmin } from "./helpers";
+
+const fixtures = runtimeFixtures();
+afterEach(fixtures.cleanup);
+
 test("delivery evidence survives encounter closure but refuses new facts or a newly effective renal observation", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pluma-delivery-evidence-"));
   const date = new Date().toISOString().slice(0, 10);
   const base = Date.parse(date + "T12:00:00Z");
   let clock = base;
   const now = spyOn(Date, "now").mockImplementation(() => clock);
-  let vault: Vault | undefined;
   try {
-    vault = await createVault(join(dir, "clinic.plumavault"), "SYNTHETIC_DELIVERY_EVIDENCE");
-    const handle = vault;
-    const password = "SYNTHETIC_DELIVERY_EVIDENCE_PASSWORD";
-    const admin = await createInitialLocalAdmin(handle, {
+    const { vault } = await fixtures.create(
+      "pluma-delivery-evidence-",
+      "SYNTHETIC_DELIVERY_EVIDENCE",
+    );
+    const { actor, context, perform } = await signInAsAdmin(vault, {
       name: "Profissional sintético",
       email: "delivery-evidence@example.invalid",
-      password,
+      password: "SYNTHETIC_DELIVERY_EVIDENCE_PASSWORD",
     });
-    const signed = await signInWithPassword(handle, { userId: admin.id, password });
-    const actor: NativeActor = {
-      id: signed.user.id,
-      name: signed.user.name,
-      role: signed.user.role,
-    };
-    const context = () => new ClinicalContext(handle, actor);
-    const perform = <A>(work: (repo: NativeClinicalRepository) => A) =>
-      handle.transaction(() =>
-        work(new NativeClinicalRepository(context(), undefined, signed.sessionId)),
-      );
-    const patientId = handle.append(
+    const patientId = vault.append(
       preparePatientRegistration(actor, {
         requestId: crypto.randomUUID(),
         demographics: {
@@ -155,7 +140,7 @@ test("delivery evidence survives encounter closure but refuses new facts or a ne
     ).toBe(true);
     const count = () => {
       let n = 0;
-      handle.visitFacts(() => {
+      vault.visitFacts(() => {
         n++;
       });
       return n;
@@ -209,8 +194,6 @@ test("delivery evidence survives encounter closure but refuses new facts or a ne
       sourceHead: issued.sourceHead,
     });
   } finally {
-    vault?.close();
     now.mockRestore();
-    rmSync(dir, { recursive: true, force: true });
   }
 }, 30000);

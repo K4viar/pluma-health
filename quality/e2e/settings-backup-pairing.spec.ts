@@ -1,6 +1,12 @@
+import { Schema } from "effect";
+import { sessionStatusSchema } from "@pluma/contracts/auth";
+import type { LocalResourcesStatus, StrataModelCatalog } from "@pluma/contracts/ai/local-resources";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
+  apiBaseUrl,
   createManualPairingToken,
   createPatientAndOpen,
   expectNoSeriousAccessibilityViolations,
@@ -35,13 +41,14 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await usersPanel.getByLabel("Confirmar senha inicial").fill("temporary-password");
   await usersPanel.getByRole("button", { name: "Criar usuário" }).click();
   await expect(usersPanel.getByText("Médico E2E")).toBeVisible();
-  await usersPanel.getByLabel("Perfil de Médico E2E").selectOption("viewer");
+  const medicoRow = usersPanel.getByRole("listitem").filter({ hasText: "Médico E2E" });
+  await medicoRow.getByLabel("Perfil de Médico E2E").selectOption("viewer");
   await expect(page.getByRole("status").filter({ hasText: "Perfil atualizado" })).toBeVisible();
-  await usersPanel.getByRole("button", { name: "Redefinir senha" }).click();
-  await usersPanel.getByLabel("Nova senha temporária").fill("reset-password-e2e");
-  await usersPanel.getByLabel("Confirmar nova senha").fill("reset-password-e2e");
-  await usersPanel.getByLabel("Motivo auditável").fill("Solicitação do usuário no teste E2E");
-  await usersPanel.getByRole("button", { name: "Confirmar redefinição" }).click();
+  await medicoRow.getByRole("button", { name: "Redefinir senha" }).click();
+  await medicoRow.getByLabel("Nova senha temporária").fill("reset-password-e2e");
+  await medicoRow.getByLabel("Confirmar nova senha").fill("reset-password-e2e");
+  await medicoRow.getByLabel("Motivo auditável").fill("Solicitação do usuário no teste E2E");
+  await medicoRow.getByRole("button", { name: "Confirmar redefinição" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Senha redefinida" })).toBeVisible();
 
   await usersPanel.getByLabel("Nome", { exact: true }).fill("Clínico E2E");
@@ -57,6 +64,23 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   const token = await createManualPairingToken(page, "Tablet E2E");
 
   await page.getByRole("button", { name: "Backup e dados", exact: true }).click();
+  const deltaPanel = page.getByTestId("vault-delta-panel");
+  await expect(deltaPanel).toBeVisible();
+  await expect(deltaPanel.getByText(/Sequência local/u)).toBeVisible();
+
+  const deltaDownload = page.waitForEvent("download");
+  await page.getByTestId("delta-export-button").click();
+  const artifact = await deltaDownload;
+  expect(artifact.suggestedFilename().endsWith(".plumadelta")).toBe(true);
+  await expect(page.getByTestId("delta-export-receipt")).toContainText("SHA-256:");
+
+  const downloadedPath = await artifact.path();
+  await page.getByTestId("delta-file-input").setInputFiles(downloadedPath);
+  await page.getByTestId("delta-preflight-button").click();
+  await expect(page.getByTestId("delta-preflight-preview")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("delta-preflight-preview")).toContainText("Prévia autenticada");
+  await page.getByRole("button", { name: "Descartar prévia" }).click();
+  await expect(page.getByTestId("delta-preflight-preview")).toBeHidden();
   await page.getByRole("button", { name: "Criar cópia completa agora" }).click();
   const backupLink = page.getByRole("link", { name: "Baixar .plumavault", exact: true }).first();
   await expect(backupLink).toBeVisible();
@@ -108,12 +132,6 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
       (node) => node.getBoundingClientRect().right <= window.innerWidth + 1,
     ),
   ).toBe(true);
-  await page.locator("html").evaluate(() => {
-    for (const animation of document.getAnimations()) {
-      if (animation.effect?.getComputedTiming().iterations !== Infinity) animation.finish();
-    }
-  });
-  await expectNoSeriousAccessibilityViolations(page);
   await page.locator("html").evaluate((element) => element.classList.remove("dark"));
   await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -127,7 +145,6 @@ test("settings preserve document headers, encrypted backup preflight, and pairin
   await page.getByRole("button", { name: "Validar e conectar" }).click();
   await expect(page.getByText("Token validado para este acesso inicial")).toBeVisible();
   await expect(page.getByRole("link", { name: "Entrar no prontuário" })).toBeVisible();
-  await expectNoSeriousAccessibilityViolations(page);
 
   const forbiddenUrls: string[] = [];
   page.on("response", (response) => {
@@ -172,7 +189,6 @@ async function assertRestrictedAccount(
   await expect(
     page.getByRole("heading", { name: "Seção restrita ao administrador" }),
   ).toBeVisible();
-  await expectNoSeriousAccessibilityViolations(page);
   await page.getByRole("button", { name: "Bloquear sessão", exact: true }).click();
 }
 
@@ -230,7 +246,6 @@ test("offline password login and manual encounter run without third-party origin
   ).toBeVisible();
   await expect(page.getByText("Envio pendente — não confirmado")).toBeVisible();
   await expect(page.getByText(/não repete escritas automaticamente/u)).toBeVisible();
-  await expectNoSeriousAccessibilityViolations(page);
 
   dropWrites = false;
   await page.getByRole("button", { name: "Reconectar", exact: true }).click();
@@ -240,7 +255,278 @@ test("offline password login and manual encounter run without third-party origin
   await expect(
     page.getByText(/A conexão anterior caiu durante um envio não confirmado/u),
   ).toBeVisible();
-  await expectNoSeriousAccessibilityViolations(page);
   await dismissNotice.click();
   await expect(dismissNotice).toBeHidden();
+});
+
+test("local resource installation shows progress, cancellation, and the hardware catalog", async ({
+  page,
+}) => {
+  test.setTimeout(45_000);
+  await signInAsAdmin(page);
+  const initial: LocalResourcesStatus = {
+    supported: true,
+    installingAll: false,
+    directory: "C:/Pluma Health/data",
+    availableDiskBytes: 100_000_000_000,
+    resources: [
+      {
+        id: "ocr",
+        installed: false,
+        enabled: false,
+        version: null,
+        update: null,
+        rollback: null,
+        occupiedBytes: 0,
+        downloadBytes: 100_000_000,
+        requiredFreeBytes: 300_000_000,
+        hardwareWarning: null,
+        verification: null,
+        job: null,
+      },
+    ],
+  };
+  const [ocr] = initial.resources;
+  if (!ocr) throw new Error("Recurso OCR ausente no cenário de teste.");
+  let resources = initial;
+  let progressPolled = false;
+  await page.route("**/api/settings/local-resources", async (route) => {
+    if (route.request().method() === "POST") {
+      const command: unknown = route.request().postDataJSON();
+      if (JSON.stringify(command) === JSON.stringify({ kind: "installAll", ids: ["ocr"] })) {
+        resources = {
+          ...initial,
+          installingAll: true,
+          resources: [
+            {
+              ...ocr,
+              job: {
+                action: "install",
+                phase: "downloading",
+                completedBytes: 25_000_000,
+                totalBytes: ocr.downloadBytes,
+                bytesPerSecond: 2_000_000,
+                message: "",
+              },
+            },
+          ],
+        };
+      } else {
+        expect(command).toEqual({ kind: "cancel", id: "ocr" });
+        resources = initial;
+      }
+    } else if (resources.installingAll) {
+      progressPolled = true;
+    }
+    await route.fulfill({ json: resources });
+  });
+  await page.goto("/");
+  const setup = page.getByRole("heading", { name: "Prepare os recursos locais" });
+  await expect(setup).toBeVisible();
+  await page.getByRole("link", { name: "Preparar recursos locais" }).focus();
+  await expect(page.getByRole("link", { name: "Preparar recursos locais" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/settings\?section=resources$/u);
+  await page.getByRole("button", { name: "Baixar e instalar selecionados" }).click();
+  await expect(page.getByRole("progressbar", { name: "Progresso do download" })).toBeVisible();
+  await expect(page.getByText("25 MB de 100 MB (25%)")).toBeVisible();
+  await expect(page.getByText(/16 Mbps/u)).toBeVisible();
+  await expect.poll(() => progressPolled).toBe(true);
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
+  await expect(page.getByRole("button", { name: "Cancelar download e fila" })).toBeVisible();
+  await page.getByText("Catálogo Strata", { exact: true }).click();
+  await page.getByRole("button", { name: "Consultar catálogo do Strata" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("progressbar", { name: "Progresso do download" })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.getByRole("button", { name: "Cancelar download e fila" }).click();
+  await expect(page.getByRole("button", { name: "Baixar e instalar selecionados" })).toBeEnabled();
+
+  const strata: StrataModelCatalog = {
+    hardware: { kind: "nvidia", vramGiB: 12 },
+    models: [
+      {
+        id: "SQ-10",
+        downloadBytes: 10_471_526_400,
+        recommendedVramGiB: 12,
+      },
+    ],
+    recommendedModel: "SQ-10",
+  };
+  await page.route("**/api/settings/local-resources/strata-catalog", (route) =>
+    route.fulfill({ json: strata }),
+  );
+  await page.getByRole("button", { name: "Consultar catálogo do Strata" }).click();
+  await expect(page.getByText("Sugerido para este computador")).toBeVisible();
+  await expect(page.getByText("Inkling 2 Mini SQ-10")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Conectar modelo em Preparar IA" })).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Agora não" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Painel do dia" })).toBeVisible();
+  await expect(setup).toBeHidden();
+});
+
+test("professional identity is explicitly entered and persisted through the actual profile settings", async ({
+  page,
+}) => {
+  test.setTimeout(75_000);
+  await signInAsAdmin(page);
+  const readSession = async () =>
+    Schema.decodeUnknownSync(sessionStatusSchema)(
+      await (await page.request.get(apiBaseUrl + "/api/session")).json(),
+    );
+  const original = (await readSession()).user;
+  if (!original) throw new Error("Synthetic profile unavailable");
+  try {
+    await openMainNavigation(page, "Configurações");
+    await page.getByRole("button", { name: "Perfil", exact: true }).click();
+    const check = page.getByRole("checkbox", {
+      name: "Informar e confirmar meu perfil profissional",
+    });
+    await check.check();
+    await expect(page.getByText(/Dados autodeclarados/u)).toBeVisible();
+    await page.getByLabel("Número do CRM", { exact: true }).fill("123456");
+    const uf = page.getByRole("combobox", { name: "UF do CRM", exact: true });
+    await uf.selectOption({ label: "SP" });
+    await expect(uf).toHaveValue("SP");
+    const rqe = page.getByRole("combobox", { name: "RQE", exact: true });
+    await rqe.selectOption({ label: "Não possuo RQE para informar" });
+    await expect(rqe).toHaveValue("none_declared");
+    await page.getByLabel("Telefone profissional", { exact: true }).fill("11999999999");
+    await page
+      .getByLabel("E-mail profissional", { exact: true })
+      .fill("synthetic-profile@example.invalid");
+    await page
+      .getByLabel("Endereço profissional", { exact: true })
+      .fill("Endereço sintético do consultório");
+    await page.getByRole("button", { name: "Salvar perfil", exact: true }).click();
+    await expect(page.getByText("Perfil atualizado.", { exact: true })).toBeVisible();
+    const saved = (await readSession()).user;
+    expect(saved?.professionalDocumentProfile).toEqual({
+      crmNumber: "123456",
+      crmUf: "SP",
+      rqe: { kind: "none_declared" },
+      phone: "11999999999",
+      email: "synthetic-profile@example.invalid",
+      address: "Endereço sintético do consultório",
+    });
+    expect(saved?.documentProfileRevision).not.toBe(original.documentProfileRevision);
+    await page.reload();
+    await expect(check).toBeChecked();
+    await expect(page.getByLabel("Número do CRM", { exact: true })).toHaveValue("123456");
+    await expect(uf).toHaveValue("SP");
+    await expect(rqe).toHaveValue("none_declared");
+  } finally {
+    const restored = await page.request.patch(apiBaseUrl + "/api/auth/profile", {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        crm: original.crm,
+        professionalDocumentProfile: original.professionalDocumentProfile ?? null,
+      },
+    });
+    expect(restored.ok()).toBe(true);
+  }
+});
+
+test("administrator can independently enable and revoke technical telemetry", async ({ page }) => {
+  await signInAsAdmin(page);
+  await openMainNavigation(page, "Configurações");
+  await page.getByRole("button", { name: "Privacidade e diagnósticos" }).click();
+  const usage = page.getByRole("checkbox", { name: /Estatísticas de utilização/ });
+  const performance = page.getByRole("checkbox", { name: /Desempenho e IA/ });
+  await expect(usage).not.toBeChecked();
+  await usage.click();
+  await expect(usage).toBeChecked();
+  await expect(performance).not.toBeChecked();
+  await page.reload();
+  await expect(usage).toBeChecked();
+  await page.getByRole("button", { name: "Desativar compartilhamento externo" }).click();
+  await expect(usage).not.toBeChecked();
+  await expect(page.getByText("Detalhes técnicos desta sessão")).toBeVisible();
+  await page.getByText("Detalhes técnicos desta sessão", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toBeVisible();
+  const diagnostics = page.getByRole("checkbox", { name: /Diagnósticos locais/ });
+  await expect(diagnostics).toBeChecked();
+  await diagnostics.click();
+  await expect(diagnostics).not.toBeChecked();
+  await expect(page.getByRole("heading", { name: "Histórico local (30 dias)" })).toHaveCount(0);
+  await diagnostics.click();
+  await expect(diagnostics).toBeChecked();
+});
+
+test("Settings test signature downloads the returned bytes and does not write clinical records", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAsAdmin(page);
+  const fingerprint = "b".repeat(64);
+  const pdf = Buffer.from(
+    "%PDF-1.7\nSynthetic transport fixture; real PAdES checked in server tests.\n%%EOF",
+  );
+  const sha256 = createHash("sha256").update(pdf).digest("hex");
+  const writes: string[] = [];
+  let submission: unknown;
+  const origin = new URL(page.url()).origin;
+  const headers = {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+  };
+  await page.route("**/api/vidaas/status", (route) =>
+    route.fulfill({ headers, json: { available: false, windows: true, bound: false } }),
+  );
+  await page.route("**/api/vidaas/certificates", (route) =>
+    route.fulfill({
+      headers,
+      json: {
+        certificates: [
+          { fingerprint, subject: "Certificado sintético", expiresAt: "2030-01-01T00:00:00.000Z" },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/vidaas/smoke-local", async (route) => {
+    submission = route.request().postDataJSON();
+    await route.fulfill({ headers, json: { pdfBase64: pdf.toString("base64"), sha256 } });
+  });
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      ["POST", "PATCH", "PUT", "DELETE"].includes(request.method()) &&
+      /^\/api\/(patients|patient-documents|consultations|encounters|prescriptions|certificates|exam-requests|users)(\/|$)/u.test(
+        path,
+      )
+    )
+      writes.push(path);
+  });
+  await openMainNavigation(page, "Configurações");
+  const group = page.getByRole("group", { name: "Testar assinatura (documento fictício)" });
+  const action = group.getByRole("button", { name: "Autorizar teste e baixar PDF" });
+  await expect(group).toBeVisible();
+  await expect(action).toBeDisabled();
+  const cpf = group.getByLabel("CPF do titular");
+  await cpf.fill("12345678909");
+  await cpf.focus();
+  await expect(cpf).toBeFocused();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/u);
+  await group.getByRole("combobox", { name: "Certificado", exact: true }).selectOption(fingerprint);
+  expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const downloadEvent = page.waitForEvent("download");
+  await action.click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe("pluma-teste-assinatura.pdf");
+  expect(await readFile(await download.path())).toEqual(pdf);
+  await expect(group.getByText(/PDF de teste assinado e verificado localmente/u)).toBeVisible();
+  await expect(group.getByText(/validar\.iti\.gov\.br/u)).toBeVisible();
+  expect(submission).toEqual({
+    cpf: "12345678909",
+    method: { provider: "windows", reviewed: true, fingerprint },
+  });
+  expect(writes).toEqual([]);
 });

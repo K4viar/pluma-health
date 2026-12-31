@@ -1,3 +1,4 @@
+import { scribeSectionBlocks } from "../src/acoustic-review";
 import { expect, test } from "bun:test";
 import { TransportError } from "@pluma/contracts/errors";
 import { Schema } from "effect";
@@ -299,4 +300,31 @@ test("a stale proposal cannot retry a rejected command or apply it to the latest
   expect(review.getSnapshot().kind).toBe("stale");
   await review.submit(options);
   expect(calls).toBe(1);
+});
+
+test("Scribe insertion excludes conflicts, current manual values, and empty sections", () => {
+  const proposal = {
+    sections: {
+      Avaliação: "Dor abdominal",
+      " Evolução ": "Texto manual já presente",
+      Nota: "Texto manual já presente",
+      Conduta: "Conduta antiga",
+      Antecedentes: "  Seção revisada\nTexto manual já presente\nSegunda linha  ",
+      Observações: " ",
+    },
+    conflicts: [
+      {
+        field: "avaliacao",
+        manualValue: "Dor abdominal",
+        competingSource: "audio_transcript" as const,
+        competingValue: "Dor lombar",
+        resolution: "kept_manual" as const,
+        evidence: { sourceKind: "audio_transcript" as const, sourceId: "turn-1" },
+      },
+    ],
+  };
+  const manual = { evolução: "Texto manual já presente", conduta: "Conduta atual" };
+  expect(scribeSectionBlocks(proposal, manual)).toEqual([
+    { title: "Antecedentes", paragraphs: ["Seção revisada", "Segunda linha"] },
+  ]);
 });

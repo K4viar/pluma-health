@@ -1,18 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import {
-  applyDelta,
-  exportDelta,
-  inspectDelta,
-  createVault,
-  openVault,
-  publishSnapshot,
-  restoreSnapshot,
-} from "@pluma/vault-store";
-import type { Vault } from "@pluma/vault-store";
+import { publishSnapshot, restoreSnapshot } from "@pluma/vault-store";
 import { preparePatientRegistration } from "@pluma/clinical-facts/patient";
 import { prepareTranscriptFinal, prepareTranscriptReview } from "@pluma/clinical-facts/record";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
@@ -33,20 +23,17 @@ import { Effect, Stream } from "effect";
 import { recognizeNemotronFrames } from "../src/services/nemotron-transcription";
 import { resolveAudioUncertainty } from "../src/services/encounter-audio-review";
 import { RecordingTranscripts } from "../src/services/recording-transcripts";
-import {
-  createInitialLocalAdmin,
-  readLocalAuthState,
-  signInWithPassword,
-  syncVaultMetaIntoSystemState,
-} from "../src/auth/local-auth";
+import { readLocalAuthState, syncVaultMetaIntoSystemState } from "../src/auth/local-auth";
 import type { PrepareDocumentReview } from "@pluma/contracts/clinical/document-review";
 import {
   readAudioReviewTelemetry,
   refreshAudioReviewTelemetry,
 } from "../src/services/audio-review-telemetry";
 
-const directories: string[] = [];
-const handles: Vault[] = [];
+import { expectNoPlaintext, runtimeFixtures, signInAsAdmin, syncPeerDelta } from "./helpers";
+
+const fixtures = runtimeFixtures();
+afterEach(fixtures.cleanup);
 const actor: NativeActor = {
   id: "synthetic-clinician",
   name: "Médica Sintética",
@@ -54,16 +41,8 @@ const actor: NativeActor = {
 };
 const secret = "SYNTHETIC_NATIVE_CLINICAL_RECOVERY";
 
-afterEach(() => {
-  for (const vault of handles.splice(0)) vault.close();
-  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "pluma-native-clinical-"));
-  directories.push(directory);
-  const vault = await createVault(join(directory, "clinic.plumavault"), secret);
-  handles.push(vault);
+  const { directory, vault } = await fixtures.create("pluma-native-clinical-", secret);
   const registered = vault.append(
     preparePatientRegistration(actor, {
       requestId: crypto.randomUUID(),
@@ -83,28 +62,11 @@ async function fixture() {
 
 test("encounter and manual prescription contexts preserve renal cutoffs and read only relevant chart projections", async () => {
   const { vault, patientId } = await fixture();
-  const password = "SYNTHETIC_DOCUMENT_REVIEW_PASSWORD_73a1";
-  const admin = await createInitialLocalAdmin(vault, {
+  const { actor: authenticated, perform } = await signInAsAdmin(vault, {
     name: "Profissional sintético para revisão",
     email: "clinical-review@example.invalid",
-    password,
+    password: "SYNTHETIC_DOCUMENT_REVIEW_PASSWORD_73a1",
   });
-  const signed = await signInWithPassword(vault, { userId: admin.id, password });
-  const authenticated: NativeActor = {
-    id: signed.user.id,
-    name: signed.user.name,
-    role: signed.user.role,
-  };
-  const perform = <A>(work: (repo: NativeClinicalRepository) => A): A =>
-    vault.transaction(() =>
-      work(
-        new NativeClinicalRepository(
-          new ClinicalContext(vault, authenticated),
-          undefined,
-          signed.sessionId,
-        ),
-      ),
-    );
   perform((repo) => {
     const encounter = repo.encounters.start({ patientId });
     const lab = (analyte: string, value: number, unit: string, measuredAt: string) => {
@@ -480,8 +442,7 @@ test("peer disagreement excludes the common transcript ancestor from acoustic re
   const snapshot = await publishSnapshot(vault, directory, directory);
   const peerPath = join(directory, "peer.plumavault");
   await restoreSnapshot(snapshot.path, secret, peerPath, snapshot);
-  const peer = await openVault(peerPath, secret);
-  handles.push(peer);
+  const peer = await fixtures.open(peerPath, secret);
   peer.beginSnapshotImport();
   peer.finishSnapshotImport();
   for (const [branch, speaker] of [
@@ -499,17 +460,7 @@ test("peer disagreement excludes the common transcript ancestor from acoustic re
       nativeVaultReducer,
     );
   }
-  const path = exportDelta(peer, { directory }).path;
-  await applyDelta(
-    vault,
-    path,
-    { projection: nativeVaultReducer },
-    {
-      ...inspectDelta(vault, path, { projection: nativeVaultReducer }),
-      confirmation: "APLICAR",
-      safetyDirectory: directory,
-    },
-  );
+  await syncPeerDelta(peer, vault, directory);
   const ancestor = getClinicalRecord(vault, "transcriptFinal", saved.turnId)!;
   expect(vault.readStreamConflict(ancestor.streamId)?.commonAncestor.contentHash).toBe(
     ancestor.revision.head,
@@ -674,16 +625,14 @@ test("encounter audio review counters survive replay and restart without rewriti
   expect(rows()).toContainEqual(firstRow[0]);
   vault.rebuildProjections(nativeVaultReducer);
   vault.close();
-  const reopened = await openVault(join(directory, "clinic.plumavault"), secret);
-  handles.push(reopened);
+  const reopened = await fixtures.open(join(directory, "clinic.plumavault"), secret);
   expect(reopened.readAudioReviewTelemetry(encounterId)).toEqual(expected);
   expect(readAudioReviewTelemetry(reopened, encounterId)).toEqual(expected);
   expect(readAudioReviewTelemetry(reopened, second.id).funnel1Count).toBe(1);
   const snapshot = await publishSnapshot(reopened, directory, directory);
   const restoredPath = join(directory, "restored.plumavault");
   await restoreSnapshot(snapshot.path, secret, restoredPath, snapshot);
-  const restored = await openVault(restoredPath, secret);
-  handles.push(restored);
+  const restored = await fixtures.open(restoredPath, secret);
   expect(restored.readAudioReviewTelemetry(encounterId)).toEqual(expected);
   restored.beginSnapshotImport();
   restored.finishSnapshotImport();
@@ -855,19 +804,13 @@ test("native clinical writes enforce linkage, viewer denial, audit reasons, roll
   perform((r) =>
     r.structured.createSafety({ patientId, category: "alert", label: "SYNTHETIC_SAFETY_SECRET" }),
   );
-  for (const name of readdirSync(directory)) {
-    const bytes = readFileSync(join(directory, name));
-    for (const text of [
-      secret,
-      "SYNTHETIC_SUMMARY_SECRET_çã",
-      "SYNTHETIC_SAFETY_SECRET",
-      "SYNTHETIC_CLINICAL_PATIENT_çã",
-      "AppointmentScheduled.v1",
-    ]) {
-      expect(bytes.includes(Buffer.from(text))).toBe(false);
-      expect(bytes.includes(Buffer.from(text, "utf16le"))).toBe(false);
-    }
-  }
+  expectNoPlaintext(directory, [
+    secret,
+    "SYNTHETIC_SUMMARY_SECRET_çã",
+    "SYNTHETIC_SAFETY_SECRET",
+    "SYNTHETIC_CLINICAL_PATIENT_çã",
+    "AppointmentScheduled.v1",
+  ]);
 }, 15000);
 
 test("concurrent safety edits replay only identical actor and intent and never resurrect an obsolete review", async () => {

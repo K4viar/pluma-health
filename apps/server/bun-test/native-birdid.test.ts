@@ -144,7 +144,7 @@ test("Bird ID requires one reviewed document per authorization and logout clears
       { provider: "safeid" as const },
     ]) {
       config.birdid = { ...original, ...change };
-      expect((await api.send(rotated.path + "/begin", "POST", rotated.reviewed)).status).toBe(409);
+      await api.expectStatus(409, rotated.path + "/begin", "POST", rotated.reviewed);
       expect(tokens).toBe(0);
       config.birdid = original;
     }
@@ -153,37 +153,29 @@ test("Bird ID requires one reviewed document per authorization and logout clears
     expect(response.status).toBe(200);
     const url = new URL((await response.json()).authorizationUrl);
     challenge = url.searchParams.get("code_challenge")!;
-    expect(
-      (
-        await api.send(first.path + "/finish", "POST", {
-          credentialId: url.searchParams.get("state") + ".synthetic-code",
-        })
-      ).status,
-    ).toBe(201);
+    await api.expectStatus(201, first.path + "/finish", "POST", {
+      credentialId: url.searchParams.get("state") + ".synthetic-code",
+    });
     const second = await prepare();
-    expect((await api.send(second.path + "/finish", "POST", {})).status).toBe(409);
+    await api.expectStatus(409, second.path + "/finish", "POST", {});
     const next = new URL(
       (await (await api.send(second.path + "/begin", "POST", second.reviewed)).json())
         .authorizationUrl,
     );
     challenge = next.searchParams.get("code_challenge")!;
-    expect(
-      (
-        await api.send(second.path + "/finish", "POST", {
-          credentialId: next.searchParams.get("state") + ".synthetic-code",
-        })
-      ).status,
-    ).toBe(201);
+    await api.expectStatus(201, second.path + "/finish", "POST", {
+      credentialId: next.searchParams.get("state") + ".synthetic-code",
+    });
     expect(tokens).toBe(2);
     expect(signs).toBe(2);
     const third = await prepare();
     expect(
       (await (await api.send(third.path + "/begin", "POST", third.reviewed)).json()).kind,
     ).toBe("redirect");
-    expect((await api.send("/api/auth/sign-out", "POST", {})).status).toBe(200);
-    expect((await api.send(third.path + "/finish", "POST", {})).status).toBe(404);
+    await api.expectStatus(200, "/api/auth/sign-out", "POST", {});
+    await api.expectStatus(404, third.path + "/finish", "POST", {});
     expect(signs).toBe(2);
-    expect((await api.send("/api/vidaas/status")).status).toBe(401);
+    await api.expectStatus(401, "/api/vidaas/status");
   } finally {
     await api.close();
   }

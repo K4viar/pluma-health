@@ -1,5 +1,8 @@
 import { readClosedPrivateDrafts } from "@pluma/client-runtime/operations";
 import { expect, test } from "bun:test";
+import { Schema } from "effect";
+import { withMedicationId } from "@pluma/client-runtime/rx-editor";
+import { prescriptionDraftFields } from "../src/screens/patients/draft-fields";
 import { privateFormStore, type FormPayload } from "../src/private-form-store";
 import { createAndroidFixture } from "./hub-fixture";
 import { watchWorkspaceAccess } from "../src/workspace-access";
@@ -23,6 +26,28 @@ test("Android form queue uses authenticated host, recovers all four form types, 
       consultationId: consultation.id,
       authorUserId: user.id,
     };
+    const prescription = {
+      form: {
+        requestId: hub.newRequestId(),
+        patientId: patient.id,
+        consultationId: consultation.id,
+        outsideEncounterReason: null,
+        notes: "Rascunho sintético",
+        medications: [
+          withMedicationId(scenario.medications[0], "row-a"),
+          withMedicationId(
+            {
+              ...scenario.replacement,
+              catalogSelection: {
+                presentationId: "presentation-b",
+                catalogVersion: "synthetic",
+              },
+            },
+            "row-b",
+          ),
+        ],
+      },
+    };
     const types = ["vitals", "prescription", "medicalCertificate", "examRequest"] as const;
     await Promise.all(
       types.map(async (formType) => {
@@ -39,7 +64,8 @@ test("Android form queue uses authenticated host, recovers all four form types, 
         expect(
           (await hub.consultations.getClinicalFormDraft(consultation.id, formType)).draft?.payload,
         ).toEqual(initial);
-        const external = { note: "OTHER_SESSION_" + formType };
+        const external =
+          formType === "prescription" ? prescription : { note: "OTHER_SESSION_" + formType };
         await hub.consultations.saveClinicalFormDraft(consultation.id, formType, {
           expectedRevision: revision!,
           payload: external,
@@ -96,6 +122,16 @@ test("Android form queue uses authenticated host, recovers all four form types, 
         })
         .snapshot().payload,
     ).toBeNull();
+    const restoredRx = hub.formDrafts.form({
+      ...scope,
+      accessEpoch: hub.http.accessEpoch()!,
+      formType: "prescription",
+    });
+    await restoredRx.synchronize();
+    expect(
+      Schema.decodeUnknownSync(prescriptionDraftFields)(restoredRx.snapshot().payload),
+    ).toEqual(prescription);
+    expect((await hub.prescriptions.listPrescriptions(patient.id)).prescriptions).toEqual([]);
     const { consultation: reviewed } = await hub.consultations.updateConsultation(consultation.id, {
       ...scenario.consultation,
       expectedUpdatedAt: consultation.updatedAt,

@@ -12,17 +12,7 @@ import {
 import { makeModelRegistry, ModelRegistry, type InjectedModel } from "../src/model-registry";
 import { semanticTranscriptSource } from "../src/semantic-fields";
 
-const usage = {
-  inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
-  outputTokens: { total: 10, text: 10, reasoning: undefined },
-};
-const finishReason = { unified: "stop", raw: "stop" } as const;
-const generated = (text: string) => ({
-  content: [{ type: "text" as const, text }],
-  finishReason,
-  usage,
-  warnings: [],
-});
+import { finishReason, modelUsage as usage, textResponse, responses } from "./fixtures";
 
 const provider = {
   kind: "cloud_zdr",
@@ -75,8 +65,24 @@ function layer(
   );
 }
 
+function assistantEffect<A, E, R>(
+  fixture: ReturnType<typeof layer>,
+  run: (assistant: ClinicalAssistantPipeline["Service"]) => Effect.Effect<A, E, R>,
+) {
+  return Effect.flatMap(ClinicalAssistantPipeline, run).pipe(Effect.provide(fixture));
+}
+
+function respond(
+  fixture: ReturnType<typeof layer>,
+  overrides: Partial<AssistantResponseInput> = {},
+) {
+  return Effect.runPromise(
+    assistantEffect(fixture, (service) => service.respond({ ...input, ...overrides })),
+  );
+}
+
 test("Cloud ZDR refuses to initialize without local de-identification", () => {
-  const model = new MockLanguageModelV4({ doGenerate: generated("Não enviar") });
+  const model = new MockLanguageModelV4({ doGenerate: textResponse("Não enviar") });
   expect(() =>
     makeModelRegistry({ scribe: provider }, { allowlist, models: { scribe: model } }),
   ).toThrow("Cloud ZDR exige um modelo local de desidentificação configurado.");
@@ -86,7 +92,7 @@ test("Cloud ZDR refuses to initialize without local de-identification", () => {
 
 test("Cloud ZDR sanitizes the prompt and restores streamed text with local citations", async () => {
   const redactor = new MockLanguageModelV4({
-    doGenerate: generated('{"entities":[{"text":"Ana Pessoa","category":"name"}]}'),
+    doGenerate: textResponse('{"entities":[{"text":"Ana Pessoa","category":"name"}]}'),
   });
   const model = new MockLanguageModelV4({
     doStream: async ({ prompt, maxOutputTokens }) => {
@@ -118,9 +124,9 @@ test("Cloud ZDR sanitizes the prompt and restores streamed text with local citat
   });
   const deltas: string[] = [];
   const output = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(model, redactor), (service) =>
       service.streamRespond(input, (delta) => deltas.push(delta)),
-    ).pipe(Effect.provide(layer(model, redactor))),
+    ),
   );
   expect(deltas.length).toBeGreaterThan(1);
   expect(deltas.join("")).toContain("Ana Pessoa");
@@ -130,13 +136,13 @@ test("Cloud ZDR sanitizes the prompt and restores streamed text with local citat
 });
 
 test("streaming honors cancellation and falls back for a generate-only model", async () => {
-  const generateOnly = new MockLanguageModelV4({ doGenerate: generated("Texto local.") });
+  const generateOnly = new MockLanguageModelV4({ doGenerate: textResponse("Texto local.") });
   const deltas: string[] = [];
   expect(
     await Effect.runPromise(
-      Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      assistantEffect(layer(generateOnly), (service) =>
         service.streamRespond(input, (delta) => deltas.push(delta)),
-      ).pipe(Effect.provide(layer(generateOnly))),
+      ),
     ),
   ).toEqual({ content: "Texto local.", citations: [] });
   expect(deltas).toEqual(["Texto local."]);
@@ -162,9 +168,9 @@ test("streaming honors cancellation and falls back for a generate-only model", a
     }),
   });
   const result = Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(model), (service) =>
       service.streamRespond(input, () => abort.abort(), abort.signal),
-    ).pipe(Effect.provide(layer(model))),
+    ),
   );
   await expect(result).rejects.toThrow("Geração interrompida.");
   expect(receivedAbort).toBe(true);
@@ -174,7 +180,7 @@ test("document improvement returns a proposal and only resolves supplied source 
   const model = new MockLanguageModelV4({
     doGenerate: async ({ prompt }) => {
       expect(JSON.stringify(prompt)).toContain("Não acrescente diagnóstico");
-      return generated(
+      return textResponse(
         JSON.stringify({
           proposedText: "Texto revisto.",
           summary: "Pontuação ajustada.",
@@ -184,7 +190,7 @@ test("document improvement returns a proposal and only resolves supplied source 
     },
   });
   const result = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(model), (service) =>
       service.improveDocument({
         ...input,
         consultationId: crypto.randomUUID(),
@@ -192,7 +198,7 @@ test("document improvement returns a proposal and only resolves supplied source 
         currentText: "Texto revisto",
         instruction: "Ajuste a pontuação",
       }),
-    ).pipe(Effect.provide(layer(model))),
+    ),
   );
   expect(result).toEqual({
     proposedText: "Texto revisto.",
@@ -240,7 +246,7 @@ test("semantic field proposals preserve missing slots and require patient-specif
         expect(serialized).not.toContain("Texto fixo.");
         const draft = { id: 1, status, text, sources };
         calls += 1;
-        return generated(
+        return textResponse(
           JSON.stringify({
             fields: [
               calls === 1
@@ -258,7 +264,7 @@ test("semantic field proposals preserve missing slots and require patient-specif
       },
     });
     const result = await Effect.runPromise(
-      Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+      assistantEffect(layer(model), (service) =>
         service.improveDocument({
           ...input,
           sources: [source, chart],
@@ -268,7 +274,7 @@ test("semantic field proposals preserve missing slots and require patient-specif
           instruction: "Descreva apenas a conduta registrada.",
           templateField: { label: "Conduta", instruction: "Descreva apenas a conduta registrada." },
         }),
-      ).pipe(Effect.provide(layer(model))),
+      ),
     );
     expect(calls).toBe(2);
     expect(result).toMatchObject({
@@ -286,7 +292,7 @@ test("document quick action emits only the reviewed document and its allowed ref
     doGenerate: async ({ prompt }) => {
       calls += 1;
       expect(JSON.stringify(prompt)).toContain("Não mencione fatos excluídos");
-      return generated(
+      return textResponse(
         JSON.stringify(
           calls === 1
             ? { text: "Rascunho com informação excluída.", sourceNumbers: [1, 2] }
@@ -297,12 +303,12 @@ test("document quick action emits only the reviewed document and its allowed ref
   });
   const deltas: string[] = [];
   const result = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(model), (service) =>
       service.streamRespond(
         { ...input, quickAction: "documents", sources: [source, restricted] },
         (delta) => deltas.push(delta),
       ),
-    ).pipe(Effect.provide(layer(model))),
+    ),
   );
   expect(result).toEqual({ content: "Acesso à água autorizado.", citations: [source] });
   expect(deltas).toEqual(["Acesso à água autorizado."]);
@@ -316,29 +322,22 @@ test("document drafting and review transmit repeated evidence once while preserv
   const historical = { ...source, sourceId: "historical-only", excerpt: "Dado antigo, não atual." };
   const draft = { text: "Documento para revisar.", sourceNumbers: [1] };
   const final = { text: "Documento revisado.", sourceNumbers: [1] };
-  const model = new MockLanguageModelV4({
-    doGenerate: [generated(JSON.stringify(draft)), generated(JSON.stringify(final))],
+  const model = responses(draft, final);
+  const result = await respond(layer(model), {
+    quickAction: "documents",
+    sources: [source, { ...source, sourceId: "second", excerpt }],
+    history: [
+      {
+        role: "user",
+        content: "Reveja o laudo antigo.",
+        attachments: [attachment],
+        createdAt: "2026-11-01T12:00:00Z",
+      },
+      { role: "assistant", content: "Resposta anterior [1].", citations: [source, historical] },
+      { role: "user", content: "Reveja a nova versão.", attachments: [updated, attachment] },
+    ],
+    attachments: [attachment, { ...attachment, name: "Cópia.txt" }, updated],
   });
-  const result = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
-      service.respond({
-        ...input,
-        quickAction: "documents",
-        sources: [source, { ...source, sourceId: "second", excerpt }],
-        history: [
-          {
-            role: "user",
-            content: "Reveja o laudo antigo.",
-            attachments: [attachment],
-            createdAt: "2026-11-01T12:00:00Z",
-          },
-          { role: "assistant", content: "Resposta anterior [1].", citations: [source, historical] },
-          { role: "user", content: "Reveja a nova versão.", attachments: [updated, attachment] },
-        ],
-        attachments: [attachment, { ...attachment, name: "Cópia.txt" }, updated],
-      }),
-    ).pipe(Effect.provide(layer(model))),
-  );
   expect(result).toEqual({ content: final.text, citations: [source] });
   const attachmentRef = Schema.Struct({ nome: Schema.String, texto: Schema.String });
   const requestSchema = Schema.Struct({
@@ -397,14 +396,14 @@ test("document drafting and review transmit repeated evidence once while preserv
 test("empty revised documents and aborted document actions fail as typed AiPipelineError instead of defects", async () => {
   const emptyModel = new MockLanguageModelV4({
     doGenerate: [
-      generated(JSON.stringify({ text: "Rascunho inicial.", sourceNumbers: [1] })),
-      generated(JSON.stringify({ text: "   ", sourceNumbers: [] })),
+      textResponse(JSON.stringify({ text: "Rascunho inicial.", sourceNumbers: [1] })),
+      textResponse(JSON.stringify({ text: "   ", sourceNumbers: [] })),
     ],
   });
   const emptyExit = await Effect.runPromiseExit(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(emptyModel), (service) =>
       service.respond({ ...input, quickAction: "documents" }),
-    ).pipe(Effect.provide(layer(emptyModel))),
+    ),
   );
   expect(Exit.isFailure(emptyExit)).toBe(true);
   if (Exit.isFailure(emptyExit)) {
@@ -422,13 +421,13 @@ test("empty revised documents and aborted document actions fail as typed AiPipel
     doGenerate: async () => {
       step += 1;
       if (step === 2) abort.abort();
-      return generated(JSON.stringify({ text: "Documento pronto.", sourceNumbers: [1] }));
+      return textResponse(JSON.stringify({ text: "Documento pronto.", sourceNumbers: [1] }));
     },
   });
   const abortedExit = await Effect.runPromiseExit(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(abortingModel), (service) =>
       service.streamRespond({ ...input, quickAction: "documents" }, () => {}, abort.signal),
-    ).pipe(Effect.provide(layer(abortingModel))),
+    ),
   );
   expect(Exit.isFailure(abortedExit)).toBe(true);
   if (Exit.isFailure(abortedExit)) {
@@ -451,17 +450,15 @@ test("experimental document continuation preserves original request and still re
     mimeType: "text/plain",
     excerpt: "Laudo clínico. 🩺\n".repeat(500),
   };
-  const model = new MockLanguageModelV4({
-    doGenerate: [generated(JSON.stringify(draft)), generated(JSON.stringify(reviewed))],
-  });
+  const model = responses(draft, reviewed);
   const deltas: string[] = [];
   const result = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(model, undefined, true), (service) =>
       service.streamRespond(
         { ...input, quickAction: "documents", content: prompt, attachments: [file] },
         (delta) => deltas.push(delta),
       ),
-    ).pipe(Effect.provide(layer(model, undefined, true))),
+    ),
   );
   expect(result).toEqual({ content: reviewed.text, citations: [source] });
   expect(deltas).toEqual([reviewed.text]);
@@ -489,19 +486,15 @@ test("experimental document continuation preserves original request and still re
 
 test("cloud ZDR never activates experimental continuation", async () => {
   const redactor = new MockLanguageModelV4({
-    doGenerate: generated('{"entities":[{"text":"Ana Pessoa","category":"name"}]}'),
+    doGenerate: textResponse('{"entities":[{"text":"Ana Pessoa","category":"name"}]}'),
   });
   const model = new MockLanguageModelV4({
     doGenerate: [
-      generated('{"text":"Rascunho.","sourceNumbers":[1]}'),
-      generated('{"text":"Revisado.","sourceNumbers":[1]}'),
+      textResponse('{"text":"Rascunho.","sourceNumbers":[1]}'),
+      textResponse('{"text":"Revisado.","sourceNumbers":[1]}'),
     ],
   });
-  const result = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
-      service.respond({ ...input, quickAction: "documents" }),
-    ).pipe(Effect.provide(layer(model, redactor, true))),
-  );
+  const result = await respond(layer(model, redactor, true), { quickAction: "documents" });
   expect(result.content).toBe("Revisado.");
   expect(model.doGenerateCalls[1]?.prompt).toHaveLength(2);
   expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).not.toContain("Ana Pessoa");
@@ -509,7 +502,7 @@ test("cloud ZDR never activates experimental continuation", async () => {
 
 test("stable assistant layout preserves exact physician dialogue, source indices and current attachment bytes", async () => {
   const model = new MockLanguageModelV4({
-    doGenerate: [generated("Resultado [Fonte 1]."), generated("Revisado [Fonte 1].")],
+    doGenerate: [textResponse("Resultado [Fonte 1]."), textResponse("Revisado [Fonte 1].")],
   });
   const file = {
     id: "file",
@@ -520,24 +513,15 @@ test("stable assistant layout preserves exact physician dialogue, source indices
   const original = "  Solicitação livre, sem reescrever.\n ";
   const followup = "  Outra solicitação, preserve espaços.  ";
   const serviceLayer = layer(model, undefined, false, true);
-  const result = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (s) =>
-      s.respond({ ...input, attachments: [file], content: original }),
-    ).pipe(Effect.provide(serviceLayer)),
-  );
-  await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (s) =>
-      s.respond({
-        ...input,
-        attachments: [file],
-        content: followup,
-        history: [
-          { role: "user", content: original },
-          { role: "assistant", content: result.content },
-        ],
-      }),
-    ).pipe(Effect.provide(serviceLayer)),
-  );
+  const result = await respond(serviceLayer, { attachments: [file], content: original });
+  await respond(serviceLayer, {
+    attachments: [file],
+    content: followup,
+    history: [
+      { role: "user", content: original },
+      { role: "assistant", content: result.content },
+    ],
+  });
   const [first, second] = model.doGenerateCalls;
   expect(second?.prompt.slice(0, 3)).toEqual(first?.prompt);
   expect(second?.prompt[4]).toMatchObject({
@@ -614,39 +598,23 @@ test("document quick action enforces manual-note authority, shares draft/review 
 
   // 1. Flagged transcript dose error is resolved in-prompt before the model reads it,
   // draft & review share an identical system prompt, and output is not post-hoc regex mangled.
-  const flaggedModel = new MockLanguageModelV4({
-    doGenerate: [
-      generated(
-        JSON.stringify({
-          text: "Paciente usa apixabana 5 mg 12/12h; orientado a não usar apixabana 50 mg.",
-          sourceNumbers: [1],
-        }),
-      ),
-      generated(
-        JSON.stringify({
-          text: "Paciente usa apixabana 5 mg 12/12h; orientado a não usar apixabana 50 mg.",
-          sourceNumbers: [1],
-        }),
-      ),
+  const reviewed = {
+    text: "Paciente usa apixabana 5 mg 12/12h; orientado a não usar apixabana 50 mg.",
+    sourceNumbers: [1],
+  };
+  const flaggedModel = responses(reviewed, reviewed);
+  const flaggedResult = await respond(layer(flaggedModel), {
+    quickAction: "documents",
+    sources: [manualCitation, chartCitation, transcriptCitation],
+    semanticSources: [
+      ...baseSemantic,
+      semanticTranscriptSource({
+        turnId: "turn-3",
+        text: transcriptText,
+        uncertainties: [amb],
+      }),
     ],
   });
-  const flaggedResult = await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
-      service.respond({
-        ...input,
-        quickAction: "documents",
-        sources: [manualCitation, chartCitation, transcriptCitation],
-        semanticSources: [
-          ...baseSemantic,
-          semanticTranscriptSource({
-            turnId: "turn-3",
-            text: transcriptText,
-            uncertainties: [amb],
-          }),
-        ],
-      }),
-    ).pipe(Effect.provide(layer(flaggedModel))),
-  );
   expect(flaggedResult.content).toBe(
     "Paciente usa apixabana 5 mg 12/12h; orientado a não usar apixabana 50 mg.",
   );
@@ -694,32 +662,27 @@ test("document quick action enforces manual-note authority, shares draft/review 
       expect(serialized).not.toContain("&gt;");
       expect(serialized).not.toContain("&amp;");
       expect(serialized).toContain("K < 3,5 & PA > 180");
-      return generated("Orientações revisadas.");
+      return textResponse("Orientações revisadas.");
     },
   });
-  await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
-      service.respond({
-        ...input,
-        quickAction: "guidance",
-        sources: [plainTranscriptCitation],
-        semanticSources: plainSemantic,
-      }),
-    ).pipe(Effect.provide(layer(guidanceModel))),
-  );
+  await respond(layer(guidanceModel), {
+    quickAction: "guidance",
+    sources: [plainTranscriptCitation],
+    semanticSources: plainSemantic,
+  });
   const improveModel = new MockLanguageModelV4({
     doGenerate: async ({ prompt }) => {
       const serialized = JSON.stringify(prompt);
       expect(serialized).not.toContain("<amb");
       expect(serialized).not.toContain("&lt;");
       expect(serialized).toContain("K < 3,5 & PA > 180");
-      return generated(
+      return textResponse(
         JSON.stringify({ proposedText: "Texto revisado.", summary: "Ajuste.", sourceNumbers: [1] }),
       );
     },
   });
   await Effect.runPromise(
-    Effect.flatMap(ClinicalAssistantPipeline, (service) =>
+    assistantEffect(layer(improveModel), (service) =>
       service.improveDocument({
         ...input,
         sources: [plainTranscriptCitation],
@@ -729,6 +692,6 @@ test("document quick action enforces manual-note authority, shares draft/review 
         currentText: "Texto atual.",
         instruction: "Deixe mais claro.",
       }),
-    ).pipe(Effect.provide(layer(improveModel))),
+    ),
   );
 });

@@ -10,7 +10,7 @@ import {
   savedPromptSchema,
 } from "@pluma/contracts/clinical/library";
 import { hasClinicalTemplatePolicy } from "@pluma/shared/rich-text";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, extractCookie, createNativeHttpFixture } from "./native-http-helpers";
 
 const library = "/api/library";
 // These multi-user integration tests create an encrypted vault and perform real
@@ -29,7 +29,7 @@ const contentJson = {
 
 async function decode<A, I>(schema: Schema.Codec<A, I>, response: Response, status = 200) {
   expect(response.status).toBe(status);
-  return Schema.decodeUnknownSync(schema)(await response.json());
+  return await readJson(schema, response);
 }
 
 async function session(
@@ -50,10 +50,7 @@ async function session(
     "",
   );
   expect(login.status).toBe(200);
-  return login.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
+  return extractCookie(login);
 }
 
 test("library merges builtins and custom templates, persists private preferences, and restores trash", async () => {

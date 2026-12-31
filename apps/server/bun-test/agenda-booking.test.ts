@@ -6,7 +6,7 @@ import {
   scheduleAvailabilitySchema,
   scheduleConflictSchema,
 } from "@pluma/contracts/clinical/schedule";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, createNativeHttpFixture } from "./native-http-helpers";
 
 test("booking conflicts are checked at commit; only the reviewed current set may be accepted", async () => {
   const api = await createNativeHttpFixture();
@@ -20,23 +20,23 @@ test("booking conflicts are checked at commit; only the reviewed current set may
     };
     const create = (body: object) => api.send("/api/appointments", "POST", body);
     const preview = async (body = booking) => {
-      const response = await api.send("/api/schedule/conflicts", "POST", body);
-      expect(response.status).toBe(200);
-      return Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(await response.json());
+      return await api.read(
+        Schema.Array(scheduleConflictSchema),
+        200,
+        "/api/schedule/conflicts",
+        "POST",
+        body,
+      );
     };
     const list = async (query = "") => {
-      const response = await api.send("/api/appointments" + query);
-      expect(response.status).toBe(200);
-      return Schema.decodeUnknownSync(appointmentListOutputSchema)(await response.json());
+      return await api.read(appointmentListOutputSchema, 200, "/api/appointments" + query);
     };
     expect(await preview()).toEqual([]);
     const attemptA = { ...booking, requestId: crypto.randomUUID() };
     const attemptB = { ...booking, requestId: crypto.randomUUID() };
     const [a, b] = await Promise.all([create(attemptA), create(attemptB)]);
     expect([a.status, b.status].toSorted((left, right) => left - right)).toEqual([201, 409]);
-    const original = Schema.decodeUnknownSync(appointmentOutputSchema)(
-      await (a.ok ? a : b).json(),
-    ).appointment;
+    const original = (await readJson(appointmentOutputSchema, a.ok ? a : b)).appointment;
     const stale = await preview();
     expect(stale.map((warning) => warning.kind)).toEqual(["appointment_overlap"]);
     const firstToken = stale[0]!.reviewKey!;
@@ -75,35 +75,22 @@ test("booking conflicts are checked at commit; only the reviewed current set may
     ).toBe(409);
     expect((await list("?date=2030-05-06")).total).toBe(2);
     expect((await list("?date=2030-05-07")).total).toBe(0);
-    expect(
-      (
-        await api.send("/api/appointments/" + original.id, "PATCH", {
-          patientName: "Outro paciente sem vínculo",
-        })
-      ).status,
-    ).toBe(409);
-    expect(
-      (
-        await api.send("/api/appointments/" + original.id, "PATCH", {
-          notes: "Nota sem mudança de horário",
-        })
-      ).status,
-    ).toBe(200);
+    await api.expectStatus(409, "/api/appointments/" + original.id, "PATCH", {
+      patientName: "Outro paciente sem vínculo",
+    });
+    await api.expectStatus(200, "/api/appointments/" + original.id, "PATCH", {
+      notes: "Nota sem mudança de horário",
+    });
     const changed = { ...booking, startsAt: "2030-05-07T04:00:00.000Z" };
-    expect(
-      (await api.send("/api/appointments/" + original.id, "PATCH", { startsAt: changed.startsAt }))
-        .status,
-    ).toBe(200);
+    await api.expectStatus(200, "/api/appointments/" + original.id, "PATCH", {
+      startsAt: changed.startsAt,
+    });
     expect((await create({ ...changed, requestId: crypto.randomUUID() })).status).toBe(409);
     const current = await preview(changed);
-    expect(
-      (
-        await api.send("/api/appointments/" + original.id, "PATCH", {
-          status: "cancelled",
-          statusReason: "Cancelamento sintético",
-        })
-      ).status,
-    ).toBe(200);
+    await api.expectStatus(200, "/api/appointments/" + original.id, "PATCH", {
+      status: "cancelled",
+      statusReason: "Cancelamento sintético",
+    });
     expect(await preview(changed)).toEqual([]);
     expect(
       (
@@ -113,16 +100,14 @@ test("booking conflicts are checked at commit; only the reviewed current set may
         })
       ).status,
     ).toBe(409);
-    const created = Schema.decodeUnknownSync(appointmentOutputSchema)(
-      await (await create(changed)).json(),
-    ).appointment;
+    const created = (await readJson(appointmentOutputSchema, create(changed))).appointment;
     const move = { ...booking, startsAt: booking.startsAt, appointmentId: created.id };
-    expect(
-      (await api.send("/api/appointments/" + created.id, "PATCH", { startsAt: booking.startsAt }))
-        .status,
-    ).toBe(409);
-    const moveReview = Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(
-      await (await api.send("/api/schedule/conflicts", "POST", move)).json(),
+    await api.expectStatus(409, "/api/appointments/" + created.id, "PATCH", {
+      startsAt: booking.startsAt,
+    });
+    const moveReview = await readJson(
+      Schema.Array(scheduleConflictSchema),
+      api.send("/api/schedule/conflicts", "POST", move),
     );
     expect(moveReview).toHaveLength(1);
     const reschedule = {
@@ -142,9 +127,7 @@ test("booking conflicts are checked at commit; only the reviewed current set may
 test("a booking outside availability can only be confirmed using the current availability review", async () => {
   const api = await createNativeHttpFixture();
   try {
-    const users = Schema.decodeUnknownSync(userListOutputSchema)(
-      await (await api.send("/api/users")).json(),
-    ).users;
+    const users = (await readJson(userListOutputSchema, api.send("/api/users"))).users;
     const clinician = users.find(({ name }) => name === api.admin.name)!;
     const availability = {
       clinicianUserId: clinician.id,
@@ -161,9 +144,13 @@ test("a booking outside availability can only be confirmed using the current ava
       ],
     };
     const setAvailability = async () => {
-      const response = await api.send("/api/schedule/availability", "PUT", availability);
-      expect(response.status).toBe(200);
-      return Schema.decodeUnknownSync(scheduleAvailabilitySchema)(await response.json());
+      return await api.read(
+        scheduleAvailabilitySchema,
+        200,
+        "/api/schedule/availability",
+        "PUT",
+        availability,
+      );
     };
     const saved = await setAvailability();
     const patient = await api.patient();
@@ -176,15 +163,19 @@ test("a booking outside availability can only be confirmed using the current ava
       requestId: crypto.randomUUID(),
     };
     const preview = async () => {
-      const response = await api.send("/api/schedule/conflicts", "POST", booking);
-      expect(response.status).toBe(200);
-      return Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(await response.json());
+      return await api.read(
+        Schema.Array(scheduleConflictSchema),
+        200,
+        "/api/schedule/conflicts",
+        "POST",
+        booking,
+      );
     };
     const initial = await preview();
     expect(initial.map(({ kind, conflictingId }) => ({ kind, conflictingId }))).toEqual([
       { kind: "outside_availability", conflictingId: saved.id },
     ]);
-    expect((await api.send("/api/appointments", "POST", booking)).status).toBe(409);
+    await api.expectStatus(409, "/api/appointments", "POST", booking);
     const stale = {
       ...booking,
       conflictReview: {
@@ -197,7 +188,7 @@ test("a booking outside availability can only be confirmed using the current ava
     await setAvailability();
     const latest = await preview();
     expect(latest[0]!.reviewKey).not.toBe(initial[0]!.reviewKey);
-    expect((await api.send("/api/appointments", "POST", stale)).status).toBe(409);
+    await api.expectStatus(409, "/api/appointments", "POST", stale);
     const accepted = await api.send("/api/appointments", "POST", {
       ...stale,
       conflictReview: { ...stale.conflictReview, reviewKey: latest[0]!.reviewKey },
@@ -231,33 +222,31 @@ test("an explicit null professional assigns the authenticated professional, not 
       durationMinutes: 30,
     };
     const create = async (body: object) => {
-      const result = await api.send("/api/appointments", "POST", body);
-      expect(result.status).toBe(201);
-      return Schema.decodeUnknownSync(appointmentOutputSchema)(await result.json()).appointment;
+      return (await api.read(appointmentOutputSchema, 201, "/api/appointments", "POST", body))
+        .appointment;
     };
     const first = await create({ ...booking, clinicianUserId: staff.id });
-    const moved = await api.send("/api/appointments/" + first.id, "PATCH", {
-      clinicianUserId: null,
-    });
-    expect(moved.status).toBe(200);
     expect(
-      Schema.decodeUnknownSync(appointmentOutputSchema)(await moved.json()).appointment
-        .clinicianUserId,
+      (
+        await api.read(appointmentOutputSchema, 200, "/api/appointments/" + first.id, "PATCH", {
+          clinicianUserId: null,
+        })
+      ).appointment.clinicianUserId,
     ).toBe(admin.id);
     // Another clinician can now occupy the freed slot; null must not become a wildcard.
     await create({ ...booking, clinicianUserId: staff.id });
-    const check = await api.send("/api/schedule/conflicts", "POST", {
-      ...booking,
-      clinicianUserId: null,
-    });
-    expect(check.status).toBe(200);
-    const conflicts = Schema.decodeUnknownSync(Schema.Array(scheduleConflictSchema))(
-      await check.json(),
+    const conflicts = await api.read(
+      Schema.Array(scheduleConflictSchema),
+      200,
+      "/api/schedule/conflicts",
+      "POST",
+      {
+        ...booking,
+        clinicianUserId: null,
+      },
     );
     expect(conflicts.map(({ conflictingId }) => conflictingId)).toEqual([first.id]);
-    expect(
-      (await api.send("/api/appointments", "POST", { ...booking, clinicianUserId: null })).status,
-    ).toBe(409);
+    await api.expectStatus(409, "/api/appointments", "POST", { ...booking, clinicianUserId: null });
   } finally {
     await api.close();
   }

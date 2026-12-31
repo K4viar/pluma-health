@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { createHash, createPrivateKey, sign, X509Certificate } from "node:crypto";
-import fixture from "./fixtures/synthetic-pades.json";
-import { prepareSigningAttempt } from "./signing-review-helpers";
-import { Schema } from "effect";
+import { createHash } from "node:crypto";
+import {
+  createSyntheticWindowsSigningFixture,
+  prepareSigningAttempt,
+} from "./signing-review-helpers";
 import {
   documentOutputSchema,
   type DocumentOutputInput,
@@ -13,20 +14,19 @@ import { NativePatientOutputSchema } from "@pluma/contracts/native-patient";
 import {
   attestSyntheticPatient,
   configureSyntheticProfessional,
-  confirmSyntheticDocument,
+  confirmWithWarnings,
   prepareSyntheticDocument,
   requireReviewableDocument,
   syntheticPrescriptionContent,
   syntheticCertificateContent,
   syntheticExamRequestContent,
-  syntheticReviewWarnings,
 } from "../../../quality/fixtures/document-review";
-import { createNativeHttpFixture } from "./native-http-helpers";
+import { readJson, createNativeHttpFixture } from "./native-http-helpers";
 
 test("formal output gates paper/electronic/internal and freezes companion, issuer, identity and exact revision", async () => {
   const api = await createNativeHttpFixture();
   try {
-    const created = await api.send("/api/patients", "POST", {
+    const { patient } = await api.read(NativePatientOutputSchema, 201, "/api/patients", "POST", {
       requestId: crypto.randomUUID(),
       demographics: {
         fullName: "Paciente sintético original",
@@ -36,8 +36,6 @@ test("formal output gates paper/electronic/internal and freezes companion, issue
         address: "Endereço residencial sintético",
       },
     });
-    expect(created.status).toBe(201);
-    const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(await created.json());
     await configureSyntheticProfessional(api.send, {
       crmNumber: "12345",
       crmUf: "SP",
@@ -51,19 +49,7 @@ test("formal output gates paper/electronic/internal and freezes companion, issue
     const identity = await attestSyntheticPatient(api.send, patient.id);
     const emit = async (input: Parameters<typeof prepareSyntheticDocument>[1]) => {
       const review = requireReviewableDocument(await prepareSyntheticDocument(api.send, input));
-      const warnings = syntheticReviewWarnings(review);
-      return confirmSyntheticDocument(api.send, review, {
-        requestId: crypto.randomUUID(),
-        ...(warnings.length
-          ? {
-              warningOverride: {
-                acknowledged: true,
-                reviewedWarnings: warnings,
-                reason: "Revisão sintética conferida",
-              },
-            }
-          : {}),
-      });
+      return confirmWithWarnings(api.send, review, "Revisão sintética conferida");
     };
     const output = async (
       kind: DocumentKind,
@@ -80,7 +66,7 @@ test("formal output gates paper/electronic/internal and freezes companion, issue
       const response = await api.send("/api/document-output", "POST", input);
       expect(response.status, await response.clone().text()).toBe(200);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
-      return Schema.decodeUnknownSync(documentOutputSchema)(await response.json());
+      return await readJson(documentOutputSchema, response);
     };
     const exam = await emit({
       target: { operation: "create" },
@@ -200,19 +186,11 @@ test("formal output gates paper/electronic/internal and freezes companion, issue
     // A common classified medicine can be issued for ordinary paper. Restrictive and
     // unknown rows are allowed only as internal records, with no patient-facing bytes.
     const ordinaryReview = requireReviewableDocument(await prepareRx("Paracetamol", "paper"));
-    const warnings = syntheticReviewWarnings(ordinaryReview);
-    const ordinary = await confirmSyntheticDocument(api.send, ordinaryReview, {
-      requestId: crypto.randomUUID(),
-      ...(warnings.length
-        ? {
-            warningOverride: {
-              acknowledged: true,
-              reviewedWarnings: warnings,
-              reason: "Revisão sintética registrada",
-            },
-          }
-        : {}),
-    });
+    const ordinary = await confirmWithWarnings(
+      api.send,
+      ordinaryReview,
+      "Revisão sintética registrada",
+    );
     expect(await output("prescription", ordinary.entity.id, ordinary.sourceHead)).toMatchObject({
       status: "paper",
     });
@@ -221,19 +199,11 @@ test("formal output gates paper/electronic/internal and freezes companion, issue
       const internalReview = requireReviewableDocument(
         await prepareRx(medication, "clinical_record"),
       );
-      const alerts = syntheticReviewWarnings(internalReview);
-      const internal = await confirmSyntheticDocument(api.send, internalReview, {
-        requestId: crypto.randomUUID(),
-        ...(alerts.length
-          ? {
-              warningOverride: {
-                acknowledged: true,
-                reviewedWarnings: alerts,
-                reason: "Registro interno sintético",
-              },
-            }
-          : {}),
-      });
+      const internal = await confirmWithWarnings(
+        api.send,
+        internalReview,
+        "Registro interno sintético",
+      );
       const blocked = await output("prescription", internal.entity.id, internal.sourceHead);
       expect(blocked.status).toBe("blocked");
       expect(blocked).not.toHaveProperty("text");
@@ -253,58 +223,31 @@ test("formal output gates paper/electronic/internal and freezes companion, issue
     const stale = await output("examRequest", exam.entity.id, "Z".repeat(43));
     expect(stale.status).toBe("blocked");
     expect(stale).not.toHaveProperty("text");
-    expect(
-      (
-        await api.send(
-          "/api/document-output",
-          "POST",
-          {
-            kind: "examRequest",
-            sourceId: exam.entity.id,
-            patientId: patient.id,
-            expectedSourceHead: exam.sourceHead,
-          },
-          "",
-        )
-      ).status,
-    ).toBe(401);
+    await api.expectStatus(
+      401,
+      "/api/document-output",
+      "POST",
+      {
+        kind: "examRequest",
+        sourceId: exam.entity.id,
+        patientId: patient.id,
+        expectedSourceHead: exam.sourceHead,
+      },
+      "",
+    );
   } finally {
     await api.close();
   }
 }, 30000);
 
 test("new allergy after approval prevents paper output and new signing, but the exact signed original is retained", async () => {
-  const certificate = Buffer.from(fixture.leaf, "base64");
-  const key = createPrivateKey({
-    key: Buffer.from(fixture.testPrivateKey, "base64"),
-    format: "der",
-    type: "pkcs8",
-  });
-  const x509 = new X509Certificate(certificate);
-  const fingerprint = createHash("sha256").update(certificate).digest("hex");
-  const trust = {
-    roots: [Buffer.from(fixture.root, "base64")],
-    intermediates: [],
-    crls: [Buffer.from(fixture.fresh, "base64")],
-  };
   let signatures = 0;
-  const api = await createNativeHttpFixture(undefined, undefined, {
-    crm: "CRM-SP 12345",
-    configuration: () => null,
-    localSigningAdapter: {
-      available: () => true,
-      list: async () => [
-        { fingerprint, subject: "Synthetic", expiresAt: x509.validTo, certificate },
-      ],
-      trust: async () => trust,
-      sign: async (_id, attributes) => {
-        signatures++;
-        return sign("sha256", attributes, key);
-      },
-    },
+  const api = await createSyntheticWindowsSigningFixture(() => {
+    signatures++;
   });
+  const { fingerprint } = api;
   try {
-    const patientResponse = await api.send("/api/patients", "POST", {
+    const { patient } = await api.read(NativePatientOutputSchema, 201, "/api/patients", "POST", {
       requestId: crypto.randomUUID(),
       demographics: {
         fullName: "Paciente sintético para emissão",
@@ -314,10 +257,6 @@ test("new allergy after approval prevents paper output and new signing, but the 
         address: "Endereço sintético",
       },
     });
-    expect(patientResponse.status).toBe(201);
-    const { patient } = Schema.decodeUnknownSync(NativePatientOutputSchema)(
-      await patientResponse.json(),
-    );
     await configureSyntheticProfessional(api.send);
     const approve = async (mode: "paper" | "electronic_candidate") => {
       const review = requireReviewableDocument(
@@ -341,19 +280,7 @@ test("new allergy after approval prevents paper output and new signing, but the 
           }),
         }),
       );
-      const warnings = syntheticReviewWarnings(review);
-      const result = await confirmSyntheticDocument(api.send, review, {
-        requestId: crypto.randomUUID(),
-        ...(warnings.length
-          ? {
-              warningOverride: {
-                acknowledged: true,
-                reviewedWarnings: warnings,
-                reason: "Revisão sintética conferida",
-              },
-            }
-          : {}),
-      });
+      const result = await confirmWithWarnings(api.send, review, "Revisão sintética conferida");
       if (result.kind !== "prescription") throw Error("Expected prescription");
       return result;
     };
@@ -402,16 +329,12 @@ test("new allergy after approval prevents paper output and new signing, but the 
     expect(allergy.status).toBe(201);
     const blocked = await api.send("/api/document-output", "POST", paperInput);
     expect(await blocked.json()).toMatchObject({ status: "blocked" });
-    expect((await api.send(pendingAttempt.path + "/preview")).status).toBe(409);
-    expect(
-      (
-        await api.send(pendingAttempt.path + "/finish-local", "POST", {
-          provider: "windows",
-          fingerprint,
-          ...pendingAttempt.reviewed,
-        })
-      ).status,
-    ).toBe(409);
+    await api.expectStatus(409, pendingAttempt.path + "/preview");
+    await api.expectStatus(409, pendingAttempt.path + "/finish-local", "POST", {
+      provider: "windows",
+      fingerprint,
+      ...pendingAttempt.reviewed,
+    });
     expect((await prepare(candidate)).status).toBe(409);
     expect(signatures).toBe(1);
     expect(Buffer.from(await (await api.send(filePath)).arrayBuffer())).toEqual(bytes);
