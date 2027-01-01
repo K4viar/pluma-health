@@ -3,7 +3,6 @@ package br.com.plumahealth
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -32,7 +31,6 @@ class MainActivity : ReactActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         receive(intent)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
-        else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(null)
     }
 }
