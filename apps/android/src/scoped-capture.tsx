@@ -48,7 +48,11 @@ export function ScopedCapture({
     <ClinicalVisibility.Provider value={foreground && connected}>
       {!foreground && (
         <Screen title="Gravar atendimento">
-          <Message>Captura pausada em segundo plano.</Message>
+          <Message>
+            {audio.phase !== "idle"
+              ? "Gravação ativa em segundo plano."
+              : "Captura oculta em segundo plano."}
+          </Message>
         </Screen>
       )}
       <View

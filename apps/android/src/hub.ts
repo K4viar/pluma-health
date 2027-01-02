@@ -138,6 +138,13 @@ export function makeHub(
   const denied = new Set<() => void>();
   const transportErrors = new Set<() => void>();
   const privateState = new Set<() => void>();
+  const capturingListeners = new Set<(active: boolean) => void>();
+  let capturingActive = false;
+  const setCapturingActive = (next: boolean) => {
+    if (capturingActive === next) return;
+    capturingActive = next;
+    for (const listener of capturingListeners) listener(next);
+  };
   const accessEpoch = () => (disposed ? null : epoch);
   const fetchHub: Fetch = async (input, init) => {
     const url = new URL(
@@ -188,9 +195,17 @@ export function makeHub(
       upstream?.removeEventListener("abort", cancel);
     }
   };
+  let capture: { voice: VoiceCapture; leaving: boolean; unsubscribeState: () => void } | undefined;
   function invalidate() {
     epoch++;
     for (const requestLocal of pending) requestLocal.abort();
+    const activeCapture = capture;
+    if (activeCapture) {
+      capture = undefined;
+      activeCapture.unsubscribeState();
+      setCapturingActive(false);
+      void activeCapture.voice.dispose();
+    }
     if (!captureOnly) {
       snapshotPlatform.cancelTransfers();
       cancelPatientFiles();
@@ -198,14 +213,31 @@ export function makeHub(
     for (const clear of privateState) clear();
   }
   const runtime = makeClientRuntime(fetchHub);
-  let capture: { voice: VoiceCapture; leaving: boolean } | undefined;
   function makeVoiceCapture(...args: Parameters<typeof runtime.makeVoiceCapture>): VoiceCapture {
+    const previous = capture;
+    if (previous) {
+      capture = undefined;
+      previous.unsubscribeState();
+      setCapturingActive(false);
+      void previous.voice.dispose();
+    }
     const voice = runtime.makeVoiceCapture(...args);
-    capture = { voice, leaving: false };
+    const syncCapturing = () => {
+      if (capture?.voice !== voice) return;
+      setCapturingActive(runtime.atoms.get(voice.state).phase !== "idle");
+    };
+    const unsubscribeState = runtime.atoms.subscribe(voice.state, syncCapturing);
+    const entry = { voice, leaving: false, unsubscribeState };
+    capture = entry;
+    syncCapturing();
     return {
       ...voice,
       dispose() {
-        if (capture?.voice === voice) capture = undefined;
+        unsubscribeState();
+        if (capture === entry) {
+          capture = undefined;
+          setCapturingActive(false);
+        }
         return voice.dispose();
       },
     };
@@ -404,8 +436,18 @@ export function makeHub(
         denied.clear();
         transportErrors.clear();
         privateState.clear();
+        capturingListeners.clear();
         void runtime.dispose();
       }
+    },
+    isCapturing() {
+      return capturingActive;
+    },
+    observeCapturing(observer: (active: boolean) => void) {
+      capturingListeners.add(observer);
+      return () => {
+        capturingListeners.delete(observer);
+      };
     },
     notifyChange(event: WorkspaceChange) {
       for (const observer of changes) observer(event);

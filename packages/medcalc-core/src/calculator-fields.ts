@@ -1,5 +1,5 @@
 import type { JsonValue } from "@pluma/contracts/shared";
-import type { PartialScoreCard, ScoreProposalCard } from "@pluma/contracts/medcalc/extraction";
+import type { PartialScoreCard } from "@pluma/contracts/medcalc/extraction";
 
 export type CalculatorInputs = Readonly<Record<string, JsonValue>>;
 export type InputShape = Readonly<Record<string, unknown>>;
@@ -49,10 +49,26 @@ export function fieldSchemas(schema: InputShape, input?: InputShape): [string, I
 }
 
 function conditionApplies(condition: InputShape, input: InputShape): boolean {
-  return (
-    matchesPresentConstraints(condition, input) &&
-    inputRequirements(condition, input).missing.size === 0
-  );
+  if (!matchesPresentConstraints(condition, input)) return false;
+  for (const id of strings(condition.required)) {
+    if (!Object.hasOwn(input, id)) return false;
+  }
+  const allOfBranches = shapes(condition.allOf);
+  if (allOfBranches.length && !allOfBranches.every((branch) => conditionApplies(branch, input))) {
+    return false;
+  }
+  const anyOfBranches = shapes(condition.anyOf);
+  if (anyOfBranches.length && !anyOfBranches.some((branch) => conditionApplies(branch, input))) {
+    return false;
+  }
+  const oneOfBranches = shapes(condition.oneOf);
+  if (
+    oneOfBranches.length &&
+    oneOfBranches.filter((branch) => conditionApplies(branch, input)).length !== 1
+  ) {
+    return false;
+  }
+  return inputRequirements(condition, input).missing.size === 0;
 }
 
 function isForbiddenPropertySchema(rule: unknown): boolean {
@@ -176,7 +192,16 @@ export function conflictingInputs(schema: InputShape, input: InputShape) {
   return [...inputRequirements(schema, input).conflicts];
 }
 
-export function knownInputs(fields: ScoreProposalCard["fields"]): CalculatorInputs {
+export function knownInputs(
+  fields: Readonly<
+    Record<
+      string,
+      | { readonly state: "Confirmed"; readonly value: JsonValue }
+      | { readonly state: "ExplicitlyDenied" }
+      | { readonly state: "Missing" }
+    >
+  >,
+): CalculatorInputs {
   return Object.fromEntries(
     Object.entries(fields).flatMap(([id, field]) =>
       field.state === "Missing" ? [] : [[id, field.state === "Confirmed" ? field.value : false]],

@@ -16,10 +16,11 @@ import { nativeVaultReducer } from "./system-audit";
 import type { Vault } from "@pluma/vault-store";
 import { AppError } from "@pluma/shared/errors";
 import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
+import { validateAcceptedScoreCoherence } from "@pluma/contracts/medcalc/score-trace";
 
 import { verifyAssistantAppendBlob } from "./assistant-history";
 
-export const nativeGraphPolicy = "pluma/native-graph/v8";
+export const nativeGraphPolicy = "pluma/native-graph/v9";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -206,6 +207,13 @@ function referenceValidator(vault: Vault) {
       const patientId = owner("consultation", encounterId);
       if (patientId === undefined || !("patientId" in entity) || patientId !== entity.patientId)
         throw new AppError("Vínculo clínico inválido no arquivo.", 400);
+    }
+    if (kind === "acceptedScore") {
+      const score = Schema.decodeUnknownSync(clinicalRecordDefinitions.acceptedScore.schema)(
+        entity,
+      );
+      if (validateAcceptedScoreCoherence(score) !== null)
+        throw new AppError("Rastreabilidade do escore clínico inválida no arquivo.", 400);
     }
     if ((kind === "scribeGeneration" || kind === "scribeDecision") && "noteSourceHead" in entity) {
       const visit = getClinicalRecord(vault, "consultation", entity.consultationId);
