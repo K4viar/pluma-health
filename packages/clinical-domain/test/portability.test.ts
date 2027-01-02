@@ -498,15 +498,15 @@ describe("patient-import", () => {
     expect(equivPreview.rows[1]?.status).toBe("invalid");
     expect(equivPreview.rows[2]?.status).toBe("ready");
 
-    // São Paulo civil date validation independent of host TZ:
-    // At 2027-01-01T02:00:00Z, UTC is already 2027-01-01 while America/Sao_Paulo is 2026-12-31 23:00.
-    const spBoundaryInstant = new Date("2027-01-01T02:00:00.000Z");
+    // São Paulo civil date validation independent of host TZ and wall-clock year:
+    // At 2024-01-01T02:00:00Z, UTC is already 2024-01-01 while America/Sao_Paulo is 2023-12-31 23:00.
+    const spBoundaryInstant = new Date("2024-01-01T02:00:00.000Z");
     const tzPreview = buildPatientImportPreview({
       format: "csv",
       content: [
         "nome;cpf;data_nascimento",
-        "Nascido Hoje SP;01234567890;2026-12-31",
-        "Nascido Amanha SP;71428793860;2027-01-01",
+        "Nascido Hoje SP;01234567890;2023-12-31",
+        "Nascido Amanha SP;71428793860;2024-01-01",
       ].join("\n"),
       existingPatients: [],
       hashSha256: sha256,
@@ -515,6 +515,27 @@ describe("patient-import", () => {
     expect(tzPreview.rows[0]?.status).toBe("ready");
     expect(tzPreview.rows[1]?.status).toBe("invalid");
     expect(tzPreview.rows[1]?.errors[0]).toContain("São Paulo");
+
+    // Decimal floats, negative JSON numbers, slash-separated strings, and intra-batch homonyms.
+    const numericAndHomonymJson = JSON.stringify([
+      { nome: "Float CPF", cpf: 529982247.25, data_nascimento: "1990-01-01" },
+      { nome: "Negative CPF", cpf: -52998224725, data_nascimento: "1990-01-01" },
+      { nome: "Slash CPF", cpf: "529982247/25", data_nascimento: "1990-01-01" },
+      { nome: "Homônimo Lote", cpf: "01234567890", data_nascimento: "1990-01-01" },
+      { nome: "Homônimo Lote", cpf: "71428793860", data_nascimento: "1992-02-02" },
+    ]);
+    const numericHomonymPreview = buildPatientImportPreview({
+      format: "json",
+      content: numericAndHomonymJson,
+      existingPatients: [],
+      hashSha256: sha256,
+      now: spBoundaryInstant,
+    });
+    expect(numericHomonymPreview.rows[0]?.status).toBe("invalid");
+    expect(numericHomonymPreview.rows[1]?.status).toBe("invalid");
+    expect(numericHomonymPreview.rows[2]?.status).toBe("invalid");
+    expect(numericHomonymPreview.rows[3]?.status).toBe("homonym_warning");
+    expect(numericHomonymPreview.rows[4]?.status).toBe("homonym_warning");
 
     // Row reordering changes bytes and invalidates previewDigest.
     const reorderedCsv = [

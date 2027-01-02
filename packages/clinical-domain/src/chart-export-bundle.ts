@@ -38,11 +38,36 @@ export function applyChartExportMinimization(
     );
 
     let patient = raw.patient;
-    if (recipient === "referral" && patient.notes.trim().length > 0) {
-      patient = { ...patient, notes: "" };
-      pushRedaction(
-        "patient.notes",
-        "Observações cadastrais/administrativas internas omitidas em encaminhamento clínico.",
+    let clinicalRevisions = raw.clinicalRevisions;
+    if (recipient === "referral") {
+      if (patient.notes.trim().length > 0) {
+        patient = { ...patient, notes: "" };
+        pushRedaction(
+          "patient.notes",
+          "Observações cadastrais/administrativas internas omitidas em encaminhamento clínico.",
+        );
+      }
+      const scrubPatientSnapshot = (
+        snapshot: (typeof raw.clinicalRevisions)[number]["previousSnapshot"],
+      ) => {
+        if (
+          !snapshot ||
+          typeof snapshot !== "object" ||
+          Array.isArray(snapshot) ||
+          !("notes" in snapshot)
+        ) {
+          return snapshot;
+        }
+        return { ...snapshot, notes: "" };
+      };
+      clinicalRevisions = raw.clinicalRevisions.map((revision) =>
+        revision.entityType === "patient"
+          ? {
+              ...revision,
+              previousSnapshot: scrubPatientSnapshot(revision.previousSnapshot),
+              nextSnapshot: scrubPatientSnapshot(revision.nextSnapshot),
+            }
+          : revision,
       );
     }
 
@@ -125,6 +150,7 @@ export function applyChartExportMinimization(
       recipient,
       minimizationNotice: chartExportMinimizationNotice,
       patient,
+      clinicalRevisions,
       ...(extendedProfile !== undefined ? { extendedProfile } : {}),
       recordedScribeUses,
       patientDocuments,

@@ -18,12 +18,27 @@ import {
   patientImportApplyOutputSchema,
   patientImportPreviewOutputSchema,
 } from "@pluma/contracts/patient-import";
-import { validateNativeVaultOnOpen } from "@pluma/projections/integrity";
+import { validateDeltaGraph, validateNativeVaultOnOpen } from "@pluma/projections/integrity";
 import { nativeSystemAuditReducer, nativeVaultReducer } from "@pluma/projections/system-audit";
-import { applyPatientImport, previewPatientImport } from "@pluma/server-runtime/patient-import";
+import {
+  applyPatientImport,
+  commitHistoricalPdfImport,
+  commitHistoricalPdfReassociation,
+  previewHistoricalPdfImport,
+  previewHistoricalPdfReassociation,
+  previewPatientImport,
+} from "@pluma/server-runtime/patient-import";
+import { ClinicalContext } from "../../../packages/server-runtime/src/native-clinical/context";
 import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
 import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
-import { createVault, exportDelta, inspectDelta, openVault, VaultError } from "@pluma/vault-store";
+import {
+  applyDelta,
+  createVault,
+  exportDelta,
+  inspectDelta,
+  openVault,
+  VaultError,
+} from "@pluma/vault-store";
 import { restoreNativeCopy } from "../src/native-maintenance";
 import {
   readJson,
@@ -698,7 +713,15 @@ describe("portability export and import routes", () => {
         (
           await post("/api/imports/patients/preview", {
             format: "csv",
-            contentBase64: Buffer.from("", "utf8").toString("base64") || "AA==",
+            contentBase64: "",
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await post("/api/imports/patients/preview", {
+            format: "csv",
+            contentBase64: Buffer.from("   \r\n", "utf8").toString("base64"),
           })
         ).status,
       ).toBe(400);
@@ -780,7 +803,21 @@ describe("portability export and import routes", () => {
       });
       expect(legacyReplayRes.status).toBe(409);
 
-      // 2. Unsupported selective document export MUST be refused explicitly (501), never exporting extra docs.
+      // 2. Unsupported selective document export MUST be refused explicitly (501), never exporting extra docs
+      // (both in JSON body and URL query string), and unauthenticated requests MUST fail with 401 before 501.
+      const unauthRefused = await fixture.send(
+        `/api/exports/patients/${patientA.id}/chart`,
+        "POST",
+        {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Sem sessao",
+          recipient: "referral",
+          documentIds: [crypto.randomUUID()],
+        },
+        "",
+      );
+      expect(unauthRefused.status).toBe(401);
+
       const refusedChart = await post(`/api/exports/patients/${patientA.id}/chart`, {
         confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
         purpose: "Tentativa de exportacao parcial",
@@ -788,6 +825,15 @@ describe("portability export and import routes", () => {
         documentIds: [crypto.randomUUID()],
       });
       expect(refusedChart.status).toBe(501);
+      const refusedQueryChart = await post(
+        `/api/exports/patients/${patientA.id}/chart?documentIds=${crypto.randomUUID()}`,
+        {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Tentativa de exportacao parcial via query",
+          recipient: "referral",
+        },
+      );
+      expect(refusedQueryChart.status).toBe(501);
       const refusedBundle = await post(`/api/exports/patients/${patientA.id}/bundle`, {
         confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
         purpose: "Tentativa de pacote parcial",
@@ -952,8 +998,10 @@ describe("portability export and import routes", () => {
         patientA.id,
       );
 
-      // Download from superseded A is blocked (409); download from B returns exact original bytes!
+      // Download from superseded A is blocked on BOTH /file and JSON metadata endpoint (409);
+      // download from B returns exact original bytes!
       expect((await fixture.send(`/api/patient-documents/${docAId}/file`)).status).toBe(409);
+      expect((await fixture.send(`/api/patient-documents/${docAId}`)).status).toBe(409);
       const fileBRes = await fixture.send(
         `/api/patient-documents/${reassoc.patientDocument.id}/file`,
       );
@@ -961,6 +1009,24 @@ describe("portability export and import routes", () => {
       expect(new Uint8Array(await fileBRes.arrayBuffer())).toEqual(
         new Uint8Array(historicalPdfBytes),
       );
+
+      // Add internal administrative note on Patient B and verify referral export scrubs it from BOTH patient AND clinicalRevisions.
+      const secretInternalNote = "NOTA-ADMINISTRATIVA-INTERNA-SIGILOSA-77";
+      const patchBNotes = await fixture.send(`/api/patients/${patientB.id}`, "PATCH", {
+        requestId: crypto.randomUUID(),
+        expectedRevision: Schema.decodeUnknownSync(
+          Schema.Struct({ patient: Schema.Struct({ revision: Schema.Unknown }) }),
+        )(await patchB.json()).patient.revision,
+        demographics: {
+          fullName: patientB.fullName,
+          dateOfBirth: patientB.dateOfBirth,
+          sexGender: patientB.sexGender,
+          documentId: "39053344705",
+          notes: secretInternalNote,
+        },
+        reason: "Registro de nota interna para testar redação em encaminhamento",
+      });
+      expect(patchBNotes.status).toBe(200);
 
       // Exporting A omits the reassociated PDF; exporting B (referral) includes exact bytes + pending notice!
       const exportA = await readJson(
@@ -984,9 +1050,9 @@ describe("portability export and import routes", () => {
       });
       expect(bundleBRes.status).toBe(200);
       const bundleBEntries = parseZip(new Uint8Array(await bundleBRes.arrayBuffer()));
-      const bundleBChart = Schema.decodeUnknownSync(chartExportSchema)(
-        JSON.parse(new TextDecoder().decode(bundleBEntries.get("prontuario.json"))),
-      );
+      const bundleBJsonText = new TextDecoder().decode(bundleBEntries.get("prontuario.json"));
+      expect(bundleBJsonText).not.toContain(secretInternalNote);
+      const bundleBChart = Schema.decodeUnknownSync(chartExportSchema)(JSON.parse(bundleBJsonText));
       expect(bundleBChart.minimizationNotice).toContain("NÃO é anonimizado");
       const attB = bundleBChart.attachmentManifest.find(
         (item) => item.documentId === reassoc.patientDocument.id,
@@ -1079,4 +1145,131 @@ describe("portability export and import routes", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 20000);
+
+  test("historical PDF import and concurrent A->B / A->C reassociation sync cleanly across .plumadelta peers", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pluma-pr3-hist-delta-"));
+    try {
+      const actor = { id: "clinician-delta", role: "clinician", name: "Dra. Delta" } as const;
+      const pass = "synthetic-hist-delta-pass-1234";
+      const basePath = join(dir, "base.plumavault");
+      const base = await createVault(basePath, pass);
+      const baseCsv = [
+        "Nome;CPF;Data_Nascimento",
+        "Paciente Origem;01234567890;1985-05-05",
+        "Paciente Destino B;71428793860;1986-06-06",
+        "Paciente Destino C;52998224725;1987-07-07",
+      ].join("\n");
+      const initPreview = previewPatientImport(base, actor, { format: "csv", content: baseCsv });
+      const initApplied = applyPatientImport(base, actor, {
+        batchRequestId: crypto.randomUUID(),
+        format: "csv",
+        content: baseCsv,
+        expectedPreviewDigest: initPreview.previewDigest,
+        resolutions: [],
+      });
+      const [idA, idB, idC] = initApplied.results.map((r) => r.patientId!);
+      base.close();
+
+      const dev1Path = join(dir, "dev1.plumavault");
+      const dev2Path = join(dir, "dev2.plumavault");
+      copyFileSync(basePath, dev1Path);
+      copyFileSync(basePath, dev2Path);
+      const dev1 = await openVault(dev1Path, pass);
+      const dev2 = await openVault(dev2Path, pass);
+      try {
+        dev2.enrollNewDevice();
+        const pdfBytes = Buffer.from("%PDF-1.7\n% historical sync payload\n%%EOF\n", "utf8");
+        const pdfSha = sha256Hex(pdfBytes);
+
+        // Device 1 imports historical PDF into Patient A and syncs delta to Device 2.
+        const ctx1 = new ClinicalContext(dev1, actor);
+        const impPreview = previewHistoricalPdfImport(ctx1, {
+          patientId: idA,
+          title: "PDF Histórico Delta",
+          fileName: "hist-delta.pdf",
+          originLabel: "Arquivo legado",
+          sizeBytes: pdfBytes.byteLength,
+          contentBase64: pdfBytes.toString("base64"),
+        });
+        const impCommit = commitHistoricalPdfImport(ctx1, {
+          requestId: crypto.randomUUID(),
+          expectedPreviewDigest: impPreview.previewDigest,
+          expectedPatientHead: impPreview.patient.patientHead,
+          confirmIdentityAndPendingVerification: true,
+          patientId: idA,
+          title: "PDF Histórico Delta",
+          fileName: "hist-delta.pdf",
+          originLabel: "Arquivo legado",
+          sizeBytes: pdfBytes.byteLength,
+          contentBase64: pdfBytes.toString("base64"),
+        });
+        const docAId = impCommit.patientDocument.id;
+
+        const importDelta = exportDelta(dev1, { directory: dir });
+        const inspectedImport = inspectDelta(dev2, importDelta.path, {
+          projection: nativeVaultReducer,
+          validate: validateDeltaGraph,
+        });
+        expect(inspectedImport.imported).toBeGreaterThan(0);
+        await applyDelta(
+          dev2,
+          importDelta.path,
+          { projection: nativeVaultReducer, validate: validateDeltaGraph },
+          {
+            confirmation: "APLICAR",
+            sourceSha256: inspectedImport.sourceSha256,
+            targetStamp: inspectedImport.targetStamp,
+            safetyDirectory: dir,
+            actor,
+          },
+        );
+        expect(sha256Hex(dev2.readBlob(docAId))).toBe(pdfSha);
+
+        // Concurrent reassociation: Device 1 moves docA -> B while Device 2 moves docA -> C.
+        const reassoc1Preview = previewHistoricalPdfReassociation(ctx1, docAId, {
+          targetPatientId: idB,
+          reason: "Reassociar para B no dispositivo 1",
+        });
+        commitHistoricalPdfReassociation(ctx1, docAId, {
+          requestId: crypto.randomUUID(),
+          targetPatientId: idB,
+          expectedPreviewDigest: reassoc1Preview.previewDigest,
+          expectedDocumentHead: reassoc1Preview.documentHead,
+          expectedSourcePatientHead: reassoc1Preview.sourcePatient.patientHead,
+          expectedTargetPatientHead: reassoc1Preview.targetPatient.patientHead,
+          reason: "Reassociar para B no dispositivo 1",
+          confirmIdentityChange: true,
+        });
+
+        const ctx2 = new ClinicalContext(dev2, actor);
+        const reassoc2Preview = previewHistoricalPdfReassociation(ctx2, docAId, {
+          targetPatientId: idC,
+          reason: "Reassociar para C no dispositivo 2",
+        });
+        commitHistoricalPdfReassociation(ctx2, docAId, {
+          requestId: crypto.randomUUID(),
+          targetPatientId: idC,
+          expectedPreviewDigest: reassoc2Preview.previewDigest,
+          expectedDocumentHead: reassoc2Preview.documentHead,
+          expectedSourcePatientHead: reassoc2Preview.sourcePatient.patientHead,
+          expectedTargetPatientHead: reassoc2Preview.targetPatient.patientHead,
+          reason: "Reassociar para C no dispositivo 2",
+          confirmIdentityChange: true,
+        });
+
+        // Delta from Device 1 must enter conflict review on Device 2 without deadlocking validateDeltaGraph!
+        const conflictDelta = exportDelta(dev1, { directory: dir });
+        const inspectedConflict = inspectDelta(dev2, conflictDelta.path, {
+          projection: nativeVaultReducer,
+          validate: validateDeltaGraph,
+        });
+        expect(inspectedConflict.pendingReviewStreamIds.length).toBeGreaterThan(0);
+      } finally {
+        dev1.close();
+        dev2.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 25000);
 });

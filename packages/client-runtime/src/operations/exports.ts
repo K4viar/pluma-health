@@ -22,10 +22,10 @@ export const chartExportRecipientSummaries: Record<
       "Dados cadastrais, perfil ampliado (vacinas, história familiar, consentimentos)",
       "Resumo clínico, alergias/segurança, sinais vitais, exames laboratoriais e escores aceitos",
       "Plano de cuidado, atendimentos, documentos, receitas, exames, atestados e revisões",
-      "Manifesto de anexos com SHA-256 (e arquivos originais assinados no ZIP)",
+      "Manifesto de anexos com SHA-256 (originais assinados e PDFs históricos externos com verificação pendente)",
     ],
     excludes: [
-      "Logs administrativos e cadeias internas de auditoria",
+      "Logs administrativos, metadados internos de IA e cadeias internas de auditoria",
       "Canal e detalhes de captação/marketing",
       "Telefones de terceiros/acompanhantes",
     ],

@@ -27,6 +27,7 @@ import {
   downloadBinaryFile,
   previewPatientImport,
 } from "../../lib/api/portability";
+import { fileToBase64 } from "../patient-detail/helpers";
 
 type WizardStep = 1 | 2 | 3 | 4;
 
@@ -125,16 +126,12 @@ export function PatientImportDialog({
       setContentBase64("");
       return;
     }
-    let binary = "";
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
+    const base64 = await fileToBase64(file);
     const detectedFormat = detectPatientImportFormat(file.name, file.type);
     setFileName(file.name);
     setFormat(detectedFormat);
     setContent(text);
-    setContentBase64(btoa(binary));
+    setContentBase64(base64);
     setPreview(null);
     setMapping(emptyPatientImportMapping());
     setResolutions({});

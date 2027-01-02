@@ -6,6 +6,7 @@ import {
   saoPauloCivilDate,
   type CreatePatientInput,
 } from "@pluma/contracts/patient";
+import { localDateSchema } from "@pluma/contracts/shared";
 import type {
   PatientImportFieldKey,
   PatientImportFormat,
@@ -218,16 +219,24 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 interface ParsedCell {
   readonly text: string;
   readonly numericInteger: boolean;
+  readonly invalidNumber?: boolean;
 }
+
+const patientImportNormalizedInputSchema = Schema.Struct({
+  ...createPatientInputSchema.fields,
+  dateOfBirth: localDateSchema,
+});
 
 function scalarToCell(value: unknown): ParsedCell {
   if (value === null || value === undefined) return { text: "", numericInteger: false };
   if (typeof value === "string") return { text: value, numericInteger: false };
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) return { text: "", numericInteger: false };
+    if (!Number.isFinite(value)) return { text: "", numericInteger: false, invalidNumber: true };
+    const isValidNumericCpf = Number.isSafeInteger(value) && value >= 0 && value <= 99_999_999_999;
     return {
       text: String(value),
-      numericInteger: Number.isSafeInteger(value) && value >= 0 && value <= 99_999_999_999,
+      numericInteger: isValidNumericCpf,
+      invalidNumber: !isValidNumericCpf,
     };
   }
   if (typeof value === "boolean") return { text: String(value), numericInteger: false };
@@ -238,9 +247,14 @@ function scalarToCell(value: unknown): ParsedCell {
  * Normalizes textual and numeric CPF representations equivalently:
  * - formatted or plain 11-digit strings ("014.987.654-00", "01498765400")
  * - non-negative integer JSON numbers that dropped leading zeros (1498765400 -> "01498765400")
- * Rejects strings with alphabetic/junk characters, decimals, or invalid check digits.
+ * Rejects strings with alphabetic/junk characters, decimals, negatives, or invalid check digits.
  */
-export function normalizeImportCpf(raw: string, numericInteger = false): string | null {
+export function normalizeImportCpf(
+  raw: string,
+  numericInteger = false,
+  invalidNumber = false,
+): string | null {
+  if (invalidNumber) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (numericInteger) {
@@ -248,7 +262,7 @@ export function normalizeImportCpf(raw: string, numericInteger = false): string 
     const padded = trimmed.padStart(11, "0");
     return isValidCpf(padded) ? padded : null;
   }
-  if (!/^[\d.\-\s/]+$/u.test(trimmed)) return null;
+  if (!/^(?:\d{11}|\d{3}\.\d{3}\.\d{3}-\d{2})$/u.test(trimmed)) return null;
   const digits = normalizeCpf(trimmed);
   if (digits.length !== 11) return null;
   return isValidCpf(digits) ? digits : null;
@@ -524,7 +538,7 @@ export function buildPatientImportPreview(input: {
       errors.push("Nome completo obrigatório (mínimo 2 caracteres).");
     }
 
-    const cpfDigits = normalizeImportCpf(rawCpf, cpfCell.numericInteger);
+    const cpfDigits = normalizeImportCpf(rawCpf, cpfCell.numericInteger, cpfCell.invalidNumber);
     if (!cpfDigits) {
       errors.push("CPF ausente ou inválido.");
     }
@@ -543,7 +557,7 @@ export function buildPatientImportPreview(input: {
 
     let normalized: CreatePatientInput | null = null;
     if (errors.length === 0 && cpfDigits && normalizedDate && normalizedSex !== null) {
-      const decoded = Schema.decodeUnknownResult(createPatientInputSchema)({
+      const decoded = Schema.decodeUnknownResult(patientImportNormalizedInputSchema)({
         fullName: rawName,
         documentId: cpfDigits,
         dateOfBirth: normalizedDate,

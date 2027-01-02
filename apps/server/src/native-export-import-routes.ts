@@ -1,5 +1,6 @@
 import { Schema } from "effect";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
+import type { Permission } from "@pluma/contracts/permissions";
 import { plaintextChartExportQuerySchema } from "@pluma/contracts/chart-export";
 import {
   historicalPdfImportCommitInputSchema,
@@ -32,16 +33,21 @@ const unsupportedDocumentSelectionKeys = new Set([
   "sections",
 ]);
 
-function decodeChartExportRequest(raw: unknown) {
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    for (const key of Object.keys(raw)) {
-      if (unsupportedDocumentSelectionKeys.has(key)) {
-        throw new AppError(
-          "A seleção parcial de documentos na exportação não está implementada. A exportação foi recusada para evitar o envio de documentos adicionais.",
-          501,
-        );
-      }
+function rejectUnsupportedDocumentSelection(keys: Iterable<string>) {
+  for (const key of keys) {
+    if (unsupportedDocumentSelectionKeys.has(key)) {
+      throw new AppError(
+        "A seleção parcial de documentos na exportação não está implementada. A exportação foi recusada para evitar o envio de documentos adicionais.",
+        501,
+      );
     }
+  }
+}
+
+function decodeChartExportRequest(c: Context, raw: unknown) {
+  rejectUnsupportedDocumentSelection(new URL(c.req.url).searchParams.keys());
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    rejectUnsupportedDocumentSelection(Object.keys(raw));
   }
   return Schema.decodeUnknownSync(plaintextChartExportQuerySchema, {
     onExcessProperty: "error",
@@ -55,10 +61,15 @@ function encodeContentDispositionFilename(fileName: string): string {
   );
 }
 
-export function registerNativeExportImportRoutes(app: Hono, run: NativeClinicalRunner): void {
+export function registerNativeExportImportRoutes(
+  app: Hono,
+  run: NativeClinicalRunner,
+  authorize: (context: Context, permission: Permission) => Promise<unknown>,
+): void {
   app.post("/api/exports/patients/:id/chart", async (c) => {
+    await authorize(c, "clinical:write");
     const patientId = Schema.decodeUnknownSync(idSchema)(c.req.param("id"));
-    const input = decodeChartExportRequest(await c.req.json());
+    const input = decodeChartExportRequest(c, await c.req.json());
     return c.json(
       await run(c, "clinical:write", (r) => r.chart(patientId, input.purpose, input.recipient)),
       200,
@@ -67,8 +78,9 @@ export function registerNativeExportImportRoutes(app: Hono, run: NativeClinicalR
   });
 
   app.post("/api/exports/patients/:id/bundle", async (c) => {
+    await authorize(c, "clinical:write");
     const patientId = Schema.decodeUnknownSync(idSchema)(c.req.param("id"));
-    const input = decodeChartExportRequest(await c.req.json());
+    const input = decodeChartExportRequest(c, await c.req.json());
     const bundle = await run(c, "clinical:write", (r) =>
       r.chartBundle(patientId, input.purpose, input.recipient),
     );
@@ -85,6 +97,7 @@ export function registerNativeExportImportRoutes(app: Hono, run: NativeClinicalR
   });
 
   app.post("/api/imports/patients/preview", async (c) => {
+    await authorize(c, "patients:write");
     const input = Schema.decodeUnknownSync(patientImportPreviewInputSchema, {
       onExcessProperty: "error",
     })(await c.req.json());
@@ -98,6 +111,7 @@ export function registerNativeExportImportRoutes(app: Hono, run: NativeClinicalR
   });
 
   app.post("/api/imports/patients/apply", async (c) => {
+    await authorize(c, "patients:write");
     const input = Schema.decodeUnknownSync(patientImportApplyInputSchema, {
       onExcessProperty: "error",
     })(await c.req.json());
@@ -122,6 +136,7 @@ export function registerNativeExportImportRoutes(app: Hono, run: NativeClinicalR
   });
 
   app.post("/api/imports/historical-pdfs/preview", async (c) => {
+    await authorize(c, "clinical:write");
     const input = Schema.decodeUnknownSync(historicalPdfImportPreviewInputSchema, {
       onExcessProperty: "error",
     })(await c.req.json());
@@ -133,28 +148,19 @@ export function registerNativeExportImportRoutes(app: Hono, run: NativeClinicalR
   });
 
   app.post("/api/imports/historical-pdfs/commit", async (c) => {
+    await authorize(c, "clinical:write");
     const input = Schema.decodeUnknownSync(historicalPdfImportCommitInputSchema, {
       onExcessProperty: "error",
     })(await c.req.json());
     return c.json(
-      await run(c, "clinical:write", (r) => {
-        const result = commitHistoricalPdfImport(r.context, input);
-        if (!result.replayed) {
-          r.context.changes.push({
-            type: "record.changed",
-            entityType: "patientDocument",
-            entityId: result.patientDocument.id,
-            patientId: result.patientDocument.patientId,
-          });
-        }
-        return result;
-      }),
+      await run(c, "clinical:write", (r) => commitHistoricalPdfImport(r.context, input)),
       201,
       { "Cache-Control": "no-store" },
     );
   });
 
   app.post("/api/imports/historical-pdfs/:id/reassociate/preview", async (c) => {
+    await authorize(c, "clinical:write");
     const documentId = Schema.decodeUnknownSync(idSchema)(c.req.param("id"));
     const input = Schema.decodeUnknownSync(historicalPdfReassociatePreviewInputSchema, {
       onExcessProperty: "error",
@@ -169,33 +175,15 @@ export function registerNativeExportImportRoutes(app: Hono, run: NativeClinicalR
   });
 
   app.post("/api/imports/historical-pdfs/:id/reassociate", async (c) => {
+    await authorize(c, "clinical:write");
     const documentId = Schema.decodeUnknownSync(idSchema)(c.req.param("id"));
     const input = Schema.decodeUnknownSync(historicalPdfReassociateCommitInputSchema, {
       onExcessProperty: "error",
     })(await c.req.json());
     return c.json(
-      await run(c, "clinical:write", (r) => {
-        const result = commitHistoricalPdfReassociation(r.context, documentId, input);
-        if (!result.replayed) {
-          const sourcePatientId =
-            result.patientDocument.historicalExternalPdf?.reassociatedFrom?.fromPatientId;
-          if (sourcePatientId) {
-            r.context.changes.push({
-              type: "record.changed",
-              entityType: "patientDocument",
-              entityId: result.supersededDocumentId,
-              patientId: sourcePatientId,
-            });
-          }
-          r.context.changes.push({
-            type: "record.changed",
-            entityType: "patientDocument",
-            entityId: result.patientDocument.id,
-            patientId: result.patientDocument.patientId,
-          });
-        }
-        return result;
-      }),
+      await run(c, "clinical:write", (r) =>
+        commitHistoricalPdfReassociation(r.context, documentId, input),
+      ),
       200,
       { "Cache-Control": "no-store" },
     );

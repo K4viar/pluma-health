@@ -19,7 +19,7 @@ import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
 
 import { verifyAssistantAppendBlob } from "./assistant-history";
 
-export const nativeGraphPolicy = "pluma/native-graph/v8";
+export const nativeGraphPolicy = "pluma/native-graph/v9";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -538,13 +538,31 @@ function referenceValidator(vault: Vault) {
             "patientDocument",
             meta.reassociatedFrom.documentId,
           );
+          const directSupersededMatch =
+            source?.entity.historicalExternalPdf?.supersededBy?.documentId === document.id &&
+            source.entity.historicalExternalPdf.supersededBy.toPatientId === document.patientId;
+          const conflictSupersededMatch =
+            !directSupersededMatch &&
+            source !== null &&
+            (vault.readStreamConflict(source.streamId)?.alternatives ?? []).some((alt) => {
+              const payload = alt.content.payload;
+              if (!payload || typeof payload !== "object" || !("entity" in payload)) return false;
+              const decoded = Schema.decodeUnknownResult(
+                clinicalRecordDefinitions.patientDocument.schema,
+              )(payload.entity);
+              return (
+                decoded._tag === "Success" &&
+                decoded.success.historicalExternalPdf?.supersededBy?.documentId === document.id &&
+                decoded.success.historicalExternalPdf.supersededBy.toPatientId ===
+                  document.patientId
+              );
+            });
           if (
             !source ||
             source.deleted ||
             source.entity.patientId !== meta.reassociatedFrom.fromPatientId ||
             source.entity.historicalExternalPdf?.sha256 !== meta.sha256 ||
-            source.entity.historicalExternalPdf.supersededBy?.documentId !== document.id ||
-            source.entity.historicalExternalPdf.supersededBy.toPatientId !== document.patientId
+            (!directSupersededMatch && !conflictSupersededMatch)
           )
             throw new AppError("Vínculo de origem da reassociação de PDF histórico inválido.", 400);
         }

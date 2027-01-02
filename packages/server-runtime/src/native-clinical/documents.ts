@@ -329,7 +329,13 @@ export class NativeDocuments {
       .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   archive(id: string) {
-    return this.hydrate(this.context.require("patientDocument", id).entity);
+    const document = this.context.require("patientDocument", id).entity;
+    if (document.historicalExternalPdf?.supersededBy)
+      throw new AppError(
+        "Este PDF histórico foi reassociado para outro prontuário e não pode ser baixado por este registro.",
+        409,
+      );
+    return this.hydrate(document);
   }
   archiveFile(id: string, part: "original" | "signature", expected?: string) {
     const original = this.context.require("patientDocument", id).entity;

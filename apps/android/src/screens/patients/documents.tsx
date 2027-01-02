@@ -5,7 +5,10 @@ import type {
   PatientDocument,
   CreatePatientDocumentInput,
 } from "@pluma/contracts/patient-document";
-import type { HistoricalPdfImportPreviewOutput } from "@pluma/contracts/patient-import";
+import type {
+  HistoricalPdfImportPreviewOutput,
+  HistoricalPdfReassociatePreviewOutput,
+} from "@pluma/contracts/patient-import";
 import { createImportOperations } from "@pluma/client-runtime/operations/imports";
 import {
   choosePatientFile,
@@ -423,6 +426,172 @@ function HistoricalPdfImportDialog({
                 disabled={!confirmed || busy}
                 onPress={() => commit.mutate()}
               />
+              <Action
+                secondary
+                label="Refazer prévia"
+                disabled={busy}
+                onPress={() => {
+                  setPreview(null);
+                  setConfirmed(false);
+                  runPreview.reset();
+                  commit.reset();
+                }}
+              />
+            </>
+          )}
+        </>
+      )}
+      <Action secondary label="Cancelar" disabled={busy} onPress={close} />
+    </Dialog>
+  );
+}
+
+function HistoricalPdfReassociateDialog({
+  hub,
+  patient,
+  document,
+  assertEncounterCurrent,
+  close,
+}: PatientPanelProps & { document: PatientDocument; close: () => void }) {
+  const queries = useQueryClient();
+  const imports = createImportOperations(hub.origin, hub.http);
+  const [search, setSearch] = useState("");
+  const [targetPatientId, setTargetPatientId] = useState("");
+  const [reason, setReason] = useState("");
+  const [preview, setPreview] = useState<HistoricalPdfReassociatePreviewOutput | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [requestId, setRequestId] = useState(() => hub.newRequestId());
+
+  const patients = useQuery({
+    queryKey: ["historical-pdf-reassociate-patients", search.trim()],
+    queryFn: () => hub.patients.listPatients(search.trim()),
+  });
+  const candidates = (patients.data?.patients ?? []).filter((item) => item.id !== patient.id);
+
+  const checkContext = () => {
+    if (!assertEncounterCurrent) throw new Error("O contexto do atendimento não está disponível.");
+    assertEncounterCurrent();
+  };
+
+  const resetPreview = () => {
+    setPreview(null);
+    setConfirmed(false);
+    runPreview.reset();
+    commit.reset();
+  };
+
+  const runPreview = useMutation({
+    mutationFn: async () => {
+      checkContext();
+      return imports.previewHistoricalPdfReassociation(document.id, {
+        targetPatientId,
+        reason: reason.trim(),
+      });
+    },
+    onSuccess: (data) => {
+      setPreview(data);
+      setConfirmed(false);
+      setRequestId(hub.newRequestId());
+    },
+  });
+
+  const commit = useMutation({
+    mutationFn: async () => {
+      checkContext();
+      if (!preview) throw new Error("Gere a pré-visualização antes de reassociar.");
+      return imports.commitHistoricalPdfReassociation(document.id, {
+        requestId,
+        targetPatientId: preview.targetPatient.patientId,
+        expectedDocumentHead: preview.documentHead,
+        expectedSourcePatientHead: preview.sourcePatient.patientHead,
+        expectedTargetPatientHead: preview.targetPatient.patientHead,
+        expectedPreviewDigest: preview.previewDigest,
+        reason: preview.reason,
+        confirmIdentityChange: true,
+      });
+    },
+    onSuccess: async () => {
+      await queries.invalidateQueries({ queryKey: ["chart", patient.id, "documents"] });
+      await queries.invalidateQueries({ queryKey: ["chart", patient.id, "timeline"] });
+      if (preview) {
+        await queries.invalidateQueries({
+          queryKey: ["chart", preview.targetPatient.patientId, "documents"],
+        });
+      }
+      close();
+    },
+  });
+
+  const busy = runPreview.isPending || commit.isPending;
+
+  return (
+    <Dialog
+      title="Reassociar PDF histórico"
+      subtitle={document.title}
+      onClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <Field
+        label="Buscar paciente de destino"
+        value={search}
+        editable={!busy}
+        onChangeText={setSearch}
+      />
+      <SelectField
+        label="Paciente de destino"
+        value={targetPatientId}
+        disabled={busy}
+        options={candidates.map(
+          (item) => [item.id, `${item.fullName} · Nasc. ${item.dateOfBirth}`] as const,
+        )}
+        onChange={(value) => {
+          setTargetPatientId(value);
+          resetPreview();
+        }}
+      />
+      <Field
+        label="Motivo da reassociação"
+        value={reason}
+        maxLength={500}
+        editable={!busy}
+        onChangeText={(value) => {
+          setReason(value);
+          resetPreview();
+        }}
+      />
+      {runPreview.error ? <Message error>{formatUserError(runPreview.error)}</Message> : null}
+      {commit.error ? <Message error>{formatUserError(commit.error)}</Message> : null}
+      {!preview ? (
+        <Action
+          label={runPreview.isPending ? "Validando…" : "Pré-visualizar reassociação"}
+          loading={runPreview.isPending}
+          disabled={busy || !targetPatientId || reason.trim().length < 5}
+          onPress={() => runPreview.mutate()}
+        />
+      ) : (
+        <>
+          <Banner tone="warning">
+            {`Origem: ${preview.sourcePatient.fullName} (Nasc. ${preview.sourcePatient.dateOfBirth} · CPF ${preview.sourcePatient.cpfMasked})\nDestino: ${preview.targetPatient.fullName} (Nasc. ${preview.targetPatient.dateOfBirth} · CPF ${preview.targetPatient.cpfMasked})`}
+          </Banner>
+          {preview.duplicateInTargetDocumentId ? (
+            <Message error>O prontuário de destino já possui este mesmo PDF histórico.</Message>
+          ) : (
+            <>
+              <SwitchRow
+                label="Confirmo a reassociação e o bloqueio no prontuário atual"
+                description="O arquivo será vinculado ao paciente de destino com verificação pendente."
+                value={confirmed}
+                disabled={busy}
+                onValueChange={setConfirmed}
+              />
+              <Action
+                label={commit.isPending ? "Reassociando…" : "Confirmar reassociação"}
+                loading={commit.isPending}
+                disabled={!confirmed || busy}
+                onPress={() => commit.mutate()}
+              />
+              <Action secondary label="Refazer prévia" disabled={busy} onPress={resetPreview} />
             </>
           )}
         </>
@@ -436,6 +605,7 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
   const { hub, patient, canWrite } = props;
   const [adding, setAdding] = useState(false);
   const [importingHistorical, setImportingHistorical] = useState(false);
+  const [reassociating, setReassociating] = useState<PatientDocument>();
   const [selected, setSelected] = useState<PatientDocument>();
   const documents = useQuery({
     queryKey: ["chart", patient.id, "documents"],
@@ -517,11 +687,26 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
               </Message>
             )}
             {item.historicalExternalPdf && (
-              <Message>
-                {item.historicalExternalPdf.supersededBy
-                  ? `PDF histórico reassociado para outro prontuário (${item.historicalExternalPdf.originLabel})`
-                  : `PDF histórico externo · Verificação pendente (${item.historicalExternalPdf.originLabel})`}
-              </Message>
+              <>
+                <Message>
+                  {item.historicalExternalPdf.supersededBy
+                    ? `PDF histórico reassociado para outro prontuário (${item.historicalExternalPdf.originLabel})`
+                    : `PDF histórico externo · Verificação pendente (${item.historicalExternalPdf.originLabel})`}
+                </Message>
+                {item.historicalExternalPdf.reassociatedFrom ? (
+                  <Message muted>
+                    {`Reassociado de outro prontuário em ${new Date(item.historicalExternalPdf.reassociatedFrom.reassociatedAt).toLocaleDateString("pt-BR")}: ${item.historicalExternalPdf.reassociatedFrom.reason}`}
+                  </Message>
+                ) : null}
+                {canWrite && !item.historicalExternalPdf.supersededBy ? (
+                  <Action
+                    size="sm"
+                    secondary
+                    label="Reassociar para outro prontuário"
+                    onPress={() => setReassociating(item)}
+                  />
+                ) : null}
+              </>
             )}
             <Message>{item.fileName}</Message>
             {item.resultText && <Message>{item.resultText}</Message>}
@@ -534,6 +719,13 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
       {adding && canWrite && <DocumentUpload {...props} close={() => setAdding(false)} />}
       {importingHistorical && canWrite && (
         <HistoricalPdfImportDialog {...props} close={() => setImportingHistorical(false)} />
+      )}
+      {reassociating && canWrite && (
+        <HistoricalPdfReassociateDialog
+          {...props}
+          document={reassociating}
+          close={() => setReassociating(undefined)}
+        />
       )}
       {selected && (
         <DocumentDownload

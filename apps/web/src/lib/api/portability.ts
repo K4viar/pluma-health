@@ -15,6 +15,8 @@ export const previewPatientImport = importsOps.previewPatientImport;
 export const applyPatientImport = importsOps.applyPatientImport;
 export const previewHistoricalPdfImport = importsOps.previewHistoricalPdfImport;
 export const commitHistoricalPdfImport = importsOps.commitHistoricalPdfImport;
+export const previewHistoricalPdfReassociation = importsOps.previewHistoricalPdfReassociation;
+export const commitHistoricalPdfReassociation = importsOps.commitHistoricalPdfReassociation;
 
 export function exportPatientBundle(
   patientId: string,

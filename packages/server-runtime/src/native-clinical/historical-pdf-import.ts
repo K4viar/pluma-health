@@ -91,10 +91,12 @@ function computeHistoricalImportPreview(
     readonly sizeBytes: number;
     readonly contentBase64: string;
   },
+  retainBytes: boolean,
 ) {
   context.link(input.patientId, input.consultationId ?? null);
   const { summary, confirmedIdentityDigest } = patientIdentityBinding(context, input.patientId);
   const bytes = decodePdfBytes(input.contentBase64, input.sizeBytes);
+  let keepBytes = false;
   try {
     const sha256 = sha256Hex(bytes);
     const duplicate = findActiveHistoricalDuplicate(context, input.patientId, sha256);
@@ -115,27 +117,29 @@ function computeHistoricalImportPreview(
         sizeBytes: input.sizeBytes,
       }),
     );
+    const preview = Schema.decodeUnknownSync(historicalPdfImportPreviewOutputSchema)({
+      previewDigest,
+      sha256,
+      sizeBytes: input.sizeBytes,
+      fileName: input.fileName,
+      title: input.title,
+      originLabel: input.originLabel,
+      ...(input.externalReference ? { externalReference: input.externalReference } : {}),
+      ...(input.originalDocumentDate ? { originalDocumentDate: input.originalDocumentDate } : {}),
+      patient: summary,
+      verificationStatus: "pending_external_verification",
+      verificationNotice: HISTORICAL_VERIFICATION_NOTICE,
+      duplicateDocumentId: duplicate?.id ?? null,
+    });
+    if (retainBytes) keepBytes = true;
     return {
-      bytes: Buffer.from(bytes),
+      bytes: retainBytes ? bytes : null,
       sha256,
       confirmedIdentityDigest,
-      preview: Schema.decodeUnknownSync(historicalPdfImportPreviewOutputSchema)({
-        previewDigest,
-        sha256,
-        sizeBytes: input.sizeBytes,
-        fileName: input.fileName,
-        title: input.title,
-        originLabel: input.originLabel,
-        ...(input.externalReference ? { externalReference: input.externalReference } : {}),
-        ...(input.originalDocumentDate ? { originalDocumentDate: input.originalDocumentDate } : {}),
-        patient: summary,
-        verificationStatus: "pending_external_verification",
-        verificationNotice: HISTORICAL_VERIFICATION_NOTICE,
-        duplicateDocumentId: duplicate?.id ?? null,
-      }),
+      preview,
     };
   } finally {
-    bytes.fill(0);
+    if (!keepBytes) bytes.fill(0);
   }
 }
 
@@ -147,11 +151,9 @@ export function previewHistoricalPdfImport(
   const input = Schema.decodeUnknownSync(historicalPdfImportPreviewInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
-  return context.vault.readConsistently(() => {
-    const computed = computeHistoricalImportPreview(context, input);
-    computed.bytes.fill(0);
-    return computed.preview;
-  });
+  return context.vault.readConsistently(
+    () => computeHistoricalImportPreview(context, input, false).preview,
+  );
 }
 
 export function commitHistoricalPdfImport(
@@ -164,31 +166,38 @@ export function commitHistoricalPdfImport(
   })(rawInput);
 
   return context.vault.transaction(() => {
-    const computed = computeHistoricalImportPreview(context, input);
+    const rawBytes = decodePdfBytes(input.contentBase64, input.sizeBytes);
+    let sha256: string;
     try {
-      const intent = {
-        kind: "historical_pdf_import_v1",
-        patientId: input.patientId,
-        consultationId: input.consultationId ?? null,
-        title: input.title,
-        fileName: input.fileName,
-        originLabel: input.originLabel,
-        externalReference: input.externalReference ?? "",
-        originalDocumentDate: input.originalDocumentDate ?? "",
-        notes: input.notes ?? "",
-        sha256: computed.sha256,
-        sizeBytes: input.sizeBytes,
-        expectedPatientHead: input.expectedPatientHead,
-        expectedPreviewDigest: input.expectedPreviewDigest,
-      };
-      const replay = context.replay("patientDocument", input.requestId, intent);
-      if (replay) {
-        return Schema.decodeUnknownSync(historicalPdfImportCommitOutputSchema)({
-          replayed: true,
-          patientDocument: replay.entity,
-        });
-      }
+      sha256 = sha256Hex(rawBytes);
+    } finally {
+      rawBytes.fill(0);
+    }
+    const intent = {
+      kind: "historical_pdf_import_v1",
+      patientId: input.patientId,
+      consultationId: input.consultationId ?? null,
+      title: input.title,
+      fileName: input.fileName,
+      originLabel: input.originLabel,
+      externalReference: input.externalReference ?? "",
+      originalDocumentDate: input.originalDocumentDate ?? "",
+      notes: input.notes ?? "",
+      sha256,
+      sizeBytes: input.sizeBytes,
+      expectedPatientHead: input.expectedPatientHead,
+      expectedPreviewDigest: input.expectedPreviewDigest,
+    };
+    const replay = context.replay("patientDocument", input.requestId, intent);
+    if (replay) {
+      return Schema.decodeUnknownSync(historicalPdfImportCommitOutputSchema)({
+        replayed: true,
+        patientDocument: replay.entity,
+      });
+    }
 
+    const computed = computeHistoricalImportPreview(context, input, true);
+    try {
       if (
         computed.preview.patient.patientHead !== input.expectedPatientHead ||
         computed.preview.previewDigest !== input.expectedPreviewDigest
@@ -208,7 +217,7 @@ export function commitHistoricalPdfImport(
 
       const id = newId();
       const now = context.now();
-      context.vault.writeBlob(input.patientId, id, [computed.bytes]);
+      context.vault.writeBlob(input.patientId, id, [computed.bytes!]);
       const saved = context.save(
         "patientDocument",
         id,
@@ -257,7 +266,7 @@ export function commitHistoricalPdfImport(
         patientDocument: saved,
       });
     } finally {
-      computed.bytes.fill(0);
+      computed.bytes?.fill(0);
     }
   });
 }
@@ -267,6 +276,7 @@ function computeHistoricalReassociatePreview(
   documentId: string,
   targetPatientId: string,
   reason: string,
+  retainBytes: boolean,
 ) {
   const record = context.require("patientDocument", documentId);
   const meta = record.entity.historicalExternalPdf;
@@ -286,6 +296,7 @@ function computeHistoricalReassociatePreview(
   const sourceBinding = patientIdentityBinding(context, record.entity.patientId);
   const targetBinding = patientIdentityBinding(context, targetPatientId);
   const blobBytes = context.vault.readBlob(record.entity.id);
+  let keepBytes = false;
   try {
     const actualSha256 = sha256Hex(blobBytes);
     if (actualSha256 !== meta.sha256) {
@@ -307,28 +318,30 @@ function computeHistoricalReassociatePreview(
         reason,
       }),
     );
+    const preview = Schema.decodeUnknownSync(historicalPdfReassociatePreviewOutputSchema)({
+      previewDigest,
+      documentId: record.entity.id,
+      documentHead: record.revision.head,
+      sha256: meta.sha256,
+      title: record.entity.title,
+      fileName: record.entity.fileName,
+      sourcePatient: sourceBinding.summary,
+      targetPatient: targetBinding.summary,
+      duplicateInTargetDocumentId: duplicate?.id ?? null,
+      verificationStatus: "pending_external_verification",
+      reason,
+    });
+    if (retainBytes) keepBytes = true;
     return {
       record,
       meta,
       sourceBinding,
       targetBinding,
-      bytes: Buffer.from(blobBytes),
-      preview: Schema.decodeUnknownSync(historicalPdfReassociatePreviewOutputSchema)({
-        previewDigest,
-        documentId: record.entity.id,
-        documentHead: record.revision.head,
-        sha256: meta.sha256,
-        title: record.entity.title,
-        fileName: record.entity.fileName,
-        sourcePatient: sourceBinding.summary,
-        targetPatient: targetBinding.summary,
-        duplicateInTargetDocumentId: duplicate?.id ?? null,
-        verificationStatus: "pending_external_verification",
-        reason,
-      }),
+      bytes: retainBytes ? blobBytes : null,
+      preview,
     };
   } finally {
-    blobBytes.fill(0);
+    if (!keepBytes) blobBytes.fill(0);
   }
 }
 
@@ -341,16 +354,16 @@ export function previewHistoricalPdfReassociation(
   const input = Schema.decodeUnknownSync(historicalPdfReassociatePreviewInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
-  return context.vault.readConsistently(() => {
-    const computed = computeHistoricalReassociatePreview(
-      context,
-      documentId,
-      input.targetPatientId,
-      input.reason,
-    );
-    computed.bytes.fill(0);
-    return computed.preview;
-  });
+  return context.vault.readConsistently(
+    () =>
+      computeHistoricalReassociatePreview(
+        context,
+        documentId,
+        input.targetPatientId,
+        input.reason,
+        false,
+      ).preview,
+  );
 }
 
 export function commitHistoricalPdfReassociation(
@@ -392,6 +405,7 @@ export function commitHistoricalPdfReassociation(
       documentId,
       input.targetPatientId,
       input.reason,
+      true,
     );
     try {
       if (
@@ -416,7 +430,7 @@ export function commitHistoricalPdfReassociation(
       const newDocId = newId();
       const now = context.now(computed.record.entity.updatedAt);
 
-      context.vault.writeBlob(input.targetPatientId, newDocId, [computed.bytes]);
+      context.vault.writeBlob(input.targetPatientId, newDocId, [computed.bytes!]);
       const createdTarget = context.save(
         "patientDocument",
         newDocId,
@@ -495,7 +509,7 @@ export function commitHistoricalPdfReassociation(
         reassociatedAt: now,
       });
     } finally {
-      computed.bytes.fill(0);
+      computed.bytes?.fill(0);
     }
   });
 }
