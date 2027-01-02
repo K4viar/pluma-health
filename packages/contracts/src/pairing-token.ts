@@ -19,6 +19,7 @@ export const connectLinkSchema = Schema.Struct({
   v: Schema.Literal(1),
   token: Schema.optional(Schema.String.check(Schema.isMinLength(24), Schema.isMaxLength(200))),
   label: Schema.optional(NonEmptyString),
+  environmentId: Schema.optional(NonEmptyString),
   origins: Schema.Array(UrlString).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
 }).mapFields(Struct.map(Schema.mutableKey));
 
@@ -49,6 +50,7 @@ export const createPairingTokenInputSchema = Schema.Struct({
 export const createPairingTokenOutputSchema = Schema.Struct({
   pairingToken: pairingTokenSchema,
   token: Schema.String.check(Schema.isMinLength(24)),
+  environmentId: Schema.optional(NonEmptyString),
   connectRoutes: Schema.optional(Schema.Array(connectRouteSchema).pipe(Schema.mutable)),
 }).mapFields(Struct.map(Schema.mutableKey));
 

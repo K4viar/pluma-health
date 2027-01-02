@@ -1109,8 +1109,8 @@ export function Workspace({
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { retry: false, gcTime: 0, refetchOnMount: "always" },
-          mutations: { retry: false, gcTime: 0 },
+          queries: { retry: false, gcTime: 0, refetchOnMount: "always", networkMode: "always" },
+          mutations: { retry: false, gcTime: 0, networkMode: "always" },
         },
       }),
   );

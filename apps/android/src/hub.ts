@@ -40,7 +40,8 @@ import {
 
 export const platform: {
   getOrigin(): string;
-  setConnection(origin: string, routesJson: string): void;
+  getEnvironmentId?(): string;
+  setConnection(origin: string, routesJson: string, environmentId: string): void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
   getSavedRoutes?(): string;
@@ -55,8 +56,8 @@ export const platform: {
 
 const connectionListeners = new Set<() => void>();
 
-export function savePlatformConnection(origin: string, routesJson: string) {
-  platform.setConnection(origin, routesJson);
+export function savePlatformConnection(origin: string, routesJson: string, environmentId: string) {
+  platform.setConnection(origin, routesJson, environmentId);
   for (const listener of connectionListeners) listener();
 }
 

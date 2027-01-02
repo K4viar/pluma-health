@@ -35,6 +35,7 @@ export interface ConnectionSupervisor {
   start(): void;
   stop(): void;
   send(message: unknown): void;
+  probeNow(): void;
   getStatus(): ConnectionStatus;
 }
 
@@ -45,6 +46,10 @@ export interface CreateConnectionSupervisorInput {
   webSocketCtor?: WebSocketConstructor;
   http?: ClientHttpOptions;
   reconnectBaseMs?: number;
+  heartbeatIntervalMs?: number;
+  heartbeatTimeoutMs?: number;
+  probeTimeoutMs?: number;
+  newNonce?: () => string;
 }
 
 const handshakeFrames = ["connection.ready", "session.status", "server.status"] as const;
@@ -62,7 +67,13 @@ type SocketState =
       pending: readonly HandshakeFrame[];
       attempts: number;
     }
-  | { kind: "connected" | "socket_error"; socket: ConnectionSocket };
+  | {
+      kind: "connected";
+      socket: ConnectionSocket;
+      heartbeatTimer: Timer;
+      liveness: { nonce: string; timer: Timer } | null;
+    }
+  | { kind: "socket_error"; socket: ConnectionSocket };
 
 interface ClosingSocket {
   kind: "closing";
@@ -88,12 +99,15 @@ type SocketEvent = { socket: ConnectionSocket } & (
   | { kind: "socket_close"; code: number | undefined }
   | { kind: "socket_error" }
   | { kind: "handshake_timeout" }
+  | { kind: "heartbeat_due"; timer: Timer; nonce: string }
+  | { kind: "liveness_timeout"; timer: Timer }
   | { kind: "frame_delivered" }
 );
 
 type Event =
   | { kind: "start"; request: AbortController | undefined }
   | { kind: "stop" }
+  | { kind: "probe_now"; nonce: string; request: AbortController }
   | { kind: "ticket_opened"; request: AbortController; socket: ConnectionSocket }
   | { kind: "ticket_failed"; request: AbortController; refused: boolean }
   | { kind: "retry_ticket" }
@@ -104,6 +118,14 @@ type Effect =
   | { kind: "request_ticket"; request: AbortController }
   | { kind: "watch_socket"; socket: ConnectionSocket; timer: Timer }
   | { kind: "wait_to_reconnect"; timer: Timer; attempts: number }
+  | { kind: "schedule_heartbeat"; socket: ConnectionSocket; timer: Timer }
+  | {
+      kind: "send_liveness_ping";
+      socket: ConnectionSocket;
+      nonce: string;
+      timer: Timer;
+      mode: "heartbeat" | "probe";
+    }
   | { kind: "abort_ticket"; request: AbortController }
   | { kind: "clear_timer"; timer: Timer }
   | { kind: "close_socket"; socket: ConnectionSocket; code?: number; reason?: string }
@@ -179,6 +201,16 @@ function authError(cleanup: readonly Effect[] = [], socket?: ConnectionSocket): 
   };
 }
 
+function timersFor(state: State): Effect[] {
+  const effects: Effect[] = [];
+  if ("timer" in state) effects.push({ kind: "clear_timer", timer: state.timer });
+  if (state.kind === "connected") {
+    effects.push({ kind: "clear_timer", timer: state.heartbeatTimer });
+    if (state.liveness) effects.push({ kind: "clear_timer", timer: state.liveness.timer });
+  }
+  return effects;
+}
+
 function transition(state: State, event: Event): Transition {
   const unchanged = { nextState: state, effects: [] };
   switch (event.kind) {
@@ -188,17 +220,50 @@ function transition(state: State, event: Event): Transition {
         ? requestTicket(event.request, 0)
         : { nextState: { kind: "unavailable" }, effects: [{ kind: "publish_status" }] };
     case "stop": {
-      const effects: Effect[] = [];
+      const effects: Effect[] = timersFor(state);
       if (state.kind === "requesting_ticket") {
         effects.push({ kind: "abort_ticket", request: state.request });
-      }
-      if ("timer" in state) {
-        effects.push({ kind: "clear_timer", timer: state.timer });
       }
       if ("socket" in state && state.kind !== "closing") {
         effects.push({ kind: "close_socket", socket: state.socket });
       }
       return { nextState: { kind: "stopped" }, effects: [...effects, { kind: "publish_status" }] };
+    }
+    case "probe_now": {
+      if (state.kind === "backoff") {
+        return {
+          nextState: {
+            kind: "requesting_ticket",
+            request: event.request,
+            attempts: Math.max(1, state.attempts),
+          },
+          effects: [
+            { kind: "clear_timer", timer: state.timer },
+            { kind: "publish_status" },
+            { kind: "request_ticket", request: event.request },
+          ],
+        };
+      }
+      if (state.kind !== "connected" || state.liveness !== null) return unchanged;
+      const timer: Timer = {};
+      return {
+        nextState: {
+          kind: "connected",
+          socket: state.socket,
+          heartbeatTimer: {},
+          liveness: { nonce: event.nonce, timer },
+        },
+        effects: [
+          { kind: "clear_timer", timer: state.heartbeatTimer },
+          {
+            kind: "send_liveness_ping",
+            socket: state.socket,
+            nonce: event.nonce,
+            timer,
+            mode: "probe",
+          },
+        ],
+      };
     }
     case "ticket_opened": {
       if (state.kind !== "requesting_ticket" || state.request !== event.request) {
@@ -241,8 +306,7 @@ function transitionSocket(state: SocketState | ClosingSocket, event: SocketEvent
   const unchanged = { nextState: state, effects: [] };
   const { socket } = state;
   const attempts = "attempts" in state ? state.attempts : 0;
-  const cleanup: readonly Effect[] =
-    "timer" in state ? [{ kind: "clear_timer", timer: state.timer }] : [];
+  const cleanup = timersFor(state);
   if (event.kind === "socket_close") {
     return event.code === 1008 ? authError(cleanup) : backoff(attempts + 1, cleanup);
   }
@@ -253,7 +317,7 @@ function transitionSocket(state: SocketState | ClosingSocket, event: SocketEvent
     case "socket_error":
       return {
         nextState: socketError(state),
-        effects: [{ kind: "publish_status" }],
+        effects: [...(state.kind === "connected" ? cleanup : []), { kind: "publish_status" }],
       };
     case "handshake_timeout":
       return "timer" in state
@@ -269,6 +333,38 @@ function transitionSocket(state: SocketState | ClosingSocket, event: SocketEvent
             ],
           }
         : unchanged;
+    case "heartbeat_due": {
+      if (
+        state.kind !== "connected" ||
+        state.heartbeatTimer !== event.timer ||
+        state.liveness !== null
+      ) {
+        return unchanged;
+      }
+      const timer: Timer = {};
+      return {
+        nextState: {
+          ...state,
+          liveness: { nonce: event.nonce, timer },
+        },
+        effects: [
+          {
+            kind: "send_liveness_ping",
+            socket,
+            nonce: event.nonce,
+            timer,
+            mode: "heartbeat",
+          },
+        ],
+      };
+    }
+    case "liveness_timeout": {
+      if (state.kind !== "connected" || state.liveness?.timer !== event.timer) return unchanged;
+      return backoff(1, [
+        ...cleanup,
+        { kind: "close_socket", socket, code: 4001, reason: "Sem resposta do servidor." },
+      ]);
+    }
     case "socket_message": {
       const parsed = Schema.decodeUnknownResult(serverWebSocketMessageSchema)(
         parseMessage(event.data),
@@ -292,22 +388,62 @@ function transitionSocket(state: SocketState | ClosingSocket, event: SocketEvent
       ) {
         return authError(cleanup, socket);
       }
+      if ("pending" in state) {
+        return {
+          nextState: {
+            ...state,
+            pending: state.pending.filter((type) => type !== message.type),
+          },
+          effects: [{ kind: "publish_frame", socket, message }],
+        };
+      }
+      if (state.kind === "connected") {
+        if (
+          message.type === "pong" &&
+          state.liveness !== null &&
+          message.nonce === state.liveness.nonce
+        ) {
+          const heartbeatTimer: Timer = {};
+          return {
+            nextState: { kind: "connected", socket, heartbeatTimer, liveness: null },
+            effects: [
+              ...cleanup,
+              { kind: "publish_frame", socket, message },
+              { kind: "schedule_heartbeat", socket, timer: heartbeatTimer },
+            ],
+          };
+        }
+        if (state.liveness === null) {
+          const heartbeatTimer: Timer = {};
+          return {
+            nextState: { ...state, heartbeatTimer },
+            effects: [
+              { kind: "clear_timer", timer: state.heartbeatTimer },
+              { kind: "publish_frame", socket, message },
+              { kind: "schedule_heartbeat", socket, timer: heartbeatTimer },
+            ],
+          };
+        }
+      }
       return {
-        nextState:
-          "pending" in state
-            ? { ...state, pending: state.pending.filter((type) => type !== message.type) }
-            : state,
+        nextState: state,
         effects: [{ kind: "publish_frame", socket, message }],
       };
     }
-    case "frame_delivered":
+    case "frame_delivered": {
       if ("pending" in state ? state.pending.length > 0 : state.kind === "connected") {
         return unchanged;
       }
+      const heartbeatTimer: Timer = {};
       return {
-        nextState: { kind: "connected", socket },
-        effects: [...cleanup, { kind: "publish_status" }],
+        nextState: { kind: "connected", socket, heartbeatTimer, liveness: null },
+        effects: [
+          ...cleanup,
+          { kind: "publish_status" },
+          { kind: "schedule_heartbeat", socket, timer: heartbeatTimer },
+        ],
       };
+    }
   }
   throw new Error("Evento de conexão desconhecido.", { cause: event satisfies never });
 }
@@ -323,6 +459,11 @@ export function createConnectionSupervisor(
 ): ConnectionSupervisor {
   const WebSocketCtor = input.webSocketCtor ?? globalThis.WebSocket;
   const reconnectBaseMs = input.reconnectBaseMs ?? 1000;
+  const heartbeatIntervalMs = input.heartbeatIntervalMs ?? 25_000;
+  const heartbeatTimeoutMs = input.heartbeatTimeoutMs ?? 10_000;
+  const probeTimeoutMs = input.probeTimeoutMs ?? Math.min(5_000, heartbeatTimeoutMs);
+  let nonceSeq = 0;
+  const nextNonce = () => input.newNonce?.() ?? `hb-${++nonceSeq}`;
   let state: State = { kind: "idle" };
 
   async function openSocket(request: AbortController) {
@@ -386,6 +527,44 @@ export function createConnectionSupervisor(
           );
           break;
         }
+        case "schedule_heartbeat": {
+          if (state !== nextState || heartbeatIntervalMs <= 0) break;
+          effect.timer.handle = setTimeout(
+            () =>
+              dispatch({
+                kind: "heartbeat_due",
+                socket: effect.socket,
+                timer: effect.timer,
+                nonce: nextNonce(),
+              }),
+            heartbeatIntervalMs,
+          );
+          break;
+        }
+        case "send_liveness_ping": {
+          if (state !== nextState) break;
+          const duration = effect.mode === "probe" ? probeTimeoutMs : heartbeatTimeoutMs;
+          if (effect.socket.readyState !== WebSocketCtor.OPEN) {
+            dispatch({ kind: "liveness_timeout", socket: effect.socket, timer: effect.timer });
+            break;
+          }
+          effect.timer.handle = setTimeout(
+            () =>
+              dispatch({
+                kind: "liveness_timeout",
+                socket: effect.socket,
+                timer: effect.timer,
+              }),
+            duration,
+          );
+          try {
+            effect.socket.send(JSON.stringify({ type: "ping", nonce: effect.nonce }));
+          } catch {
+            clearTimeout(effect.timer.handle);
+            dispatch({ kind: "liveness_timeout", socket: effect.socket, timer: effect.timer });
+          }
+          break;
+        }
         case "abort_ticket":
           effect.request.abort();
           break;
@@ -429,6 +608,9 @@ export function createConnectionSupervisor(
       if (state.kind === "connected" && state.socket.readyState === WebSocketCtor.OPEN) {
         state.socket.send(JSON.stringify(message));
       }
+    },
+    probeNow() {
+      dispatch({ kind: "probe_now", nonce: nextNonce(), request: new AbortController() });
     },
     getStatus() {
       return connectionStatus(state);

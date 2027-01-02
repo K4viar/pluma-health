@@ -7,8 +7,12 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.PersistableBundle
 import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
@@ -76,14 +80,119 @@ object CaptureLinks {
     @Synchronized fun take(): String? = pending.also { pending = null }
 }
 
-class HubPlatform(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+class HubPlatform(private val context: ReactApplicationContext) :
+    ReactContextBaseJavaModule(context), LifecycleEventListener {
     private val listener = object : BaseActivityEventListener() {
         override fun onNewIntent(intent: Intent) {
             if (context.hasActiveReactInstance()) context.emitDeviceEvent("plumaCaptureLink", null)
         }
     }
-    init { context.addActivityEventListener(listener) }
+    private val networkLock = Any()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkInitialized = false
+    private var activeNetwork: Network? = null
+    private var activeTransports = 0
+
+    init {
+        context.addActivityEventListener(listener)
+        context.addLifecycleEventListener(this)
+    }
+
+    private fun transportsMask(caps: NetworkCapabilities): Int {
+        var mask = 0
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or 1
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or 2
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or 4
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or 8
+        return mask
+    }
+
+    private fun emitNetworkChanged() {
+        if (context.hasActiveReactInstance()) {
+            context.emitDeviceEvent("plumaNetworkChanged", null)
+        }
+    }
+
+    private fun startNetworkObserver() {
+        synchronized(networkLock) {
+            if (networkCallback != null) return
+            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
+            networkInitialized = false
+            activeNetwork = null
+            activeTransports = 0
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val transports = transportsMask(capabilities)
+                    val changed = synchronized(networkLock) {
+                        if (networkCallback !== this) return@synchronized false
+                        if (!networkInitialized) {
+                            networkInitialized = true
+                            activeNetwork = network
+                            activeTransports = transports
+                            return@synchronized false
+                        }
+                        if (activeNetwork == network && activeTransports == transports) {
+                            return@synchronized false
+                        }
+                        activeNetwork = network
+                        activeTransports = transports
+                        true
+                    }
+                    if (changed) emitNetworkChanged()
+                }
+
+                override fun onLost(network: Network) {
+                    val changed = synchronized(networkLock) {
+                        if (networkCallback !== this || !networkInitialized || activeNetwork != network) {
+                            return@synchronized false
+                        }
+                        activeNetwork = null
+                        activeTransports = 0
+                        true
+                    }
+                    if (changed) emitNetworkChanged()
+                }
+            }
+            try {
+                manager.registerDefaultNetworkCallback(callback)
+                networkCallback = callback
+            } catch (_: Exception) {
+                networkCallback = null
+            }
+        }
+    }
+
+    private fun stopNetworkObserver() {
+        val callback = synchronized(networkLock) {
+            val current = networkCallback
+            networkCallback = null
+            networkInitialized = false
+            activeNetwork = null
+            activeTransports = 0
+            current
+        } ?: return
+        try {
+            context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+        } catch (_: Exception) {
+            // Already unregistered or ConnectivityManager unavailable during teardown.
+        }
+    }
+
+    override fun onHostResume() {
+        startNetworkObserver()
+    }
+
+    override fun onHostPause() {
+        stopNetworkObserver()
+    }
+
+    override fun onHostDestroy() {
+        stopNetworkObserver()
+    }
+
     override fun invalidate() {
+        stopNetworkObserver()
+        context.removeLifecycleEventListener(this)
         context.removeActivityEventListener(listener)
         super.invalidate()
     }
@@ -97,9 +206,16 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getOrigin(): String = preferences.getString("origin", "") ?: ""
 
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getEnvironmentId(): String = preferences.getString("environmentId", "") ?: ""
+
     @ReactMethod
-    fun setConnection(origin: String, routesJson: String) {
-        preferences.edit().putString("origin", origin).putString("savedRoutes", routesJson).apply()
+    fun setConnection(origin: String, routesJson: String, environmentId: String) {
+        preferences.edit()
+            .putString("origin", origin)
+            .putString("savedRoutes", routesJson)
+            .putString("environmentId", environmentId)
+            .apply()
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)

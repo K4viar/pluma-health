@@ -120,6 +120,41 @@ export function formatHostCloseWarning(impact: DesktopShutdownImpact): HostClose
   };
 }
 
+export function formatUnknownHostCloseWarning(): HostCloseWarning {
+  return {
+    title: "Encerrar servidor local?",
+    message:
+      "Não foi possível verificar se há dispositivos remotos, gravações ou backups em andamento.",
+    detail:
+      "Fechar esta janela encerrará o servidor local e poderá interromper atividades em andamento em outros dispositivos.",
+    confirmLabel: "Encerrar servidor e desconectar",
+    cancelLabel: "Cancelar",
+  };
+}
+
+export function resolveHostCloseWarning(
+  impact: DesktopShutdownImpact | null,
+): HostCloseWarning | null {
+  if (!impact) return formatUnknownHostCloseWarning();
+  return shouldWarnOnHostClose(impact) ? formatHostCloseWarning(impact) : null;
+}
+
+export function shouldGuardVoluntaryQuit(state: {
+  readonly isQuitting: boolean;
+  readonly remote: boolean;
+  readonly hasServerOrigin: boolean;
+  readonly hasActiveWindow: boolean;
+  readonly closeConfirmed: boolean;
+}): boolean {
+  return (
+    !state.isQuitting &&
+    !state.remote &&
+    state.hasServerOrigin &&
+    state.hasActiveWindow &&
+    !state.closeConfirmed
+  );
+}
+
 export type ShutdownImpactFetch = (
   input: string | URL | Request,
   init?: RequestInit,
