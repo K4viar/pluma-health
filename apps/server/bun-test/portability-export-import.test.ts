@@ -1,17 +1,51 @@
 import { createHash } from "node:crypto";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
+import { prepareSystemAudit } from "@pluma/clinical-facts/system-audit";
 import { chartExportSchema } from "@pluma/contracts/chart-export";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
 import { NativeActorSchema } from "@pluma/contracts/native-patient";
 import { CalculatorId, ClinicianId, EncounterId, PatientId } from "@pluma/contracts/primitives/ids";
 import { auditEventListOutputSchema } from "@pluma/contracts/audit";
 import {
+  historicalPdfImportCommitOutputSchema,
+  historicalPdfImportPreviewOutputSchema,
+  historicalPdfReassociateCommitOutputSchema,
+  historicalPdfReassociatePreviewOutputSchema,
   patientImportApplyOutputSchema,
   patientImportPreviewOutputSchema,
 } from "@pluma/contracts/patient-import";
+import { validateDeltaGraph, validateNativeVaultOnOpen } from "@pluma/projections/integrity";
+import { nativeSystemAuditReducer, nativeVaultReducer } from "@pluma/projections/system-audit";
+import {
+  applyPatientImport,
+  commitHistoricalPdfImport,
+  commitHistoricalPdfReassociation,
+  previewHistoricalPdfImport,
+  previewHistoricalPdfReassociation,
+  previewPatientImport,
+} from "@pluma/server-runtime/patient-import";
+import { ClinicalContext } from "../../../packages/server-runtime/src/native-clinical/context";
 import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
-import { readJson, extractCookie, createNativeHttpFixture } from "./native-http-helpers";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
+import {
+  applyDelta,
+  createVault,
+  exportDelta,
+  inspectDelta,
+  openVault,
+  VaultError,
+} from "@pluma/vault-store";
+import { restoreNativeCopy } from "../src/native-maintenance";
+import {
+  readJson,
+  extractCookie,
+  createNativeHttpFixture,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 const sessionUserOutputSchema = Schema.Struct({ user: NativeActorSchema });
 const patientListTotalSchema = Schema.Struct({ total: Schema.Number });
@@ -662,6 +696,580 @@ describe("portability export and import routes", () => {
       );
     } finally {
       await fixture.close();
+    }
+  }, 25000);
+
+  test("rejects invalid UTF-8/empty files, blocks legacy incomplete receipts, refuses unsupported document selection, and preserves historical PDFs across A->B reassociation and restore", async () => {
+    const fixture = await createNativeHttpFixture();
+    const tempDir = mkdtempSync(join(tmpdir(), "pluma-pr3-portability-"));
+    try {
+      const { user: actor } = await fixture.read(sessionUserOutputSchema, 200, "/api/session");
+      const patientA = await fixture.patient("93541134780");
+      const patientB = await fixture.patient("52998224725");
+      const post = (path: string, body: unknown) => fixture.send(path, "POST", body);
+
+      // 1. Empty file and invalid UTF-8 bytes are rejected cleanly on preview (writes zero records).
+      expect(
+        (
+          await post("/api/imports/patients/preview", {
+            format: "csv",
+            contentBase64: "",
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await post("/api/imports/patients/preview", {
+            format: "csv",
+            contentBase64: Buffer.from("   \r\n", "utf8").toString("base64"),
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await post("/api/imports/patients/preview", {
+            format: "csv",
+            contentBase64: Buffer.from([0xff, 0xfe, 0x80, 0x81]).toString("base64"),
+          })
+        ).status,
+      ).toBe(400);
+
+      // BOM + CRLF raw bytes preview & apply with durable v2 receipt + idempotent replay.
+      const bomCrlfBytes = Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf]),
+        Buffer.from(
+          "Nome;CPF;Data_Nascimento\r\nPaciente BOM CRLF;01234567890;15/03/1990\r\n",
+          "utf8",
+        ),
+      ]);
+      const bomPreview = await readJson(
+        patientImportPreviewOutputSchema,
+        post("/api/imports/patients/preview", {
+          format: "csv",
+          contentBase64: bomCrlfBytes.toString("base64"),
+        }),
+        200,
+      );
+      expect(bomPreview.sourceSha256).toBe(sha256Hex(bomCrlfBytes));
+      const bomBatchId = crypto.randomUUID();
+      const bomApplied = await readJson(
+        patientImportApplyOutputSchema,
+        post("/api/imports/patients/apply", {
+          batchRequestId: bomBatchId,
+          format: "csv",
+          contentBase64: bomCrlfBytes.toString("base64"),
+          expectedPreviewDigest: bomPreview.previewDigest,
+          resolutions: [],
+        }),
+        200,
+      );
+      expect(bomApplied.receiptVersion).toBe(2);
+      expect(bomApplied.createdCount).toBe(1);
+      expect(bomApplied.results[0]?.rowRequestId).toBeDefined();
+      expect(bomApplied.results[0]?.rowSha256).toBeDefined();
+
+      // Legacy batch receipt without receiptVersion=2 / expectedPreviewDigest MUST be refused (409)
+      // instead of reconstructing historical decisions from current vault CPFs.
+      const legacyBatchId = crypto.randomUUID();
+      await fixture.inVault((vault) =>
+        Effect.sync(() => {
+          vault.appendSystem(
+            prepareSystemAudit(
+              {
+                type: "PatientImportApplied.v1",
+                actor,
+                data: {
+                  batchRequestId: legacyBatchId,
+                  format: "csv",
+                  sourceSha256: bomPreview.sourceSha256,
+                  createdCount: 1,
+                  replayedCount: 0,
+                  skippedCount: 0,
+                  failedCount: 0,
+                },
+              },
+              legacyBatchId,
+            ),
+            nativeSystemAuditReducer,
+          );
+        }),
+      );
+      const legacyReplayRes = await post("/api/imports/patients/apply", {
+        batchRequestId: legacyBatchId,
+        format: "csv",
+        contentBase64: bomCrlfBytes.toString("base64"),
+        expectedPreviewDigest: bomPreview.previewDigest,
+        resolutions: [],
+      });
+      expect(legacyReplayRes.status).toBe(409);
+
+      // 2. Unsupported selective document export MUST be refused explicitly (501), never exporting extra docs
+      // (both in JSON body and URL query string), and unauthenticated requests MUST fail with 401 before 501.
+      const unauthRefused = await fixture.send(
+        `/api/exports/patients/${patientA.id}/chart`,
+        "POST",
+        {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Sem sessao",
+          recipient: "referral",
+          documentIds: [crypto.randomUUID()],
+        },
+        "",
+      );
+      expect(unauthRefused.status).toBe(401);
+
+      const refusedChart = await post(`/api/exports/patients/${patientA.id}/chart`, {
+        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+        purpose: "Tentativa de exportacao parcial",
+        recipient: "referral",
+        documentIds: [crypto.randomUUID()],
+      });
+      expect(refusedChart.status).toBe(501);
+      const refusedQueryChart = await post(
+        `/api/exports/patients/${patientA.id}/chart?documentIds=${crypto.randomUUID()}`,
+        {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Tentativa de exportacao parcial via query",
+          recipient: "referral",
+        },
+      );
+      expect(refusedQueryChart.status).toBe(501);
+      const refusedBundle = await post(`/api/exports/patients/${patientA.id}/bundle`, {
+        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+        purpose: "Tentativa de pacote parcial",
+        recipient: "patient",
+        documentSelection: { only: ["prescription"] },
+      });
+      expect(refusedBundle.status).toBe(501);
+
+      // 3. Historical PDF import: byte-exact preservation, pending verification even with visual /Sig text,
+      // dedup, A->B reassociation rejected on CPF/identity change (rollback), succeeded after re-preview,
+      // and verified across export + snapshot restore!
+      const historicalPdfBytes = Buffer.from(
+        "%PDF-1.7\n1 0 obj\n<< /Type /Sig /Reason (Assinatura visual externa nao verificada) >>\nendobj\n%%EOF\n",
+        "utf8",
+      );
+      const historicalSha = sha256Hex(historicalPdfBytes);
+      const pdfPreview = await readJson(
+        historicalPdfImportPreviewOutputSchema,
+        post("/api/imports/historical-pdfs/preview", {
+          patientId: patientA.id,
+          title: "Laudo Histórico Externo",
+          fileName: "laudo-externo-2021.pdf",
+          originLabel: "Prontuário legado Clínica Externa",
+          externalReference: "LEG-2021-009",
+          sizeBytes: historicalPdfBytes.byteLength,
+          contentBase64: historicalPdfBytes.toString("base64"),
+        }),
+        200,
+      );
+      expect(pdfPreview.sha256).toBe(historicalSha);
+      expect(pdfPreview.verificationStatus).toBe("pending_external_verification");
+      expect(pdfPreview.duplicateDocumentId).toBeNull();
+
+      const importReqId = crypto.randomUUID();
+      const imported = await readJson(
+        historicalPdfImportCommitOutputSchema,
+        post("/api/imports/historical-pdfs/commit", {
+          requestId: importReqId,
+          expectedPreviewDigest: pdfPreview.previewDigest,
+          expectedPatientHead: pdfPreview.patient.patientHead,
+          confirmIdentityAndPendingVerification: true,
+          patientId: patientA.id,
+          title: "Laudo Histórico Externo",
+          fileName: "laudo-externo-2021.pdf",
+          originLabel: "Prontuário legado Clínica Externa",
+          externalReference: "LEG-2021-009",
+          sizeBytes: historicalPdfBytes.byteLength,
+          contentBase64: historicalPdfBytes.toString("base64"),
+        }),
+        201,
+      );
+      expect(imported.replayed).toBe(false);
+      expect(imported.patientDocument.signedPdf).toBeUndefined();
+      expect(imported.patientDocument.historicalExternalPdf).toMatchObject({
+        kind: "external_historical_pdf",
+        sha256: historicalSha,
+        verificationStatus: "pending_external_verification",
+        originLabel: "Prontuário legado Clínica Externa",
+      });
+
+      // Same requestId replays idempotently; new requestId with same SHA-256 on same patient is rejected (dedup 409).
+      const replayedImport = await readJson(
+        historicalPdfImportCommitOutputSchema,
+        post("/api/imports/historical-pdfs/commit", {
+          requestId: importReqId,
+          expectedPreviewDigest: pdfPreview.previewDigest,
+          expectedPatientHead: pdfPreview.patient.patientHead,
+          confirmIdentityAndPendingVerification: true,
+          patientId: patientA.id,
+          title: "Laudo Histórico Externo",
+          fileName: "laudo-externo-2021.pdf",
+          originLabel: "Prontuário legado Clínica Externa",
+          externalReference: "LEG-2021-009",
+          sizeBytes: historicalPdfBytes.byteLength,
+          contentBase64: historicalPdfBytes.toString("base64"),
+        }),
+        201,
+      );
+      expect(replayedImport.replayed).toBe(true);
+      expect(replayedImport.patientDocument.id).toBe(imported.patientDocument.id);
+
+      const dupImportRes = await post("/api/imports/historical-pdfs/commit", {
+        requestId: crypto.randomUUID(),
+        expectedPreviewDigest: pdfPreview.previewDigest,
+        expectedPatientHead: pdfPreview.patient.patientHead,
+        confirmIdentityAndPendingVerification: true,
+        patientId: patientA.id,
+        title: "Laudo Histórico Externo",
+        fileName: "laudo-externo-2021.pdf",
+        originLabel: "Prontuário legado Clínica Externa",
+        externalReference: "LEG-2021-009",
+        sizeBytes: historicalPdfBytes.byteLength,
+        contentBase64: historicalPdfBytes.toString("base64"),
+      });
+      expect(dupImportRes.status).toBe(409);
+
+      // Reassociation A -> B preview, then mutate patient B's CPF/identity -> stale commit fails 409 and rolls back!
+      const docAId = imported.patientDocument.id;
+      const staleReassocPreview = await readJson(
+        historicalPdfReassociatePreviewOutputSchema,
+        post(`/api/imports/historical-pdfs/${docAId}/reassociate/preview`, {
+          targetPatientId: patientB.id,
+          reason: "Correção de vínculo após conferência de CPF",
+        }),
+        200,
+      );
+      const patchB = await fixture.send(`/api/patients/${patientB.id}`, "PATCH", {
+        requestId: crypto.randomUUID(),
+        expectedRevision: patientB.revision,
+        demographics: {
+          fullName: patientB.fullName,
+          dateOfBirth: patientB.dateOfBirth,
+          sexGender: patientB.sexGender,
+          documentId: "39053344705",
+        },
+        reason: "Correção de CPF para validar revalidação",
+      });
+      expect(patchB.status).toBe(200);
+
+      const staleReassocRes = await post(`/api/imports/historical-pdfs/${docAId}/reassociate`, {
+        requestId: crypto.randomUUID(),
+        targetPatientId: patientB.id,
+        expectedPreviewDigest: staleReassocPreview.previewDigest,
+        expectedDocumentHead: staleReassocPreview.documentHead,
+        expectedSourcePatientHead: staleReassocPreview.sourcePatient.patientHead,
+        expectedTargetPatientHead: staleReassocPreview.targetPatient.patientHead,
+        reason: "Correção de vínculo após conferência de CPF",
+        confirmIdentityChange: true,
+      });
+      expect(staleReassocRes.status).toBe(409);
+
+      // Fresh re-preview after B's CPF update -> atomic commit A -> B succeeds!
+      const freshReassocPreview = await readJson(
+        historicalPdfReassociatePreviewOutputSchema,
+        post(`/api/imports/historical-pdfs/${docAId}/reassociate/preview`, {
+          targetPatientId: patientB.id,
+          reason: "Correção de vínculo após conferência de CPF",
+        }),
+        200,
+      );
+      expect(freshReassocPreview.targetPatient.patientHead).not.toBe(
+        staleReassocPreview.targetPatient.patientHead,
+      );
+      const reassoc = await readJson(
+        historicalPdfReassociateCommitOutputSchema,
+        post(`/api/imports/historical-pdfs/${docAId}/reassociate`, {
+          requestId: crypto.randomUUID(),
+          targetPatientId: patientB.id,
+          expectedPreviewDigest: freshReassocPreview.previewDigest,
+          expectedDocumentHead: freshReassocPreview.documentHead,
+          expectedSourcePatientHead: freshReassocPreview.sourcePatient.patientHead,
+          expectedTargetPatientHead: freshReassocPreview.targetPatient.patientHead,
+          reason: "Correção de vínculo após conferência de CPF",
+          confirmIdentityChange: true,
+        }),
+        200,
+      );
+      expect(reassoc.replayed).toBe(false);
+      expect(reassoc.supersededDocumentId).toBe(docAId);
+      expect(reassoc.patientDocument.patientId).toBe(patientB.id);
+      expect(reassoc.patientDocument.historicalExternalPdf?.reassociatedFrom?.fromPatientId).toBe(
+        patientA.id,
+      );
+
+      // Download from superseded A is blocked on BOTH /file and JSON metadata endpoint (409);
+      // download from B returns exact original bytes!
+      expect((await fixture.send(`/api/patient-documents/${docAId}/file`)).status).toBe(409);
+      expect((await fixture.send(`/api/patient-documents/${docAId}`)).status).toBe(409);
+      const fileBRes = await fixture.send(
+        `/api/patient-documents/${reassoc.patientDocument.id}/file`,
+      );
+      expect(fileBRes.status).toBe(200);
+      expect(new Uint8Array(await fileBRes.arrayBuffer())).toEqual(
+        new Uint8Array(historicalPdfBytes),
+      );
+
+      // Add internal administrative note on Patient B and verify referral export scrubs it from BOTH patient AND clinicalRevisions.
+      const secretInternalNote = "NOTA-ADMINISTRATIVA-INTERNA-SIGILOSA-77";
+      const patchBNotes = await fixture.send(`/api/patients/${patientB.id}`, "PATCH", {
+        requestId: crypto.randomUUID(),
+        expectedRevision: Schema.decodeUnknownSync(
+          Schema.Struct({ patient: Schema.Struct({ revision: Schema.Unknown }) }),
+        )(await patchB.json()).patient.revision,
+        demographics: {
+          fullName: patientB.fullName,
+          dateOfBirth: patientB.dateOfBirth,
+          sexGender: patientB.sexGender,
+          documentId: "39053344705",
+          notes: secretInternalNote,
+        },
+        reason: "Registro de nota interna para testar redação em encaminhamento",
+      });
+      expect(patchBNotes.status).toBe(200);
+
+      // Exporting A omits the reassociated PDF; exporting B (referral) includes exact bytes + pending notice!
+      const exportA = await readJson(
+        chartExportSchema,
+        post(`/api/exports/patients/${patientA.id}/chart`, {
+          confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+          purpose: "Conferencia apos reassociação",
+          recipient: "patient",
+        }),
+        200,
+      );
+      expect(exportA.patientDocuments.some((doc) => doc.id === docAId)).toBe(false);
+      expect(
+        exportA.redactionReport.some((item) => item.section === `patientDocuments.${docAId}`),
+      ).toBe(true);
+
+      const bundleBRes = await post(`/api/exports/patients/${patientB.id}/bundle`, {
+        confirmation: "EXPORTAR PRONTUARIO SEM CRIPTOGRAFIA",
+        purpose: "Encaminhamento com PDF histórico preservado",
+        recipient: "referral",
+      });
+      expect(bundleBRes.status).toBe(200);
+      const bundleBEntries = parseZip(new Uint8Array(await bundleBRes.arrayBuffer()));
+      const bundleBJsonText = new TextDecoder().decode(bundleBEntries.get("prontuario.json"));
+      expect(bundleBJsonText).not.toContain(secretInternalNote);
+      const bundleBChart = Schema.decodeUnknownSync(chartExportSchema)(JSON.parse(bundleBJsonText));
+      expect(bundleBChart.minimizationNotice).toContain("NÃO é anonimizado");
+      const attB = bundleBChart.attachmentManifest.find(
+        (item) => item.documentId === reassoc.patientDocument.id,
+      );
+      expect(attB?.sha256).toBe(historicalSha);
+      expect(bundleBEntries.get(attB!.bundlePath)).toEqual(new Uint8Array(historicalPdfBytes));
+      const htmlB = new TextDecoder().decode(bundleBEntries.get("prontuario.html"));
+      expect(htmlB).toContain("Verificação externa pendente");
+      expect(htmlB).toContain("NÃO é anonimizado");
+
+      // Snapshot backup + real restore + reopen verifies full historical PDF & reassociation integrity!
+      const snapRes = await post("/api/vault/snapshots", { requestId: crypto.randomUUID() });
+      expect(snapRes.status).toBe(202);
+      const { jobId } = Schema.decodeUnknownSync(Schema.Struct({ jobId: Schema.String }))(
+        await snapRes.json(),
+      );
+      const job = await fixture.runtime.runPromise(
+        Effect.flatMap(NativeJobsService, (jobs) => jobs.await(actor, jobId)),
+      );
+      if (job.result?.type !== "snapshot") throw new Error("Expected snapshot artifact");
+      const snapBytes = new Uint8Array(
+        await (
+          await fixture.send(`/api/vault/snapshots/${job.result.artifactId}/file`)
+        ).arrayBuffer(),
+      );
+      const snapPath = join(tempDir, "backup.plumavault");
+      const restoredPath = join(tempDir, "restored.plumavault");
+      writeFileSync(snapPath, snapBytes);
+      await restoreNativeCopy(snapPath, restoredPath, { passphrase: nativeSyntheticPassphrase });
+      const reopened = await openVault(restoredPath, nativeSyntheticPassphrase);
+      try {
+        validateNativeVaultOnOpen(reopened, true);
+        const restoredBytes = reopened.readBlob(reassoc.patientDocument.id);
+        expect(sha256Hex(restoredBytes)).toBe(historicalSha);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+      await fixture.close();
+    }
+  }, 30000);
+
+  test("replica conflict detects independent patient imports claiming the same CPF during delta preflight", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pluma-pr3-replica-"));
+    try {
+      const actor = { id: "clinician-replica", role: "clinician", name: "Médica Réplica" } as const;
+      const pass = "synthetic-replica-pass-1234";
+      const basePath = join(dir, "base.plumavault");
+      const base = await createVault(basePath, pass);
+      base.close();
+      const sourcePath = join(dir, "source.plumavault");
+      const peerPath = join(dir, "peer.plumavault");
+      copyFileSync(basePath, sourcePath);
+      copyFileSync(basePath, peerPath);
+      const source = await openVault(sourcePath, pass);
+      const peer = await openVault(peerPath, pass);
+      try {
+        peer.enrollNewDevice();
+        const csv = "Nome;CPF;Data_Nascimento\nPaciente Conflito;01234567890;1990-02-02\n";
+        const previewA = previewPatientImport(source, actor, { format: "csv", content: csv });
+        const applyA = applyPatientImport(source, actor, {
+          batchRequestId: crypto.randomUUID(),
+          format: "csv",
+          content: csv,
+          expectedPreviewDigest: previewA.previewDigest,
+          resolutions: [],
+        });
+        expect(applyA.createdCount).toBe(1);
+
+        const previewB = previewPatientImport(peer, actor, { format: "csv", content: csv });
+        const applyB = applyPatientImport(peer, actor, {
+          batchRequestId: crypto.randomUUID(),
+          format: "csv",
+          content: csv,
+          expectedPreviewDigest: previewB.previewDigest,
+          resolutions: [],
+        });
+        expect(applyB.createdCount).toBe(1);
+
+        const delta = exportDelta(source, { directory: dir });
+        expect(() => inspectDelta(peer, delta.path, { projection: nativeVaultReducer })).toThrow(
+          new VaultError("conflict"),
+        );
+      } finally {
+        source.close();
+        peer.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20000);
+
+  test("historical PDF import and concurrent A->B / A->C reassociation sync cleanly across .plumadelta peers", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pluma-pr3-hist-delta-"));
+    try {
+      const actor = { id: "clinician-delta", role: "clinician", name: "Dra. Delta" } as const;
+      const pass = "synthetic-hist-delta-pass-1234";
+      const basePath = join(dir, "base.plumavault");
+      const base = await createVault(basePath, pass);
+      const baseCsv = [
+        "Nome;CPF;Data_Nascimento",
+        "Paciente Origem;01234567890;1985-05-05",
+        "Paciente Destino B;71428793860;1986-06-06",
+        "Paciente Destino C;52998224725;1987-07-07",
+      ].join("\n");
+      const initPreview = previewPatientImport(base, actor, { format: "csv", content: baseCsv });
+      const initApplied = applyPatientImport(base, actor, {
+        batchRequestId: crypto.randomUUID(),
+        format: "csv",
+        content: baseCsv,
+        expectedPreviewDigest: initPreview.previewDigest,
+        resolutions: [],
+      });
+      const [idA, idB, idC] = initApplied.results.map((r) => r.patientId!);
+      base.close();
+
+      const dev1Path = join(dir, "dev1.plumavault");
+      const dev2Path = join(dir, "dev2.plumavault");
+      copyFileSync(basePath, dev1Path);
+      copyFileSync(basePath, dev2Path);
+      const dev1 = await openVault(dev1Path, pass);
+      const dev2 = await openVault(dev2Path, pass);
+      try {
+        dev2.enrollNewDevice();
+        const pdfBytes = Buffer.from("%PDF-1.7\n% historical sync payload\n%%EOF\n", "utf8");
+        const pdfSha = sha256Hex(pdfBytes);
+
+        // Device 1 imports historical PDF into Patient A and syncs delta to Device 2.
+        const ctx1 = new ClinicalContext(dev1, actor);
+        const impPreview = previewHistoricalPdfImport(ctx1, {
+          patientId: idA,
+          title: "PDF Histórico Delta",
+          fileName: "hist-delta.pdf",
+          originLabel: "Arquivo legado",
+          sizeBytes: pdfBytes.byteLength,
+          contentBase64: pdfBytes.toString("base64"),
+        });
+        const impCommit = commitHistoricalPdfImport(ctx1, {
+          requestId: crypto.randomUUID(),
+          expectedPreviewDigest: impPreview.previewDigest,
+          expectedPatientHead: impPreview.patient.patientHead,
+          confirmIdentityAndPendingVerification: true,
+          patientId: idA,
+          title: "PDF Histórico Delta",
+          fileName: "hist-delta.pdf",
+          originLabel: "Arquivo legado",
+          sizeBytes: pdfBytes.byteLength,
+          contentBase64: pdfBytes.toString("base64"),
+        });
+        const docAId = impCommit.patientDocument.id;
+
+        const importDelta = exportDelta(dev1, { directory: dir });
+        const inspectedImport = inspectDelta(dev2, importDelta.path, {
+          projection: nativeVaultReducer,
+          validate: validateDeltaGraph,
+        });
+        expect(inspectedImport.imported).toBeGreaterThan(0);
+        await applyDelta(
+          dev2,
+          importDelta.path,
+          { projection: nativeVaultReducer, validate: validateDeltaGraph },
+          {
+            confirmation: "APLICAR",
+            sourceSha256: inspectedImport.sourceSha256,
+            targetStamp: inspectedImport.targetStamp,
+            safetyDirectory: dir,
+            actor,
+          },
+        );
+        expect(sha256Hex(dev2.readBlob(docAId))).toBe(pdfSha);
+
+        // Concurrent reassociation: Device 1 moves docA -> B while Device 2 moves docA -> C.
+        const reassoc1Preview = previewHistoricalPdfReassociation(ctx1, docAId, {
+          targetPatientId: idB,
+          reason: "Reassociar para B no dispositivo 1",
+        });
+        commitHistoricalPdfReassociation(ctx1, docAId, {
+          requestId: crypto.randomUUID(),
+          targetPatientId: idB,
+          expectedPreviewDigest: reassoc1Preview.previewDigest,
+          expectedDocumentHead: reassoc1Preview.documentHead,
+          expectedSourcePatientHead: reassoc1Preview.sourcePatient.patientHead,
+          expectedTargetPatientHead: reassoc1Preview.targetPatient.patientHead,
+          reason: "Reassociar para B no dispositivo 1",
+          confirmIdentityChange: true,
+        });
+
+        const ctx2 = new ClinicalContext(dev2, actor);
+        const reassoc2Preview = previewHistoricalPdfReassociation(ctx2, docAId, {
+          targetPatientId: idC,
+          reason: "Reassociar para C no dispositivo 2",
+        });
+        commitHistoricalPdfReassociation(ctx2, docAId, {
+          requestId: crypto.randomUUID(),
+          targetPatientId: idC,
+          expectedPreviewDigest: reassoc2Preview.previewDigest,
+          expectedDocumentHead: reassoc2Preview.documentHead,
+          expectedSourcePatientHead: reassoc2Preview.sourcePatient.patientHead,
+          expectedTargetPatientHead: reassoc2Preview.targetPatient.patientHead,
+          reason: "Reassociar para C no dispositivo 2",
+          confirmIdentityChange: true,
+        });
+
+        // Delta from Device 1 must enter conflict review on Device 2 without deadlocking validateDeltaGraph!
+        const conflictDelta = exportDelta(dev1, { directory: dir });
+        const inspectedConflict = inspectDelta(dev2, conflictDelta.path, {
+          projection: nativeVaultReducer,
+          validate: validateDeltaGraph,
+        });
+        expect(inspectedConflict.pendingReviewStreamIds.length).toBeGreaterThan(0);
+      } finally {
+        dev1.close();
+        dev2.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   }, 25000);
 });

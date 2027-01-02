@@ -23,7 +23,7 @@ export function WebSocketProvider({
   useEffect(() => {
     const profile = connectionRegistry.getActive();
     if (!authenticated || !profileKey || !profile) return undefined;
-    return clientRuntime.serverEvents.listen({
+    const stop = clientRuntime.serverEvents.listen({
       profile,
       webSocketCtor: WebSocket,
       http: clientRuntime.http,
@@ -39,6 +39,17 @@ export function WebSocketProvider({
         clearPrivate: () => void clearPrivateClientState(queryClient),
       },
     });
+    const probe = () => clientRuntime.serverEvents.probeNow();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") probe();
+    };
+    window.addEventListener("online", probe);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("online", probe);
+      document.removeEventListener("visibilitychange", onVisibility);
+      stop();
+    };
   }, [authenticated, profileKey, queryClient]);
 
   return (

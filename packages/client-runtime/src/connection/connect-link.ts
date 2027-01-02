@@ -1,3 +1,4 @@
+import { PlumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
 import type {
   ConnectBundle,
   ConnectRoute,
@@ -13,6 +14,7 @@ export interface RouteProbeResult {
   readonly route: ConnectRoute;
   readonly reachable: boolean;
   readonly latencyMs: number | null;
+  readonly environmentId?: string;
   readonly error?: string;
 }
 
@@ -189,6 +191,7 @@ export function encodeConnectLink(
     token?: string | undefined;
     endpoints: readonly ConnectRoute[];
     label?: string | undefined;
+    environmentId?: string | undefined;
   },
   preference?: RouteOrderPreference,
 ): string {
@@ -196,10 +199,12 @@ export function encodeConnectLink(
   const ordered = preference ? prioritizeConnectRoutes(routes, preference) : routes;
   if (!ordered.length) throw new Error("Configure um endereço HTTPS para conectar o celular.");
   const token = input.token?.trim();
+  const environmentId = input.environmentId?.trim();
   const bundle = Schema.decodeUnknownSync(connectLinkSchema)({
     v: 1,
     ...(token ? { token } : {}),
     ...(input.label?.trim() ? { label: input.label.trim() } : {}),
+    ...(environmentId ? { environmentId } : {}),
     origins: ordered.map((route) => route.url),
   });
   const encoded = encodeBase64Url(JSON.stringify(bundle));
@@ -250,6 +255,105 @@ export function parseSavedRoutes(raw: string | null | undefined): ConnectRoute[]
   }
 }
 
+const decodeEnvironmentResponse = Schema.decodeUnknownResult(PlumaEnvironmentResponseSchema);
+
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error("Tempo de resposta esgotado."));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error("Tempo de resposta esgotado."));
+    signal.addEventListener("abort", onAbort, { once: true });
+    void (async () => {
+      try {
+        const value = await promise;
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      } catch (error: unknown) {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error("Indisponível"));
+      }
+    })();
+  });
+}
+
+async function probeSingleRoute(
+  route: ConnectRoute,
+  options: {
+    fetch: Fetch;
+    timeoutMs: number;
+    expectedEnvironmentId: string | null;
+    controller: AbortController;
+  },
+): Promise<RouteProbeResult> {
+  const started = Date.now();
+  const timer = setTimeout(() => options.controller.abort(), options.timeoutMs);
+  try {
+    const response = await raceAbort(
+      options.fetch(`${route.url}/api/environment`, {
+        method: "GET",
+        signal: options.controller.signal,
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+      }),
+      options.controller.signal,
+    );
+    const latencyMs = Math.max(1, Date.now() - started);
+    if (!response.ok) {
+      return {
+        route,
+        reachable: false,
+        latencyMs,
+        error: `Servidor respondeu ${response.status}`,
+      };
+    }
+    let payload: unknown;
+    try {
+      payload = await raceAbort(response.json(), options.controller.signal);
+    } catch {
+      return {
+        route,
+        reachable: false,
+        latencyMs,
+        error: "Resposta incompatível do servidor.",
+      };
+    }
+    const decoded = decodeEnvironmentResponse(payload);
+    if (decoded._tag === "Failure") {
+      return {
+        route,
+        reachable: false,
+        latencyMs,
+        error: "Resposta incompatível do servidor.",
+      };
+    }
+    const environmentId = decoded.success.environment.environmentId;
+    if (options.expectedEnvironmentId && environmentId !== options.expectedEnvironmentId) {
+      return {
+        route,
+        reachable: false,
+        latencyMs,
+        environmentId,
+        error: "Outro servidor Pluma respondeu neste endereço.",
+      };
+    }
+    return {
+      route,
+      reachable: true,
+      latencyMs,
+      environmentId,
+    };
+  } catch (error) {
+    return {
+      route,
+      reachable: false,
+      latencyMs: null,
+      error: error instanceof Error ? error.message : "Indisponível",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function probeConnectRoutes(
   routes: readonly ConnectRoute[],
   options: {
@@ -258,8 +362,14 @@ export async function probeConnectRoutes(
     timeoutMs?: number;
     preference?: RouteOrderPreference;
     probeAll?: boolean;
+    expectedEnvironmentId?: string | null | undefined;
+    headStartMs?: number;
   },
-): Promise<{ active: ConnectRoute | null; results: RouteProbeResult[] }> {
+): Promise<{
+  active: ConnectRoute | null;
+  environmentId: string | null;
+  results: RouteProbeResult[];
+}> {
   const unique = options.requireHttps
     ? mobileConnectRoutes(routes)
     : deduplicateConnectRoutes(routes);
@@ -267,46 +377,106 @@ export async function probeConnectRoutes(
     ? prioritizeConnectRoutes(unique, options.preference)
     : unique;
   const timeoutMs = options.timeoutMs ?? 2500;
-  const results: RouteProbeResult[] = [];
-  let active: ConnectRoute | null = null;
+  const expectedEnvironmentId = options.expectedEnvironmentId?.trim() || null;
 
-  for (const route of candidates) {
-    const started = Date.now();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      // eslint-disable-next-line no-await-in-loop -- Probe endpoints sequentially in priority order so the first reachable route wins without waking fallback paths.
-      const response = await options.fetch(`${route.url}/healthz`, {
-        method: "GET",
-        signal: controller.signal,
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-      });
-      const latencyMs = Math.max(1, Date.now() - started);
-      if (response.ok) {
-        results.push({ route, reachable: true, latencyMs });
-        if (!active) active = route;
-        if (!options.probeAll) break;
-        continue;
-      }
-      results.push({
-        route,
-        reachable: false,
-        latencyMs,
-        error: `Servidor respondeu ${response.status}`,
-      });
-    } catch (error) {
-      results.push({
-        route,
-        reachable: false,
-        latencyMs: null,
-        error: error instanceof Error ? error.message : "Indisponível",
-      });
-    } finally {
-      clearTimeout(timer);
-    }
+  if (!candidates.length) {
+    return { active: null, environmentId: null, results: [] };
   }
 
-  return { active, results };
+  if (options.probeAll || candidates.length === 1) {
+    const results = await Promise.all(
+      candidates.map((route) =>
+        probeSingleRoute(route, {
+          fetch: options.fetch,
+          timeoutMs,
+          expectedEnvironmentId,
+          controller: new AbortController(),
+        }),
+      ),
+    );
+    const winner = results.find((result) => result.reachable) ?? null;
+    return {
+      active: winner?.route ?? null,
+      environmentId: winner?.environmentId ?? null,
+      results,
+    };
+  }
+
+  const headStartMs = Math.max(0, options.headStartMs ?? 250);
+  const controllers = candidates.map(() => new AbortController());
+  const results = Array.from<RouteProbeResult | undefined>({ length: candidates.length });
+  const probeState: { winner: RouteProbeResult | null } = { winner: null };
+  let fallbacksStarted = false;
+  let headStartTimer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight = 0;
+  const done = Promise.withResolvers<void>();
+
+  const abortLosers = (winnerIndex: number) => {
+    for (let index = 0; index < controllers.length; index += 1) {
+      if (index !== winnerIndex) controllers[index]?.abort();
+    }
+  };
+
+  const maybeFinish = () => {
+    if (inFlight === 0 && (probeState.winner !== null || fallbacksStarted)) {
+      clearTimeout(headStartTimer);
+      done.resolve();
+    }
+  };
+
+  const startProbe = (index: number) => {
+    const route = candidates[index];
+    const controller = controllers[index];
+    if (!route || !controller || probeState.winner !== null) return;
+    inFlight += 1;
+    void (async () => {
+      const result = await probeSingleRoute(route, {
+        fetch: options.fetch,
+        timeoutMs,
+        expectedEnvironmentId,
+        controller,
+      });
+      results[index] = result;
+      inFlight -= 1;
+      if (result.reachable && probeState.winner === null) {
+        probeState.winner = result;
+        clearTimeout(headStartTimer);
+        abortLosers(index);
+      } else if (
+        index === 0 &&
+        !result.reachable &&
+        !fallbacksStarted &&
+        probeState.winner === null
+      ) {
+        clearTimeout(headStartTimer);
+        startFallbacks();
+      }
+      maybeFinish();
+    })();
+  };
+
+  const startFallbacks = () => {
+    if (fallbacksStarted || probeState.winner !== null) return;
+    fallbacksStarted = true;
+    for (let index = 1; index < candidates.length; index += 1) {
+      startProbe(index);
+    }
+    maybeFinish();
+  };
+
+  startProbe(0);
+  if (headStartMs === 0) {
+    startFallbacks();
+  } else {
+    headStartTimer = setTimeout(startFallbacks, headStartMs);
+  }
+
+  await done.promise;
+  clearTimeout(headStartTimer);
+
+  return {
+    active: probeState.winner?.route ?? null,
+    environmentId: probeState.winner?.environmentId ?? null,
+    results: results.filter((entry): entry is RouteProbeResult => entry !== undefined),
+  };
 }

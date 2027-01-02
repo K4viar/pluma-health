@@ -179,6 +179,8 @@ export function registerNativeRequestSecurity(
             ? Math.ceil(ocrMaxBytes / 3) * 4 + 2 * 1024 * 1024
             : c.req.method === "POST" &&
                 (c.req.path === "/api/patient-documents" ||
+                  c.req.path === "/api/imports/historical-pdfs/preview" ||
+                  c.req.path === "/api/imports/historical-pdfs/commit" ||
                   c.req.path === "/api/vidaas/prepare" ||
                   c.req.path === "/api/vidaas/smoke-local" ||
                   /^\/api\/vidaas\/attempts\/[^/]+\/(?:finish-local|import-signed)$/u.test(

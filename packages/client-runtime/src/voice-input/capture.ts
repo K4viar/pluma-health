@@ -9,6 +9,7 @@ type ScreenAwakeState = "active" | "unavailable";
 interface PcmCapture {
   start(): void;
   stop(): Promise<void>;
+  releaseBackground?(): void;
 }
 
 export interface VoiceCapturePlatform {
@@ -126,7 +127,10 @@ export function makeVoiceCapture(
         current?.releaseWakeLock?.();
         atoms.set(state, idle);
         unmount();
-        if (current) await closeRecorder(current)?.catch(() => undefined);
+        if (current) {
+          await closeRecorder(current)?.catch(() => undefined);
+          current.recorder?.releaseBackground?.();
+        }
       }),
     ),
   );
@@ -221,6 +225,7 @@ export function makeVoiceCapture(
       } finally {
         current.abort.abort();
         current.progress?.interruptUnsafe();
+        current.recorder?.releaseBackground?.();
         if (operation === current) {
           operation = undefined;
           publish({

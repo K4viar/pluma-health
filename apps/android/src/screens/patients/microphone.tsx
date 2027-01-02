@@ -339,7 +339,9 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                 {localBusy
                   ? voiceState.queued > 20
                     ? "Envio do áudio atrasado — verifique a conexão"
-                    : "Áudio conectado"
+                    : voiceState.phase === "recording"
+                      ? "Áudio conectado · pode bloquear a tela ou sair do app"
+                      : "Áudio conectado"
                   : " "}
               </Text>
               <VoiceLevelMeter

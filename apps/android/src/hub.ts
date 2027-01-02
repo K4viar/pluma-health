@@ -41,7 +41,8 @@ import {
 
 export const platform: {
   getOrigin(): string;
-  setConnection(origin: string, routesJson: string): void;
+  getEnvironmentId?(): string;
+  setConnection(origin: string, routesJson: string, environmentId: string): boolean | void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
   setSystemBars?(dark: boolean, backgroundColor: string): void;
@@ -57,8 +58,8 @@ export const platform: {
 
 const connectionListeners = new Set<() => void>();
 
-export function savePlatformConnection(origin: string, routesJson: string) {
-  platform.setConnection(origin, routesJson);
+export function savePlatformConnection(origin: string, routesJson: string, environmentId: string) {
+  platform.setConnection(origin, routesJson, environmentId);
   for (const listener of connectionListeners) listener();
 }
 
@@ -141,6 +142,13 @@ export function makeHub(
   const denied = new Set<() => void>();
   const transportErrors = new Set<() => void>();
   const privateState = new Set<() => void>();
+  const capturingListeners = new Set<(active: boolean) => void>();
+  let capturingActive = false;
+  const setCapturingActive = (next: boolean) => {
+    if (capturingActive === next) return;
+    capturingActive = next;
+    for (const listener of capturingListeners) listener(next);
+  };
   const accessEpoch = () => (disposed ? null : epoch);
   const notifyTransportError = (start: number) => {
     if (!captureOnly && !disposed && start === epoch) {
@@ -157,6 +165,7 @@ export function makeHub(
     const headers = new Headers(init?.headers);
     headers.set("Origin", origin);
     headers.set("X-Pluma-Android-Cookie-Epoch", String(platform.cookieEpoch()));
+    if (captureOnly) headers.set("X-Pluma-Android-Omit-Cookies", "1");
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const upstream = init?.signal;
@@ -194,9 +203,17 @@ export function makeHub(
       upstream?.removeEventListener("abort", cancel);
     }
   };
+  let capture: { voice: VoiceCapture; leaving: boolean; unsubscribeState: () => void } | undefined;
   function invalidate() {
     epoch++;
     for (const requestLocal of pending) requestLocal.abort();
+    const activeCapture = capture;
+    if (activeCapture) {
+      capture = undefined;
+      activeCapture.unsubscribeState();
+      setCapturingActive(false);
+      void activeCapture.voice.dispose();
+    }
     if (!captureOnly) {
       snapshotPlatform.cancelTransfers();
       cancelPatientFiles();
@@ -204,14 +221,31 @@ export function makeHub(
     for (const clear of privateState) clear();
   }
   const runtime = makeClientRuntime(fetchHub);
-  let capture: { voice: VoiceCapture; leaving: boolean } | undefined;
   function makeVoiceCapture(...args: Parameters<typeof runtime.makeVoiceCapture>): VoiceCapture {
+    const previous = capture;
+    if (previous) {
+      capture = undefined;
+      previous.unsubscribeState();
+      setCapturingActive(false);
+      void previous.voice.dispose();
+    }
     const voice = runtime.makeVoiceCapture(...args);
-    capture = { voice, leaving: false };
+    const syncCapturing = () => {
+      if (capture?.voice !== voice) return;
+      setCapturingActive(runtime.atoms.get(voice.state).phase !== "idle");
+    };
+    const unsubscribeState = runtime.atoms.subscribe(voice.state, syncCapturing);
+    const entry = { voice, leaving: false, unsubscribeState };
+    capture = entry;
+    syncCapturing();
     return {
       ...voice,
       dispose() {
-        if (capture?.voice === voice) capture = undefined;
+        unsubscribeState();
+        if (capture === entry) {
+          capture = undefined;
+          setCapturingActive(false);
+        }
         return voice.dispose();
       },
     };
@@ -434,8 +468,18 @@ export function makeHub(
         denied.clear();
         transportErrors.clear();
         privateState.clear();
+        capturingListeners.clear();
         void runtime.dispose();
       }
+    },
+    isCapturing() {
+      return capturingActive;
+    },
+    observeCapturing(observer: (active: boolean) => void) {
+      capturingListeners.add(observer);
+      return () => {
+        capturingListeners.delete(observer);
+      };
     },
     notifyChange(event: WorkspaceChange) {
       for (const observer of changes) observer(event);

@@ -46,6 +46,7 @@ export function assertPortableFact({ type, payload }: DecodedFact["content"]) {
 // reference. A new blob-referencing type must be added here.
 export const blobReferencingFactTypes = [
   "PatientDocumentArchived.v1",
+  "PatientDocumentHistoricalImported.v1",
   "AssistantThreadTurnAppended.v1",
   "AssistantThreadUpdated.v1",
   "AssistantThreadTrashed.v1",
@@ -62,7 +63,7 @@ export function factBlob(fact: DecodedFact): string | undefined {
   const { type, payload } = fact.content;
   if (!payload || typeof payload !== "object") return undefined;
   if (
-    type === "PatientDocumentArchived.v1" &&
+    (type === "PatientDocumentArchived.v1" || type === "PatientDocumentHistoricalImported.v1") &&
     "entityId" in payload &&
     typeof payload.entityId === "string"
   )

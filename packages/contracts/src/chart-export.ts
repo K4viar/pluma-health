@@ -53,6 +53,7 @@ export const chartExportSchema = Schema.Struct({
   schemaVersion: withFieldDefault(Schema.Literals([1, 2]), () => 2 as const),
   recipient: Schema.optionalKey(chartExportRecipientSchema),
   purpose: Schema.optionalKey(Schema.String),
+  minimizationNotice: Schema.optionalKey(Schema.String),
   exportedAt: isoDateTimeSchema,
   patient: patientSchema,
   extendedProfile: Schema.optionalKey(Schema.NullOr(patientExtendedProfileSchema)),

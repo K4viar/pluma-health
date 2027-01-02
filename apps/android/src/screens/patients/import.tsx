@@ -52,6 +52,7 @@ export function PatientImportDialog({
   const [step, setStep] = useState<WizardStep>(1);
   const [format, setFormat] = useState<PatientImportFormat>("csv");
   const [content, setContent] = useState("");
+  const [contentBase64, setContentBase64] = useState("");
   const [fileName, setFileName] = useState("");
   const [fileError, setFileError] = useState("");
   const [mapping, setMapping] = useState<PatientImportMapping>(emptyPatientImportMapping);
@@ -69,6 +70,7 @@ export function PatientImportDialog({
         fileName: selected.fileName,
         format: detectPatientImportFormat(selected.fileName, selected.mimeType),
         content: selected.contentText,
+        contentBase64: selected.contentBase64,
       };
     },
     onSuccess: (picked) => {
@@ -76,6 +78,7 @@ export function PatientImportDialog({
       setFileName(picked.fileName);
       setFormat(picked.format);
       setContent(picked.content);
+      setContentBase64(picked.contentBase64);
       setPreview(null);
       setMapping(emptyPatientImportMapping());
       setResolutions({});
@@ -90,7 +93,7 @@ export function PatientImportDialog({
     mutationFn: (overrideMapping?: PatientImportMapping) =>
       imports.previewPatientImport({
         format,
-        content,
+        ...(contentBase64 ? { contentBase64 } : { content }),
         ...(overrideMapping !== undefined ? { mapping: overrideMapping } : {}),
       }),
     onSuccess: (data, overrideMapping) => {
@@ -111,6 +114,7 @@ export function PatientImportDialog({
           batchRequestId,
           format,
           content,
+          ...(contentBase64 ? { contentBase64 } : {}),
           mapping,
           preview,
           resolutions,

@@ -27,6 +27,7 @@ import {
   downloadBinaryFile,
   previewPatientImport,
 } from "../../lib/api/portability";
+import { fileToBase64 } from "../patient-detail/helpers";
 
 type WizardStep = 1 | 2 | 3 | 4;
 
@@ -43,6 +44,7 @@ export function PatientImportDialog({
   const [fileName, setFileName] = useState("");
   const [format, setFormat] = useState<PatientImportFormat>("csv");
   const [content, setContent] = useState("");
+  const [contentBase64, setContentBase64] = useState("");
   const [fileError, setFileError] = useState("");
   const [mapping, setMapping] = useState<PatientImportMapping>(emptyPatientImportMapping);
   const [preview, setPreview] = useState<PatientImportPreviewOutput | null>(null);
@@ -54,7 +56,7 @@ export function PatientImportDialog({
     mutationFn: (overrideMapping?: PatientImportMapping) =>
       previewPatientImport({
         format,
-        content,
+        ...(contentBase64 ? { contentBase64 } : { content }),
         ...(overrideMapping !== undefined ? { mapping: overrideMapping } : {}),
       }),
     onSuccess: (data, overrideMapping) => {
@@ -74,7 +76,7 @@ export function PatientImportDialog({
         buildPatientImportApplyInput({
           batchRequestId,
           format,
-          content,
+          ...(contentBase64 ? { contentBase64 } : { content }),
           mapping,
           preview,
           resolutions,
@@ -102,6 +104,7 @@ export function PatientImportDialog({
     if (!file) {
       setFileName("");
       setContent("");
+      setContentBase64("");
       return;
     }
     if (file.size === 0) {
@@ -112,11 +115,23 @@ export function PatientImportDialog({
       setFileError("O arquivo ultrapassa o limite máximo de 2 MB.");
       return;
     }
-    const text = await file.text();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      setFileError("O arquivo não está em UTF-8 válido. Converta para UTF-8 e tente novamente.");
+      setFileName("");
+      setContent("");
+      setContentBase64("");
+      return;
+    }
+    const base64 = await fileToBase64(file);
     const detectedFormat = detectPatientImportFormat(file.name, file.type);
     setFileName(file.name);
     setFormat(detectedFormat);
     setContent(text);
+    setContentBase64(base64);
     setPreview(null);
     setMapping(emptyPatientImportMapping());
     setResolutions({});

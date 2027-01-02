@@ -53,6 +53,7 @@ export function makeServerEventConnection({
       profile,
       webSocketCtor,
       ...(http ? { http } : {}),
+      newNonce,
       onStatus(status) {
         if (cancelled) return;
         registry.update(state, (current) => ({ ...current, status }));
@@ -95,17 +96,6 @@ export function makeServerEventConnection({
               supervisor.stop();
             }),
           );
-          yield* Effect.forkScoped(
-            Effect.forever(
-              Effect.sleep("30 seconds").pipe(
-                Effect.andThen(
-                  Effect.sync(() => {
-                    supervisor.send({ type: "ping", nonce: newNonce() });
-                  }),
-                ),
-              ),
-            ),
-          );
           yield* Effect.sleep("100 millis");
           if (!cancelled && renewals === 0) supervisor.start();
           yield* Effect.never;
@@ -127,7 +117,11 @@ export function makeServerEventConnection({
     }
   }
 
-  return { listen, renewSession };
+  function probeNow() {
+    active?.supervisor.probeNow();
+  }
+
+  return { listen, renewSession, probeNow };
 }
 
 function healthForStatus(status: PlumaServerStatus) {

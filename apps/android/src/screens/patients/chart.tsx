@@ -7,6 +7,10 @@ import {
 } from "@pluma/client-runtime/chart-encounter";
 import { androidChartConsultations, ChartEncounterForms } from "./chart-encounter";
 import type { Consultation } from "@pluma/contracts/consultation";
+import {
+  formatScoreClinicalReviewSnapshot,
+  resolveScoreTraceView,
+} from "@pluma/contracts/medcalc/score-trace";
 import { formatAge, formatCpf, formatDate, nextReturnStartAt } from "@pluma/shared/patient-display";
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { roleHasPermission } from "@pluma/contracts/permissions";
@@ -150,12 +154,19 @@ function ClinicalHistory({
             : "Medição registrada",
           date: item.takenAt,
         })),
-        ...context.acceptedScores.map((item): Entry => ({
-          id: item.scoreId,
-          kind: "Escore aprovado",
-          title: item.calculatorId,
-          date: item.acceptedAt,
-        })),
+        ...context.acceptedScores.map((item): Entry => {
+          const view = resolveScoreTraceView(item);
+          const suffix =
+            view.kind === "recorded"
+              ? `v${view.trace.clinicalVersion} · ${view.trace.variantId} · ${formatScoreClinicalReviewSnapshot(view.trace.clinicalReview)}`
+              : "Traço histórico não registrado";
+          return {
+            id: item.scoreId,
+            kind: "Escore aprovado",
+            title: `${item.calculatorName}: ${item.scoreDisplay} · ${suffix}`,
+            date: item.acceptedAt,
+          };
+        }),
       ];
       return items;
     },
