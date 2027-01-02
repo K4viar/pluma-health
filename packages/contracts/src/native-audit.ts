@@ -80,10 +80,14 @@ export const NativeSystemEventSchema = Schema.Union([
     type: Schema.Literal("PatientImportApplied.v1"),
     actor: NativeActorSchema,
     data: Schema.Struct({
+      receiptVersion: Schema.optionalKey(Schema.Literal(2)),
       batchRequestId: UuidString,
       format: Schema.Literals(["csv", "json"]),
       sourceSha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
       mappingSha256: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))),
+      expectedPreviewDigest: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+      ),
       resolutionsSha256: Schema.optionalKey(
         Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
       ),
@@ -96,6 +100,9 @@ export const NativeSystemEventSchema = Schema.Union([
           Schema.Struct({
             rowIndex: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
             outcome: Schema.Literals(["created", "replayed", "skipped", "failed"]),
+            decision: Schema.optionalKey(Schema.Literals(["create", "skip", "blocked"])),
+            rowRequestId: Schema.optionalKey(UuidString),
+            rowSha256: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))),
             patientId: Schema.optionalKey(UuidString),
           }),
         )

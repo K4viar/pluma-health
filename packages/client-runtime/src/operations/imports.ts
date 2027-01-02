@@ -1,9 +1,25 @@
 import { Schema } from "effect";
 import {
+  historicalPdfImportCommitInputSchema,
+  historicalPdfImportCommitOutputSchema,
+  historicalPdfImportPreviewInputSchema,
+  historicalPdfImportPreviewOutputSchema,
+  historicalPdfReassociateCommitInputSchema,
+  historicalPdfReassociateCommitOutputSchema,
+  historicalPdfReassociatePreviewInputSchema,
+  historicalPdfReassociatePreviewOutputSchema,
   patientImportApplyInputSchema,
   patientImportApplyOutputSchema,
   patientImportPreviewInputSchema,
   patientImportPreviewOutputSchema,
+  type HistoricalPdfImportCommitInput,
+  type HistoricalPdfImportCommitOutput,
+  type HistoricalPdfImportPreviewInput,
+  type HistoricalPdfImportPreviewOutput,
+  type HistoricalPdfReassociateCommitInput,
+  type HistoricalPdfReassociateCommitOutput,
+  type HistoricalPdfReassociatePreviewInput,
+  type HistoricalPdfReassociatePreviewOutput,
   type PatientImportApplyInput,
   type PatientImportApplyOutput,
   type PatientImportFieldKey,
@@ -97,7 +113,8 @@ export function setPatientImportResolution(
 export function buildPatientImportApplyInput(input: {
   batchRequestId: string;
   format: PatientImportFormat;
-  content: string;
+  content?: string;
+  contentBase64?: string;
   mapping: PatientImportMapping;
   preview: PatientImportPreviewOutput;
   resolutions: Readonly<Record<number, PatientImportResolutionAction>>;
@@ -105,7 +122,9 @@ export function buildPatientImportApplyInput(input: {
   return {
     batchRequestId: input.batchRequestId,
     format: input.format,
-    content: input.content,
+    ...(input.contentBase64 !== undefined
+      ? { contentBase64: input.contentBase64 }
+      : { content: input.content ?? "" }),
     mapping: input.mapping,
     expectedPreviewDigest: input.preview.previewDigest,
     resolutions: Object.entries(input.resolutions).map(([rowIndex, action]) => ({
@@ -172,8 +191,85 @@ export function createImportOperations(
     return Schema.decodeUnknownSync(patientImportApplyOutputSchema)(response);
   }
 
+  async function previewHistoricalPdfImport(
+    input: HistoricalPdfImportPreviewInput,
+  ): Promise<HistoricalPdfImportPreviewOutput> {
+    const payload = Schema.decodeUnknownSync(historicalPdfImportPreviewInputSchema)(input);
+    const response = await requestJson(
+      resolveBaseUrl(baseUrl),
+      ["api", "imports", "historical-pdfs", "preview"],
+      "$post",
+      { json: payload, timeoutMs: 60_000 },
+      http.fetch,
+      undefined,
+      http.run,
+    );
+    return Schema.decodeUnknownSync(historicalPdfImportPreviewOutputSchema)(response);
+  }
+
+  async function commitHistoricalPdfImport(
+    input: HistoricalPdfImportCommitInput,
+  ): Promise<HistoricalPdfImportCommitOutput> {
+    const payload = Schema.decodeUnknownSync(historicalPdfImportCommitInputSchema)(input);
+    const response = await requestJson(
+      resolveBaseUrl(baseUrl),
+      ["api", "imports", "historical-pdfs", "commit"],
+      "$post",
+      { json: payload, timeoutMs: 120_000 },
+      http.fetch,
+      undefined,
+      http.run,
+    );
+    return Schema.decodeUnknownSync(historicalPdfImportCommitOutputSchema)(response);
+  }
+
+  async function previewHistoricalPdfReassociation(
+    documentId: string,
+    input: HistoricalPdfReassociatePreviewInput,
+  ): Promise<HistoricalPdfReassociatePreviewOutput> {
+    const payload = Schema.decodeUnknownSync(historicalPdfReassociatePreviewInputSchema)(input);
+    const response = await requestJson(
+      resolveBaseUrl(baseUrl),
+      [
+        "api",
+        "imports",
+        "historical-pdfs",
+        encodeURIComponent(documentId),
+        "reassociate",
+        "preview",
+      ],
+      "$post",
+      { json: payload, timeoutMs: 60_000 },
+      http.fetch,
+      undefined,
+      http.run,
+    );
+    return Schema.decodeUnknownSync(historicalPdfReassociatePreviewOutputSchema)(response);
+  }
+
+  async function commitHistoricalPdfReassociation(
+    documentId: string,
+    input: HistoricalPdfReassociateCommitInput,
+  ): Promise<HistoricalPdfReassociateCommitOutput> {
+    const payload = Schema.decodeUnknownSync(historicalPdfReassociateCommitInputSchema)(input);
+    const response = await requestJson(
+      resolveBaseUrl(baseUrl),
+      ["api", "imports", "historical-pdfs", encodeURIComponent(documentId), "reassociate"],
+      "$post",
+      { json: payload, timeoutMs: 120_000 },
+      http.fetch,
+      undefined,
+      http.run,
+    );
+    return Schema.decodeUnknownSync(historicalPdfReassociateCommitOutputSchema)(response);
+  }
+
   return {
     previewPatientImport,
     applyPatientImport,
+    previewHistoricalPdfImport,
+    commitHistoricalPdfImport,
+    previewHistoricalPdfReassociation,
+    commitHistoricalPdfReassociation,
   };
 }

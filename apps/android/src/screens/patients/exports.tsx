@@ -205,8 +205,8 @@ export function PatientExportDialog({
       <Banner tone="warning">
         {kind === "chart"
           ? format === "bundle"
-            ? "O pacote ZIP inclui JSON v2, HTML legível, manifesto SHA-256 e anexos originais assinados sem criptografia. Escolha um destino controlado."
-            : "O JSON v2 inclui dados clínicos identificados, documentos e histórico sem criptografia. Escolha um destino controlado."
+            ? "O pacote ZIP inclui JSON v2, HTML legível, manifesto SHA-256 e anexos originais assinados sem criptografia. A minimização por destinatário não anonimiza o prontuário; escolha um destino controlado."
+            : "O JSON v2 inclui dados clínicos identificados, documentos e histórico sem criptografia. A minimização por destinatário não anonimiza o prontuário; escolha um destino controlado."
           : "O resumo omite identificadores diretos, mas o texto livre pode identificar o paciente. O arquivo será salvo sem criptografia; revise-o antes de compartilhar."}
       </Banner>
       {kind === "chart" && (

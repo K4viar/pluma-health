@@ -329,12 +329,23 @@ export class NativeDocuments {
       .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
   archive(id: string) {
-    return this.hydrate(this.context.require("patientDocument", id).entity);
+    const document = this.context.require("patientDocument", id).entity;
+    if (document.historicalExternalPdf?.supersededBy)
+      throw new AppError(
+        "Este PDF histórico foi reassociado para outro prontuário e não pode ser baixado por este registro.",
+        409,
+      );
+    return this.hydrate(document);
   }
   archiveFile(id: string, part: "original" | "signature", expected?: string) {
     const original = this.context.require("patientDocument", id).entity;
+    if (original.historicalExternalPdf?.supersededBy)
+      throw new AppError(
+        "Este PDF histórico foi reassociado para outro prontuário e não pode ser baixado por este registro.",
+        409,
+      );
     let document = original;
-    let sha256 = original.signedPdf?.sha256;
+    let sha256 = original.signedPdf?.sha256 ?? original.historicalExternalPdf?.sha256;
     if (part === "signature") {
       const signature = original.signedPdf;
       const detached = signature?.detachedSignature;
@@ -379,7 +390,7 @@ export class NativeDocuments {
   private withVerifiedArchiveBytes<A>(
     document: PatientDocument,
     project: (bytes: Buffer) => A,
-    expectedSha256 = document.signedPdf?.sha256,
+    expectedSha256 = document.signedPdf?.sha256 ?? document.historicalExternalPdf?.sha256,
   ): A {
     const info = this.context.vault.blobInfo(document.id);
     if (info.scopeId !== document.patientId || info.bytes !== document.sizeBytes)

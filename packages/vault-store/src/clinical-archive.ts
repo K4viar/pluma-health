@@ -372,7 +372,10 @@ export function publishClinicalArchive(
           } finally {
             bytes.fill(0);
           }
-          if (fact.content.type === "PatientDocumentArchived.v1") {
+          if (
+            fact.content.type === "PatientDocumentArchived.v1" ||
+            fact.content.type === "PatientDocumentHistoricalImported.v1"
+          ) {
             const payload = fact.content.payload;
             if (
               !payload ||
@@ -388,7 +391,8 @@ export function publishClinicalArchive(
                 .readStream(fact.header.streamId, after + 1)
                 .some(
                   (earlier) =>
-                    earlier.content.type === "PatientDocumentArchived.v1" &&
+                    (earlier.content.type === "PatientDocumentArchived.v1" ||
+                      earlier.content.type === "PatientDocumentHistoricalImported.v1") &&
                     earlier.content.payload &&
                     typeof earlier.content.payload === "object" &&
                     "entityId" in earlier.content.payload &&

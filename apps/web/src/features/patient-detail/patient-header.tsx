@@ -659,7 +659,8 @@ function ExportPatientDialog({
           {format === "bundle"
             ? "O pacote ZIP conterá JSON v2, HTML legível, manifesto SHA-256 e anexos originais assinados sem criptografia."
             : "O arquivo JSON v2 conterá dados clínicos sem criptografia e será baixado neste dispositivo."}{" "}
-          Guarde-o somente em destino controlado.
+          A minimização por destinatário não anonimiza o prontuário; o arquivo permanece
+          identificado. Guarde-o somente em destino controlado.
         </p>
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
