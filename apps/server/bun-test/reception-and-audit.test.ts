@@ -430,7 +430,33 @@ test("reception role positive matrix and strict clinical isolation across HTTP a
     403,
     "/api/document-delivery",
     "POST",
-    { documentType: "prescription", documentId: crypto.randomUUID(), delivered: true },
+    {
+      action: "confirm",
+      requestId: crypto.randomUUID(),
+      patientId: createdPatient.id,
+      documentType: "prescription",
+      documentId: crypto.randomUUID(),
+      expectedSourceHead: "A".repeat(43),
+      channel: "paper_handover",
+    },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/document-delivery?patientId=${createdPatient.id}`,
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  await api.expectStatus(403, "/api/return-requests", "GET", undefined, reception.cookie);
+  await api.expectStatus(
+    403,
+    "/api/return-requests",
+    "POST",
+    {
+      patientId: createdPatient.id,
+      reason: "Tentativa indevida pela recepção",
+    },
     reception.cookie,
   );
   await api.expectStatus(
@@ -636,9 +662,13 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
     } satisfies ConfirmDocumentReview),
   );
   await api.expectStatus(409, "/api/document-delivery", "POST", {
+    action: "confirm",
+    requestId: crypto.randomUUID(),
+    patientId: patient.id,
     documentType: "examRequest",
     documentId: internalConfirmed.entity.id,
-    delivered: true,
+    expectedSourceHead: internalConfirmed.sourceHead,
+    channel: "paper_handover",
   });
 
   // Issue a deliverable (paper) exam request through the canonical document review path
@@ -721,6 +751,26 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
   });
   expect(pendingRes.status).toBe(201);
 
+  // Standalone future return appointments and generic pending items do NOT count as pendingReturns
+  const queueBeforeReturn = await readJson(
+    dashboardQueueOutputSchema,
+    await api.send("/api/dashboard?view=queue"),
+  );
+  expect(queueBeforeReturn.worklist).toEqual({
+    openEncounters: 1,
+    undeliveredDocuments: 1,
+    pendingExams: 2,
+    pendingReturns: 0,
+  });
+
+  // Create a structured return request -> pendingReturns becomes 1
+  await api.expectStatus(201, "/api/return-requests", "POST", {
+    requestId: crypto.randomUUID(),
+    patientId: patient.id,
+    consultationId: encounter.id,
+    reason: "Reavaliação clínica estruturada",
+  });
+
   // Verify dashboard worklist counts (both queue and full dashboard)
   const queueDash = await readJson(
     dashboardQueueOutputSchema,
@@ -730,24 +780,29 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
     openEncounters: 1,
     undeliveredDocuments: 1,
     pendingExams: 2,
-    pendingReturns: 2,
+    pendingReturns: 1,
   });
   const fullDash = await readJson(dashboardOutputSchema, await api.send("/api/dashboard"));
   expect(fullDash.worklist).toEqual(queueDash.worklist);
 
-  // Toggle document delivery ON -> undeliveredDocuments drops to 0
+  // Confirm paper delivery -> undeliveredDocuments drops to 0
   const deliveredOut = await api.read(
     recordDocumentDeliveryOutputSchema,
     200,
     "/api/document-delivery",
     "POST",
     {
+      action: "confirm",
+      requestId: crypto.randomUUID(),
+      patientId: patient.id,
       documentType: "examRequest",
       documentId: confirmed.entity.id,
-      delivered: true,
+      expectedSourceHead: confirmed.sourceHead,
+      channel: "paper_handover",
     },
   );
-  expect(typeof deliveredOut.deliveredAt).toBe("string");
+  expect(deliveredOut.delivery.status).toBe("confirmed");
+  expect(deliveredOut.delivery.currentRevision).toBe(true);
 
   const afterDelivered = await readJson(
     dashboardQueueOutputSchema,
@@ -767,19 +822,27 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
   expect(trackingAfterDelivery.items.every((item) => !item.priorIssue)).toBe(true);
   expect(Object.keys(trackingAfterDelivery.activation)).toHaveLength(0);
 
-  // Toggle document delivery OFF -> undeliveredDocuments returns to 1
-  const unmarkedOut = await api.read(
+  // Withdraw delivery confirmation -> undeliveredDocuments returns to 1 and history is preserved
+  const withdrawnOut = await api.read(
     recordDocumentDeliveryOutputSchema,
     200,
     "/api/document-delivery",
     "POST",
     {
+      action: "withdraw",
+      requestId: crypto.randomUUID(),
+      patientId: patient.id,
       documentType: "examRequest",
       documentId: confirmed.entity.id,
-      delivered: false,
+      deliveryId: deliveredOut.delivery.id,
+      expectedUpdatedAt: deliveredOut.delivery.updatedAt,
+      reason: "Paciente não retirou o pedido na recepção",
     },
   );
-  expect(unmarkedOut.deliveredAt).toBeNull();
+  expect(withdrawnOut.delivery.status).toBe("withdrawn");
+  expect(withdrawnOut.delivery.withdrawal?.reason).toBe(
+    "Paciente não retirou o pedido na recepção",
+  );
 
   const afterUnmarked = await readJson(
     dashboardQueueOutputSchema,

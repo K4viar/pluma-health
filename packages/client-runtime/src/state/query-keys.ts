@@ -24,6 +24,11 @@ export function createQueryKeys(getAccessScope: () => AccessScope) {
     get appointmentsRoot() {
       return privateKey("appointments");
     },
+    get returnRequestsRoot() {
+      return privateKey("returnRequests");
+    },
+    returnRequests: (patientId?: string) =>
+      patientId ? privateKey("returnRequests", patientId) : privateKey("returnRequests", "all"),
     get scheduleRoot() {
       return privateKey("schedule");
     },
@@ -72,6 +77,7 @@ export function createQueryKeys(getAccessScope: () => AccessScope) {
     examTracking: (id: string) => privateKey("examTracking", id),
     examRequests: (id: string) => privateKey("examRequests", id),
     patientDocuments: (id: string) => privateKey("patientDocuments", id),
+    documentDeliveries: (id: string) => privateKey("documentDeliveries", id),
     certificates: (id: string) => privateKey("certificates", id),
     get auditEvents() {
       return privateKey("audit-events");

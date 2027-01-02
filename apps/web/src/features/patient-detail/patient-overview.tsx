@@ -42,6 +42,7 @@ import { OverviewAiSummary } from "./overview-ai-summary";
 import { buildVitalChartGroups, hasVitalTrend } from "@pluma/client-runtime/clinical-trends";
 import { OverviewTrends } from "./overview-trends";
 import { latestMeasurements, latestVitalValues, vitalSummarySourceVersion } from "./overview-data";
+import { ReturnRequestsPanel } from "../returns/return-requests-panel";
 
 type Resource<T> = UseQueryResult<T>;
 
@@ -975,6 +976,24 @@ export function PatientOverview({
                 ))}
               </ul>
               <Muted>Prescrições não confirmam uso atual.</Muted>
+            </Panel>
+          </div>
+          <div
+            id="overview-returns"
+            tabIndex={-1}
+            className="min-w-0 scroll-mt-36 rounded-card focus-visible:outline-2 focus-visible:outline-clinical-primary"
+          >
+            <Panel>
+              <SectionHeader title="Retornos solicitados" />
+              <ReturnRequestsPanel
+                patientId={patient.id}
+                patientName={patient.fullName}
+                consultationId={
+                  encounterContext.kind === "active" ? encounterContext.encounter.id : null
+                }
+                canWrite={canWrite}
+                compact
+              />
             </Panel>
           </div>
         </div>

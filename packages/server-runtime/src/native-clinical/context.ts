@@ -22,12 +22,6 @@ import type { Vault } from "@pluma/vault-store";
 import { currentVaultActor } from "../services/native-authority";
 
 type Change = Extract<PlumaServerEvent, { type: "record.changed" }>;
-const deliveryEventTypes = new Set([
-  "PrescriptionDeliveryUpdated.v1",
-  "ExamRequestDeliveryUpdated.v1",
-  "MedicalCertificateDeliveryUpdated.v1",
-  "EncounterDocumentDeliveryUpdated.v1",
-]);
 export class ClinicalContext {
   readonly changes: Change[] = [];
   // The audit view lists committed facts by factId. One notification after the
@@ -80,16 +74,6 @@ export class ClinicalContext {
     return getClinicalRecord(this.vault, kind, id);
   }
   clinicalSourceFact(record: ClinicalRecord): { head: string; factId: string } {
-    if (record.revision.version <= 1) {
-      return { head: record.revision.head, factId: record.revision.factId };
-    }
-    const facts = this.vault.readStream(record.streamId);
-    for (let i = facts.length - 1; i >= 0; i--) {
-      const fact = facts[i]!;
-      if (!deliveryEventTypes.has(fact.content.type)) {
-        return { head: fact.contentHash, factId: fact.header.factId };
-      }
-    }
     return { head: record.revision.head, factId: record.revision.factId };
   }
   clinicalSourceHead(record: ClinicalRecord): string {

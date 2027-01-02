@@ -61,6 +61,7 @@
     "./clinical/schedule": "./src/clinical/schedule.ts",
     "./clinical/exam-order-tracking": "./src/clinical/exam-order-tracking.ts",
     "./clinical/care-plan": "./src/clinical/care-plan.ts",
+    "./clinical/return-request": "./src/clinical/return-request.ts",
     "./clinical/return-review": "./src/clinical/return-review.ts",
     "./clinical/workspace-ops": "./src/clinical/workspace-ops.ts",
     "./realtime/encounter-api": "./src/realtime/encounter-api.ts",

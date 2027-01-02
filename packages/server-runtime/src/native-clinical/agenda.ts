@@ -116,17 +116,30 @@ export class NativeAgenda {
           409,
         );
     }
-    if (
-      data.patientId !== undefined &&
-      data.patientId !== current.patientId &&
-      (current.patientId ? this.context.list("consultation", current.patientId) : []).some(
-        (record) => record.entity.appointmentId === id,
-      )
-    )
-      throw new AppError(
-        "O paciente de um agendamento com atendimento não pode ser alterado.",
-        409,
-      );
+    if (data.patientId !== undefined && data.patientId !== current.patientId && current.patientId) {
+      if (
+        this.context
+          .list("consultation", current.patientId)
+          .some((record) => record.entity.appointmentId === id)
+      ) {
+        throw new AppError(
+          "O paciente de um agendamento com atendimento não pode ser alterado.",
+          409,
+        );
+      }
+      if (
+        this.context
+          .list("returnRequest", current.patientId)
+          .some(
+            (record) => record.entity.appointmentId === id && record.entity.status !== "cancelled",
+          )
+      ) {
+        throw new AppError(
+          "O paciente deste agendamento não pode ser alterado porque já possui vínculo clínico ativo.",
+          409,
+        );
+      }
+    }
     const canClinicalWrite = roleHasPermission(this.context.actor.role, "clinical:write");
     let nextClinicianUserId = current.clinicianUserId;
     if (data.clinicianUserId !== undefined) {

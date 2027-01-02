@@ -591,6 +591,9 @@ export function ExamRequestPanel({
                     <DocumentDeliveryToggle
                       documentType="examRequest"
                       documentId={examRequest.id}
+                      patientId={examRequest.patientId}
+                      sourceHead={examRequest.sourceHead}
+                      issue={examRequest.issue}
                       deliveredAt={examRequest.deliveredAt}
                       canWrite={canWrite}
                       onUpdated={onSaved}

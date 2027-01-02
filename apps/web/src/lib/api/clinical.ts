@@ -13,6 +13,11 @@ export const {
   listCalendarAppointments,
   createAppointment,
   updateAppointment,
+  listReturnRequests,
+  createReturnRequest,
+  updateReturnRequest,
+  scheduleReturnRequest,
+  cancelReturnRequest,
 } = createAgendaOperations(api, { baseUrl: getActiveApiBaseUrl, accessEpoch: getAccessEpoch });
 
 export const {

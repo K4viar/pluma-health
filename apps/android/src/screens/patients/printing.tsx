@@ -13,12 +13,17 @@ import { useClinicalAlert } from "../../clinical-alert";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { formatUserError } from "@pluma/shared/errors";
 import { formatDate, formatDateTime } from "@pluma/shared/patient-display";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import type {
+  DeliverableDocumentType,
+  RecordDocumentDeliveryInput,
+} from "@pluma/contracts/clinical/document-delivery";
+import type { DocumentIssueSnapshot } from "@pluma/contracts/clinical/document-issue";
 import type { Hub } from "../../hub";
 import type { Route, ScreenProps } from "../../navigation";
-import { Action, Message, Screen, Section } from "../../ui";
+import { Action, ActionRow, Badge, Field, Message, Screen, Section } from "../../ui";
 import { printColors } from "@pluma/design-tokens";
 import { nativeCapturePrint } from "./capture";
 import { ClinicalSigning } from "./signing";
@@ -275,7 +280,328 @@ function FormalPrintScreen({
           A emissão eletrônica precisa ser assinada pelo autor autorizado desta revisão.
         </Message>
       )}
+      {ready &&
+        selected?.status !== "blocked" &&
+        source &&
+        source.issue &&
+        source.issue.mode !== "clinical_record" && (
+          <DocumentDeliverySection
+            hub={hub}
+            epoch={epoch}
+            canWrite={roleHasPermission(user.role, "clinical:write")}
+            patientId={patientId}
+            documentType={sourceKind}
+            documentId={id}
+            sourceHead={source.sourceHead}
+            issue={source.issue}
+            signedOriginal={current}
+            legacyDeliveredAt={source.deliveredAt}
+          />
+        )}
     </Screen>
+  );
+}
+
+export function DocumentDeliverySection({
+  hub,
+  epoch,
+  canWrite,
+  patientId,
+  documentType,
+  documentId,
+  sourceHead,
+  issue,
+  signedOriginal,
+  legacyDeliveredAt,
+}: {
+  hub: Hub;
+  epoch: number;
+  canWrite: boolean;
+  patientId: string;
+  documentType: DeliverableDocumentType;
+  documentId: string;
+  sourceHead?: string | undefined;
+  issue: DocumentIssueSnapshot;
+  signedOriginal?: PatientDocument | undefined;
+  legacyDeliveredAt?: string | null | undefined;
+}) {
+  const queryClient = useQueryClient();
+  const mounted = useRef(false);
+  const confirmRequestIdRef = useRef<{ key: string; id: string } | null>(null);
+  const withdrawRequestIdRef = useRef<{ key: string; id: string } | null>(null);
+  const [note, setNote] = useState("");
+  const [withdrawReason, setWithdrawReason] = useState("");
+  const [withdrawing, setWithdrawing] = useState(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const deliveries = useQuery({
+    queryKey: ["document-deliveries", patientId, documentType, documentId],
+    queryFn: ({ signal }) =>
+      hub.documents.listDocumentDeliveries({ patientId, documentType, documentId }, signal),
+    enabled: Boolean(patientId),
+    refetchOnMount: "always",
+    retry: false,
+  });
+
+  const mutation = useMutation({
+    mutationFn: async (payload: RecordDocumentDeliveryInput) => {
+      if (!mounted.current || hub.http.accessEpoch() !== epoch) {
+        throw new Error("O acesso ao prontuário mudou. Reabra o documento.");
+      }
+      const result = await hub.documents.recordDocumentDelivery(payload);
+      return {
+        result,
+        stale: !mounted.current || hub.http.accessEpoch() !== epoch,
+      };
+    },
+    onSuccess: async ({ result, stale }) => {
+      if (stale) return;
+      if (result.delivery.status === "confirmed") {
+        confirmRequestIdRef.current = null;
+        setNote("");
+      } else {
+        withdrawRequestIdRef.current = null;
+        setWithdrawing(false);
+        setWithdrawReason("");
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["document-deliveries"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+    },
+  });
+
+  if (deliveries.isError) {
+    return (
+      <Section title="Entrega ao paciente" icon="check">
+        <Message error>
+          Não foi possível confirmar o estado de entrega. Nenhuma entrega foi considerada ausente.
+        </Message>
+        <Action
+          label="Recarregar entrega"
+          secondary
+          onPress={() => {
+            void deliveries.refetch();
+          }}
+        />
+      </Section>
+    );
+  }
+  if (deliveries.isPending) {
+    return (
+      <Section title="Entrega ao paciente" icon="check">
+        <Message activity="load">Conferindo estado de entrega…</Message>
+      </Section>
+    );
+  }
+
+  const rows = deliveries.data.deliveries.filter(
+    (entry) =>
+      entry.patientId === patientId &&
+      entry.documentType === documentType &&
+      entry.documentId === documentId,
+  );
+  const currentConfirmed = rows.find(
+    (entry) => entry.currentRevision && entry.status === "confirmed",
+  );
+  const history = rows.filter((entry) => entry.id !== currentConfirmed?.id);
+  const verifiedSigned =
+    issue.mode === "electronic_candidate" &&
+    signedOriginal?.signedPdf &&
+    signedOriginal.signedPdf.issueReviewDigest === issue.reviewDigest &&
+    (signedOriginal.signedPdf.provider !== "serpro" ||
+      Boolean(signedOriginal.signedPdf.detachedSignature))
+      ? signedOriginal
+      : undefined;
+
+  return (
+    <Section title="Entrega ao paciente" icon="check">
+      <Message muted>
+        Imprimir, salvar ou copiar o documento não registra entrega. Confirme abaixo apenas após
+        entregar efetivamente ao paciente.
+      </Message>
+      {currentConfirmed ? (
+        <>
+          <Badge tone="green">
+            Entregue em {formatDateTime(currentConfirmed.confirmedAt)} ·{" "}
+            {currentConfirmed.channel === "electronic_signed_original"
+              ? "Original assinado"
+              : "Papel assinado"}
+          </Badge>
+          <Message muted>Confirmado por {currentConfirmed.confirmedByName}.</Message>
+          {currentConfirmed.note ? <Message muted>{currentConfirmed.note}</Message> : null}
+          {canWrite && !withdrawing ? (
+            <Action
+              label="Retirar confirmação de entrega"
+              secondary
+              disabled={mutation.isPending}
+              onPress={() => {
+                withdrawRequestIdRef.current = null;
+                setWithdrawing(true);
+              }}
+            />
+          ) : null}
+          {canWrite && withdrawing ? (
+            <>
+              <Field
+                label="Motivo da retirada"
+                placeholder="Mínimo 3 caracteres"
+                value={withdrawReason}
+                onChangeText={setWithdrawReason}
+              />
+              <ActionRow>
+                <Action
+                  label={mutation.isPending ? "Retirando…" : "Confirmar retirada"}
+                  loading={mutation.isPending}
+                  disabled={mutation.isPending || withdrawReason.trim().length < 3}
+                  onPress={() => {
+                    const trimmedReason = withdrawReason.trim();
+                    const intentKey = JSON.stringify({
+                      patientId,
+                      documentType,
+                      documentId,
+                      deliveryId: currentConfirmed.id,
+                      expectedUpdatedAt: currentConfirmed.updatedAt,
+                      reason: trimmedReason,
+                    });
+                    const requestId =
+                      withdrawRequestIdRef.current?.key === intentKey
+                        ? withdrawRequestIdRef.current.id
+                        : hub.newRequestId();
+                    withdrawRequestIdRef.current = { key: intentKey, id: requestId };
+                    mutation.mutate({
+                      action: "withdraw",
+                      requestId,
+                      patientId,
+                      documentType,
+                      documentId,
+                      deliveryId: currentConfirmed.id,
+                      expectedUpdatedAt: currentConfirmed.updatedAt,
+                      reason: trimmedReason,
+                    });
+                  }}
+                />
+                <Action
+                  label="Cancelar"
+                  secondary
+                  disabled={mutation.isPending}
+                  onPress={() => {
+                    setWithdrawing(false);
+                    setWithdrawReason("");
+                  }}
+                />
+              </ActionRow>
+            </>
+          ) : null}
+        </>
+      ) : issue.mode === "electronic_candidate" && !verifiedSigned ? (
+        <Badge tone="amber">Aguardando PDF original assinado e verificado para entrega</Badge>
+      ) : canWrite && sourceHead && issue.identity.kind === "complete" ? (
+        <>
+          <Field
+            label="Observação da entrega (opcional)"
+            placeholder="Ex.: entregue em mãos ao paciente"
+            value={note}
+            onChangeText={setNote}
+          />
+          <Action
+            label={
+              mutation.isPending
+                ? "Confirmando entrega…"
+                : issue.mode === "electronic_candidate"
+                  ? "Confirmar entrega do original assinado"
+                  : "Confirmar entrega em papel"
+            }
+            loading={mutation.isPending}
+            disabled={mutation.isPending}
+            onPress={() => {
+              const trimmedNote = note.trim();
+              const intentKey = JSON.stringify({
+                patientId,
+                documentType,
+                documentId,
+                expectedSourceHead: sourceHead,
+                channel: issue.mode === "paper" ? "paper_handover" : "electronic_signed_original",
+                signedOriginalId: verifiedSigned?.id ?? null,
+                signedOriginalSha256: verifiedSigned?.signedPdf?.sha256 ?? null,
+                detachedId: verifiedSigned?.signedPdf?.detachedSignature?.id ?? null,
+                detachedSha256: verifiedSigned?.signedPdf?.detachedSignature?.sha256 ?? null,
+                note: trimmedNote,
+              });
+              const requestId =
+                confirmRequestIdRef.current?.key === intentKey
+                  ? confirmRequestIdRef.current.id
+                  : hub.newRequestId();
+              confirmRequestIdRef.current = { key: intentKey, id: requestId };
+              const payload: RecordDocumentDeliveryInput =
+                issue.mode === "paper"
+                  ? {
+                      action: "confirm",
+                      requestId,
+                      patientId,
+                      documentType,
+                      documentId,
+                      expectedSourceHead: sourceHead,
+                      channel: "paper_handover",
+                      ...(trimmedNote ? { note: trimmedNote } : {}),
+                    }
+                  : {
+                      action: "confirm",
+                      requestId,
+                      patientId,
+                      documentType,
+                      documentId,
+                      expectedSourceHead: sourceHead,
+                      channel: "electronic_signed_original",
+                      signedOriginal: {
+                        documentId: verifiedSigned!.id,
+                        sha256: verifiedSigned!.signedPdf!.sha256,
+                        ...(verifiedSigned!.signedPdf!.detachedSignature
+                          ? {
+                              detachedSignatureDocumentId:
+                                verifiedSigned!.signedPdf!.detachedSignature.id,
+                              detachedSignatureSha256:
+                                verifiedSigned!.signedPdf!.detachedSignature.sha256,
+                            }
+                          : {}),
+                      },
+                      ...(trimmedNote ? { note: trimmedNote } : {}),
+                    };
+              mutation.mutate(payload);
+            }}
+          />
+        </>
+      ) : (
+        <Message muted>Entrega não confirmada.</Message>
+      )}
+      {!currentConfirmed && legacyDeliveredAt ? (
+        <Message muted>
+          Registro histórico anterior ({formatDate(legacyDeliveredAt)}) sem recibo estruturado.
+        </Message>
+      ) : null}
+      {mutation.error ? <Message error>{formatUserError(mutation.error)}</Message> : null}
+      {history.length > 0 ? (
+        <Section subtle title={`Histórico de entregas (${history.length})`}>
+          {history.map((entry) => (
+            <Message key={entry.id} muted>
+              {entry.channel === "electronic_signed_original"
+                ? "Original assinado"
+                : "Papel assinado"}{" "}
+              · {formatDateTime(entry.confirmedAt)} · {entry.confirmedByName}
+              {!entry.currentRevision ? " · revisão anterior" : ""}
+              {entry.withdrawal
+                ? ` · retirado em ${formatDateTime(entry.withdrawal.withdrawnAt)} por ${entry.withdrawal.withdrawnByName} (${entry.withdrawal.reason})`
+                : ""}
+            </Message>
+          ))}
+        </Section>
+      ) : null}
+    </Section>
   );
 }
 function ArchivedOriginal({

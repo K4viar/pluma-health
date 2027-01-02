@@ -30,6 +30,7 @@ import {
   SwitchRow,
 } from "../ui";
 import { Choices, Load, Save, dateTime, useSubmittedSearch } from "./controls";
+import { ReturnRequestsSection } from "./patients/return-requests";
 
 const pendingList = Schema.Struct({ items: Schema.Array(pendingItemSchema) });
 const itemResult = Schema.Struct({ item: pendingItemSchema });
@@ -72,6 +73,8 @@ const entityTypeLabels = {
   prescription: "Receita",
   examOrderItem: "Acompanhamento de exame",
   examRequest: "Solicitação de exame",
+  documentDelivery: "Entrega documental",
+  returnRequest: "Solicitação de retorno",
   patientDocument: "Documento do paciente",
   medicalCertificate: "Atestado",
   clinicalRevision: "Revisão clínica",
@@ -124,9 +127,15 @@ function comparePending(left: PendingItem, right: PendingItem, nowMs: number) {
   return Date.parse(right.createdAt) - Date.parse(left.createdAt);
 }
 
-export function Pending({ hub, user, open }: ScreenProps) {
+export function Pending({
+  hub,
+  user,
+  open,
+  initialTab,
+}: ScreenProps & { initialTab?: "pending" | "returns" }) {
   const { colors } = useTheme();
   const nowMs = useDisplayClock(30_000);
+  const [section, setSection] = useState<"pending" | "returns">(initialTab ?? "pending");
   const [scope, setScope] = useState<"mine" | "area" | "all">("mine");
   const [status, setStatus] = useState<PendingItem["status"]>("open");
   const [title, setTitle] = useState("");
@@ -138,6 +147,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
   const canWrite = roleHasPermission(user.role, "clinical:write");
   const list = useQuery({
     queryKey: ["pending", scope, status, search.search],
+    enabled: section === "pending",
     queryFn: () =>
       hub.request(
         "/api/pending-items?" + new URLSearchParams({ scope, status, search: search.search }),
@@ -146,11 +156,11 @@ export function Pending({ hub, user, open }: ScreenProps) {
   });
   return (
     <Screen
-      title="Pendências"
+      title={section === "returns" ? "Retornos solicitados" : "Pendências"}
       hideTitle
       icon="list-todo"
       action={
-        canWrite ? (
+        section === "pending" && canWrite ? (
           <Action
             size="sm"
             variant={creating ? "secondary" : "primary"}
@@ -163,158 +173,182 @@ export function Pending({ hub, user, open }: ScreenProps) {
     >
       <Section>
         <Choices
-          label="Responsável"
+          label="Fila"
           variant="segmented"
           values={[
-            ["mine", "Minhas"],
-            ["area", "Minha área"],
-            ["all", "Todas"],
+            ["pending", "Pendências"],
+            ["returns", "Retornos"],
           ]}
-          value={scope}
-          change={setScope}
-        />
-        <View style={styles.searchRow}>
-          <View style={styles.searchFlex}>
-            <SearchField
-              label="Buscar pendência"
-              placeholder="Buscar…"
-              value={search.text}
-              onChangeText={search.setText}
-              onSubmitEditing={search.submit}
-            />
-          </View>
-          <Action size="sm" variant="secondary" label="Buscar" onPress={search.submit} />
-        </View>
-        <Choices
-          label="Estado"
-          variant="segmented"
-          values={[
-            ["open", "Em aberto"],
-            ["done", "Concluídas"],
-          ]}
-          value={status}
-          change={setStatus}
+          value={section}
+          change={setSection}
         />
       </Section>
-
-      {creating && canWrite ? (
-        <Dialog title="Nova pendência" onClose={() => setCreating(false)}>
-          <Field label="Título" value={title} onChangeText={setTitle} />
-          <Field label="Descrição" multiline value={description} onChangeText={setDescription} />
-          <SelectField label="Área" options={areas} value={area} onChange={setArea} />
-          <View style={styles.choiceGroup}>
-            <Message strong>Prioridade</Message>
+      {section === "returns" ? (
+        <ReturnRequestsSection hub={hub} open={open} canWrite={canWrite} />
+      ) : (
+        <>
+          <Section>
             <Choices
-              label="Prioridade"
+              label="Responsável"
               variant="segmented"
-              values={priorities}
-              value={priority}
-              change={setPriority}
+              values={[
+                ["mine", "Minhas"],
+                ["area", "Minha área"],
+                ["all", "Todas"],
+              ]}
+              value={scope}
+              change={setScope}
             />
-          </View>
-          <Save
-            icon="check"
-            label="Criar pendência"
-            disabled={!title.trim()}
-            run={() =>
-              hub.request("/api/pending-items", itemResult, {
-                method: "POST",
-                body: { title, description, area, priority, assigneeUserId: user.id },
-              })
-            }
-            done={() => {
-              setTitle("");
-              setDescription("");
-              setCreating(false);
-            }}
-          />
-          <Action secondary label="Cancelar" onPress={() => setCreating(false)} />
-        </Dialog>
-      ) : null}
-
-      <Load query={list}>
-        {({ items }) => {
-          const ordered = items.toSorted((left, right) => comparePending(left, right, nowMs));
-          return ordered.length ? (
-            <View style={styles.list}>
-              {ordered.map((item) => (
-                <Section key={item.id}>
-                  <View style={styles.badgeRow}>
-                    <Text style={[styles.metaText, { color: colors.muted }]}>
-                      {areas.find(([v]) => v === item.area)?.[1] ?? item.area}
-                      {item.priority === "high" && item.status === "open"
-                        ? ""
-                        : ` · Prioridade ${(
-                            priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority
-                          ).toLocaleLowerCase("pt-BR")}`}
-                      {item.status === "done" ? " · Concluída" : ""}
-                    </Text>
-                    {item.priority === "high" && item.status === "open" ? (
-                      <Badge tone="red">Prioridade alta</Badge>
-                    ) : null}
-                    {item.status === "open" && item.dueAt && Date.parse(item.dueAt) < nowMs ? (
-                      <Badge tone="amber">Atrasada</Badge>
-                    ) : null}
-                  </View>
-                  <Text style={[styles.itemTitle, { color: colors.text }]}>{item.title}</Text>
-                  {item.description ? <Message muted>{item.description}</Message> : null}
-                  {item.dueAt ? (
-                    <Text style={[styles.metaText, { color: colors.muted }]}>
-                      Prazo: {dateTime(item.dueAt)}
-                    </Text>
-                  ) : null}
-                  <ActionRow>
-                    {item.patientId ? (
-                      <Action
-                        size="sm"
-                        variant="soft"
-                        icon="users"
-                        label="Abrir prontuário"
-                        onPress={() => {
-                          if (item.patientId) open({ name: "chart", patientId: item.patientId });
-                        }}
-                      />
-                    ) : null}
-                    {canWrite && !item.origin ? (
-                      <>
-                        <Save
-                          size="sm"
-                          variant="secondary"
-                          icon={item.status === "open" ? "check" : "rotate-ccw"}
-                          label={item.status === "open" ? "Concluir" : "Reabrir"}
-                          run={() =>
-                            hub.request("/api/pending-items/" + item.id, itemResult, {
-                              method: "PATCH",
-                              body: { status: item.status === "open" ? "done" : "open" },
-                            })
-                          }
-                        />
-                        <Save
-                          size="sm"
-                          variant="danger"
-                          icon="trash-2"
-                          label="Excluir pendência"
-                          confirm={item.title}
-                          run={() =>
-                            hub.request("/api/pending-items/" + item.id, ok, {
-                              method: "DELETE",
-                              body: { reason: "Exclusão confirmada pelo profissional" },
-                            })
-                          }
-                        />
-                      </>
-                    ) : null}
-                  </ActionRow>
-                </Section>
-              ))}
+            <View style={styles.searchRow}>
+              <View style={styles.searchFlex}>
+                <SearchField
+                  label="Buscar pendência"
+                  placeholder="Buscar…"
+                  value={search.text}
+                  onChangeText={search.setText}
+                  onSubmitEditing={search.submit}
+                />
+              </View>
+              <Action size="sm" variant="secondary" label="Buscar" onPress={search.submit} />
             </View>
-          ) : (
-            <EmptyState icon="list-todo" title="Nenhuma pendência neste filtro">
-              Crie uma nova pendência ou altere o filtro de responsabilidade.
-            </EmptyState>
-          );
-        }}
-      </Load>
+            <Choices
+              label="Estado"
+              variant="segmented"
+              values={[
+                ["open", "Em aberto"],
+                ["done", "Concluídas"],
+              ]}
+              value={status}
+              change={setStatus}
+            />
+          </Section>
+
+          {creating && canWrite ? (
+            <Dialog title="Nova pendência" onClose={() => setCreating(false)}>
+              <Field label="Título" value={title} onChangeText={setTitle} />
+              <Field
+                label="Descrição"
+                multiline
+                value={description}
+                onChangeText={setDescription}
+              />
+              <SelectField label="Área" options={areas} value={area} onChange={setArea} />
+              <View style={styles.choiceGroup}>
+                <Message strong>Prioridade</Message>
+                <Choices
+                  label="Prioridade"
+                  variant="segmented"
+                  values={priorities}
+                  value={priority}
+                  change={setPriority}
+                />
+              </View>
+              <Save
+                icon="check"
+                label="Criar pendência"
+                disabled={!title.trim()}
+                run={() =>
+                  hub.request("/api/pending-items", itemResult, {
+                    method: "POST",
+                    body: { title, description, area, priority, assigneeUserId: user.id },
+                  })
+                }
+                done={() => {
+                  setTitle("");
+                  setDescription("");
+                  setCreating(false);
+                }}
+              />
+              <Action secondary label="Cancelar" onPress={() => setCreating(false)} />
+            </Dialog>
+          ) : null}
+
+          <Load query={list}>
+            {({ items }) => {
+              const ordered = items.toSorted((left, right) => comparePending(left, right, nowMs));
+              return ordered.length ? (
+                <View style={styles.list}>
+                  {ordered.map((item) => (
+                    <Section key={item.id}>
+                      <View style={styles.badgeRow}>
+                        <Text style={[styles.metaText, { color: colors.muted }]}>
+                          {areas.find(([v]) => v === item.area)?.[1] ?? item.area}
+                          {item.priority === "high" && item.status === "open"
+                            ? ""
+                            : ` · Prioridade ${(
+                                priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority
+                              ).toLocaleLowerCase("pt-BR")}`}
+                          {item.status === "done" ? " · Concluída" : ""}
+                        </Text>
+                        {item.priority === "high" && item.status === "open" ? (
+                          <Badge tone="red">Prioridade alta</Badge>
+                        ) : null}
+                        {item.status === "open" && item.dueAt && Date.parse(item.dueAt) < nowMs ? (
+                          <Badge tone="amber">Atrasada</Badge>
+                        ) : null}
+                      </View>
+                      <Text style={[styles.itemTitle, { color: colors.text }]}>{item.title}</Text>
+                      {item.description ? <Message muted>{item.description}</Message> : null}
+                      {item.dueAt ? (
+                        <Text style={[styles.metaText, { color: colors.muted }]}>
+                          Prazo: {dateTime(item.dueAt)}
+                        </Text>
+                      ) : null}
+                      <ActionRow>
+                        {item.patientId ? (
+                          <Action
+                            size="sm"
+                            variant="soft"
+                            icon="users"
+                            label="Abrir prontuário"
+                            onPress={() => {
+                              if (item.patientId)
+                                open({ name: "chart", patientId: item.patientId });
+                            }}
+                          />
+                        ) : null}
+                        {canWrite && !item.origin ? (
+                          <>
+                            <Save
+                              size="sm"
+                              variant="secondary"
+                              icon={item.status === "open" ? "check" : "rotate-ccw"}
+                              label={item.status === "open" ? "Concluir" : "Reabrir"}
+                              run={() =>
+                                hub.request("/api/pending-items/" + item.id, itemResult, {
+                                  method: "PATCH",
+                                  body: { status: item.status === "open" ? "done" : "open" },
+                                })
+                              }
+                            />
+                            <Save
+                              size="sm"
+                              variant="danger"
+                              icon="trash-2"
+                              label="Excluir pendência"
+                              confirm={item.title}
+                              run={() =>
+                                hub.request("/api/pending-items/" + item.id, ok, {
+                                  method: "DELETE",
+                                  body: { reason: "Exclusão confirmada pelo profissional" },
+                                })
+                              }
+                            />
+                          </>
+                        ) : null}
+                      </ActionRow>
+                    </Section>
+                  ))}
+                </View>
+              ) : (
+                <EmptyState icon="list-todo" title="Nenhuma pendência neste filtro">
+                  Crie uma nova pendência ou altere o filtro de responsabilidade.
+                </EmptyState>
+              );
+            }}
+          </Load>
+        </>
+      )}
     </Screen>
   );
 }

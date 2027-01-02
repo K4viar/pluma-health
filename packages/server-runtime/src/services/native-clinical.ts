@@ -16,6 +16,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { ClinicalContext } from "../native-clinical/context";
 import { NativeAgenda } from "../native-clinical/agenda";
+import { NativeReturnRequests } from "../native-clinical/return-requests";
 import { NativeEncounters } from "../native-clinical/encounters";
 import {
   NativeEncounterDocuments,
@@ -59,6 +60,7 @@ import { examTrackingItems, NativeExamTracking } from "../native-clinical/exam-o
 export class NativeClinicalRepository {
   readonly examTracking: NativeExamTracking;
   readonly agenda: NativeAgenda;
+  readonly returnRequests: NativeReturnRequests;
   readonly encounters: NativeEncounters;
   readonly encounterDocuments: NativeEncounterDocuments;
   readonly letterheads: NativeLetterheads;
@@ -76,6 +78,7 @@ export class NativeClinicalRepository {
   ) {
     this.examTracking = new NativeExamTracking(context, sessionId);
     this.agenda = new NativeAgenda(context);
+    this.returnRequests = new NativeReturnRequests(context, this.agenda);
     this.encounters = new NativeEncounters(context);
     this.encounterDocuments = new NativeEncounterDocuments(context, this.encounters);
     this.letterheads = new NativeLetterheads(context);

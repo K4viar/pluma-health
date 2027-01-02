@@ -1,4 +1,10 @@
 import {
+  documentDeliveryListOutputSchema,
+  recordDocumentDeliveryOutputSchema,
+  type DocumentDeliveryListQuery,
+  type RecordDocumentDeliveryInput,
+} from "@pluma/contracts/clinical/document-delivery";
+import {
   documentReviewResultSchema,
   confirmDocumentReviewResultSchema,
   type PrepareDocumentReview,
@@ -38,6 +44,17 @@ import {
 import type { RpcClientNode } from "../rpc/protocol";
 
 export function createDocumentOperations(api: RpcClientNode) {
+  async function listDocumentDeliveries(query: DocumentDeliveryListQuery, signal?: AbortSignal) {
+    const response = await api.api["document-delivery"].$get({
+      query,
+      ...(signal && { signal }),
+    });
+    return Schema.decodeUnknownSync(documentDeliveryListOutputSchema)(response);
+  }
+  async function recordDocumentDelivery(input: RecordDocumentDeliveryInput) {
+    const response = await api.api["document-delivery"].$post({ json: input });
+    return Schema.decodeUnknownSync(recordDocumentDeliveryOutputSchema)(response);
+  }
   async function getDocumentOutput(input: DocumentOutputInput) {
     const result = Schema.decodeUnknownSync(documentOutputSchema)(
       await api.api["document-output"].$post({ json: input }),
@@ -149,6 +166,8 @@ export function createDocumentOperations(api: RpcClientNode) {
   }
 
   return {
+    listDocumentDeliveries,
+    recordDocumentDelivery,
     listExamTracking,
     enableExamTracking,
     updateExamTracking,

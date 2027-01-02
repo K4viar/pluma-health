@@ -96,6 +96,8 @@ const entityTypeLabels = {
   prescription: "receita",
   examOrderItem: "acompanhamento de exame",
   examRequest: "solicitação de exame",
+  documentDelivery: "entrega documental",
+  returnRequest: "solicitação de retorno",
   patientDocument: "documento do paciente",
   patientSafetyEntry: "item de segurança clínica",
   medicalCertificate: "atestado",

@@ -128,9 +128,18 @@ function keysForChangedRecord(
       return [
         keys.dashboard,
         keys.appointmentsRoot,
+        keys.returnRequestsRoot,
         keys.scheduleRoot,
         pending,
         trash,
+        ...patientKeys,
+      ];
+    case "returnRequest":
+      return [
+        keys.dashboard,
+        keys.returnRequestsRoot,
+        keys.appointmentsRoot,
+        pending,
         ...patientKeys,
       ];
     case "scheduleAvailability":
@@ -171,9 +180,11 @@ function keysForChangedRecord(
     case "notificationAlert":
       return [[...keys.workspaceRoot, "notifications"], ...patientKeys];
     case "patientExtended":
-      // Archive/restore changes the directory, automatic pending items and trash.
+      // Archive/restore changes the directory, automatic pending items, worklist and trash.
       return [
+        keys.dashboard,
         keys.patientsRoot,
+        keys.returnRequestsRoot,
         [...keys.workspaceRoot, "directory"],
         [...keys.workspaceRoot, "profile", ...(patientId ? [patientId] : [])],
         pending,
@@ -199,10 +210,28 @@ function keysForChangedRecord(
       ];
     case "encounterDocument":
       return [
+        keys.dashboard,
         keys.encounterDocumentsRoot,
         trash,
         keys.globalEncounters,
-        ...(patientId ? [keys.patient(patientId), keys.timeline(patientId)] : []),
+        ...(patientId
+          ? [keys.patient(patientId), keys.documentDeliveries(patientId), keys.timeline(patientId)]
+          : []),
+      ];
+    case "documentDelivery":
+      return [
+        keys.dashboard,
+        keys.encounterDocumentsRoot,
+        ...(patientId
+          ? [
+              keys.patient(patientId),
+              keys.documentDeliveries(patientId),
+              keys.prescriptions(patientId),
+              keys.examRequests(patientId),
+              keys.certificates(patientId),
+              keys.timeline(patientId),
+            ]
+          : []),
       ];
   }
 
@@ -220,9 +249,10 @@ function keysForChangedRecord(
         keys.activeEncounter,
       ];
     case "prescription":
-      return [patient, keys.prescriptions(patientId), timeline];
+      return [keys.dashboard, patient, keys.prescriptions(patientId), timeline];
     case "examOrderItem":
       return [
+        keys.dashboard,
         keys.examTracking(patientId),
         keys.revisions("examOrderItem", event.entityId),
         pending,
@@ -231,6 +261,7 @@ function keysForChangedRecord(
       ];
     case "examRequest":
       return [
+        keys.dashboard,
         patient,
         keys.examRequests(patientId),
         keys.examTracking(patientId),
@@ -239,14 +270,16 @@ function keysForChangedRecord(
       ];
     case "patientDocument":
       return [
+        keys.dashboard,
         patient,
         keys.patientDocuments(patientId),
+        keys.documentDeliveries(patientId),
         keys.examTracking(patientId),
         pending,
         timeline,
       ];
     case "medicalCertificate":
-      return [patient, keys.certificates(patientId), timeline];
+      return [keys.dashboard, patient, keys.certificates(patientId), timeline];
     case "patientSafetyEntry":
       return [patient, keys.patientSafety(patientId), timeline];
     case "clinicalSummary":
