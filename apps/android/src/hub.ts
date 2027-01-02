@@ -43,6 +43,7 @@ export const platform: {
   setConnection(origin: string, routesJson: string): void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
+  setSystemBars?(dark: boolean, backgroundColor: string): void;
   getSavedRoutes?(): string;
   getRoutePreference?(): string;
   setRoutePreference?(preference: "auto" | "tailscale-first" | "lan-first"): void;

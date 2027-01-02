@@ -1,5 +1,8 @@
 import { idleVoiceCaptureAtom } from "@pluma/client-runtime";
+import { consultationAllowsAi } from "@pluma/contracts/clinical/encounter";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import type { ActiveEncounterSummary } from "@pluma/contracts/realtime/encounter-api";
+import { formatCpf, formatDate } from "@pluma/shared/patient-display";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -14,6 +17,15 @@ import { useEncounterLink, useNeedsTranscription } from "./capture";
 import { formatDuration, useSyncedDuration } from "./remote-mic-bar";
 import { VoiceLevelMeter } from "./voice-meter";
 import { Skeleton } from "../../skeleton";
+
+function encounterIdentityLine(
+  item: Pick<ActiveEncounterSummary, "patientBirthDate" | "patientDocumentId">,
+): string {
+  const parts: string[] = [];
+  if (item.patientBirthDate) parts.push(`Nasc. ${formatDate(item.patientBirthDate)}`);
+  if (item.patientDocumentId) parts.push(`CPF ${formatCpf(item.patientDocumentId)}`);
+  return parts.join(" · ");
+}
 
 export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
   const { colors } = useTheme();
@@ -134,6 +146,12 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
         : "Seguindo consulta em outro celular"
       : "Consulta em andamento";
 
+  const aiBlocked = Boolean(boundEncounter && !consultationAllowsAi(boundEncounter.aiPreference));
+  const aiBlockedMessage =
+    boundEncounter?.aiPreference === "manual" || boundEncounter?.aiPreference === "declined"
+      ? "Atendimento no modo sem IA — gravação desativada para esta consulta."
+      : "Registre a escolha sobre uso de IA no prontuário para liberar a gravação.";
+
   const statusHeadline = localBusy
     ? {
         idle: "Pronto para gravar",
@@ -149,11 +167,13 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
           : link.remoteRecorder?.deviceKind === "desktop"
             ? "Gravando pelo computador"
             : "Gravando em outro celular"
-      : needsTranscription
-        ? "Configure a transcrição para usar o microfone."
-        : link.connection === "connected"
-          ? "Microfone pronto para esta consulta"
-          : "Conectando à sala da consulta…";
+      : aiBlocked
+        ? aiBlockedMessage
+        : needsTranscription
+          ? "Configure a transcrição para usar o microfone."
+          : link.connection === "connected"
+            ? "Microfone pronto para esta consulta"
+            : "Conectando à sala da consulta…";
 
   const buttonLabel = {
     idle: "Iniciar gravação",
@@ -166,7 +186,7 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
     voiceState.phase === "stopping" ||
     remoteActive ||
     (voiceState.phase === "idle" &&
-      (needsTranscription || !link.voice || link.connection !== "connected"));
+      (aiBlocked || needsTranscription || !link.voice || link.connection !== "connected"));
 
   const buttonBg =
     voiceState.phase === "recording"
@@ -237,6 +257,9 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                 </>
               )}
             </View>
+            {encounterIdentityLine(boundEncounter) ? (
+              <Message muted>{encounterIdentityLine(boundEncounter)}</Message>
+            ) : null}
             {boundEncounter.encounterTitle && boundEncounter.encounterTitle !== "Atendimento" && (
               <Message muted>{boundEncounter.encounterTitle}</Message>
             )}
@@ -292,7 +315,21 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
               </View>
               <Text style={[styles.duration, { color: colors.text }]}>{durationText}</Text>
               <Text style={[styles.statusHeadline, { color: colors.text }]}>{statusHeadline}</Text>
-              {needsTranscription && !localBusy && !remoteActive && (
+              {aiBlocked && !localBusy && !remoteActive && (
+                <Action
+                  secondary
+                  label="Registrar uso de IA no prontuário"
+                  onPress={() =>
+                    open({
+                      name: "chart",
+                      patientId: boundEncounter.patientId,
+                      encounterId: boundEncounter.encounterId,
+                      initialTab: "consultation",
+                    })
+                  }
+                />
+              )}
+              {!aiBlocked && needsTranscription && !localBusy && !remoteActive && (
                 <Action
                   secondary
                   label="Configurar transcrição"
@@ -461,12 +498,17 @@ export function MicrophoneScreen({ hub, user, open, back }: ScreenProps) {
                 ? "Aberta no computador"
                 : "Aberta no celular"
               : item.encounterTitle || "Em andamento";
+            const identity = encounterIdentityLine(item);
+            const aiHint = !consultationAllowsAi(item.aiPreference) ? "Sem IA" : "";
+            const detailParts = [identity, focusHint, aiHint, selected ? "conectada" : ""].filter(
+              Boolean,
+            );
             return (
               <Row
                 key={item.encounterId}
                 avatar={item.patientName}
                 title={item.patientName}
-                detail={selected ? `${focusHint} · conectada` : focusHint}
+                detail={detailParts.join(" · ")}
                 last={index === inProgress.length - 1}
                 onPress={
                   selected || localBusy ? undefined : () => setPinnedEncounterId(item.encounterId)

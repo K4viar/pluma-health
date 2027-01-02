@@ -111,6 +111,14 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
         preferences.edit().putString("theme", value).apply()
     }
 
+    @ReactMethod
+    fun setSystemBars(dark: Boolean, backgroundColor: String) {
+        val activity = context.currentActivity ?: return
+        activity.runOnUiThread {
+            applyPlumaSystemBars(activity, dark, backgroundColor)
+        }
+    }
+
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getSavedRoutes(): String = preferences.getString("savedRoutes", "") ?: ""
 

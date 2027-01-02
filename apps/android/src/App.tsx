@@ -806,6 +806,9 @@ function HubEntry() {
 
 function ThemedRoot() {
   const { colors, dark } = useTheme();
+  useEffect(() => {
+    platform.setSystemBars?.(dark, colors.bg);
+  }, [dark, colors.bg]);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />

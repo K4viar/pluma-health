@@ -48,6 +48,27 @@ function readInProgress(repo: NativeClinicalRepository): {
   readonly vaultId: string;
   readonly inProgress: ActiveEncounterSummary[];
 } {
+  const patientIdentity = new Map<
+    string,
+    { readonly birthDate: string | null; readonly documentId: string | null }
+  >();
+  const readPatientIdentity = (patientId: string) => {
+    const cached = patientIdentity.get(patientId);
+    if (cached) return cached;
+    try {
+      const patient = repo.context.patient(patientId);
+      const next = {
+        birthDate: patient.dateOfBirth ?? null,
+        documentId: patient.documentId ?? null,
+      };
+      patientIdentity.set(patientId, next);
+      return next;
+    } catch {
+      const empty = { birthDate: null, documentId: null };
+      patientIdentity.set(patientId, empty);
+      return empty;
+    }
+  };
   const encounters = repo.encounterDocuments
     .listGlobalEncounters({ status: "in_progress", sort: "recent" })
     .toSorted(
@@ -56,15 +77,21 @@ function readInProgress(repo: NativeClinicalRepository): {
         second.startedAt.localeCompare(first.startedAt) ||
         first.id.localeCompare(second.id),
     )
-    .map((encounter): ActiveEncounterSummary => ({
-      encounterId: UuidString.make(encounter.id),
-      patientId: UuidString.make(encounter.patientId),
-      patientName: encounter.patientName,
-      encounterTitle: encounter.title,
-      modality: encounter.modality ?? "in_person",
-      startedAt: DateTimeString.make(encounter.startedAt),
-      updatedAt: DateTimeString.make(encounter.updatedAt),
-    }));
+    .map((encounter): ActiveEncounterSummary => {
+      const identity = readPatientIdentity(encounter.patientId);
+      return {
+        encounterId: UuidString.make(encounter.id),
+        patientId: UuidString.make(encounter.patientId),
+        patientName: encounter.patientName,
+        patientBirthDate: identity.birthDate,
+        patientDocumentId: identity.documentId,
+        ...(encounter.aiPreference ? { aiPreference: encounter.aiPreference } : {}),
+        encounterTitle: encounter.title,
+        modality: encounter.modality ?? "in_person",
+        startedAt: DateTimeString.make(encounter.startedAt),
+        updatedAt: DateTimeString.make(encounter.updatedAt),
+      };
+    });
   return { vaultId: vaultAccessId(repo.context.vault), inProgress: encounters };
 }
 

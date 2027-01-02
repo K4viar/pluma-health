@@ -8,9 +8,11 @@ import { calculatorRegistry, getCalculator } from "@pluma/medcalc-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import type { Hub } from "../../hub";
 import { Skeleton } from "../../skeleton";
-import { Action, Badge, Dialog, Field, Message, Section, SelectField } from "../../ui";
+import { useTheme } from "../../theme";
+import { Action, Badge, Dialog, Divider, Field, Message, Section, SelectField } from "../../ui";
 import { DateField } from "../../date-field";
 import { Choices } from "../controls";
 
@@ -44,6 +46,7 @@ export function ClinicalReviewSection({
   currentVersion,
   variantId,
   consultativeOnly = false,
+  embedded = false,
   defaultSourceReference,
   defaultAssociatedCalculatorId,
 }: {
@@ -54,9 +57,11 @@ export function ClinicalReviewSection({
   currentVersion: string;
   variantId?: string | undefined;
   consultativeOnly?: boolean;
+  embedded?: boolean;
   defaultSourceReference?: string | undefined;
   defaultAssociatedCalculatorId?: string | undefined;
 }) {
+  const { colors } = useTheme();
   const queryClient = useQueryClient();
   const queryKey = ["clinical-reviews", hub.origin, itemKind, itemId] as const;
   const reviews = useQuery({
@@ -166,8 +171,8 @@ export function ClinicalReviewSection({
     setOpen(true);
   };
 
-  return (
-    <Section title={`Revisão clínica · v${currentVersion}`}>
+  const reviewContent = (
+    <>
       {consultativeOnly ? (
         <Message>
           Referência consultiva: permanece inelegível para emissão automática mesmo após revisão
@@ -282,6 +287,7 @@ export function ClinicalReviewSection({
             label="Referência conferida (opcional)"
             value={sourceReference}
             onChangeText={setSourceReference}
+            multiline
           />
           <Field label="Observações (opcional)" value={notes} onChangeText={setNotes} multiline />
           {save.error ? <Message error>{save.error.message}</Message> : null}
@@ -292,6 +298,25 @@ export function ClinicalReviewSection({
           />
         </Dialog>
       ) : null}
-    </Section>
+    </>
   );
+
+  if (embedded) {
+    return (
+      <View style={styles.embedded}>
+        <Divider />
+        <Text accessibilityRole="header" style={[styles.embeddedHeading, { color: colors.text }]}>
+          {`Revisão clínica · v${currentVersion}`}
+        </Text>
+        {reviewContent}
+      </View>
+    );
+  }
+
+  return <Section title={`Revisão clínica · v${currentVersion}`}>{reviewContent}</Section>;
 }
+
+const styles = StyleSheet.create({
+  embedded: { gap: 10, paddingTop: 4 },
+  embeddedHeading: { fontSize: 15, fontWeight: "700" },
+});

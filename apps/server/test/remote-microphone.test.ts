@@ -243,6 +243,9 @@ test("active encounter focus, presence, and remote mic commands sync across plat
   const active1 = Schema.decodeUnknownSync(ActiveEncounterState)(await activeRes1.json());
   expect(active1.focused?.encounterId).toBe(first.consultation.id);
   expect(active1.focused?.patientName).toBe(first.patient.fullName);
+  expect(active1.focused?.patientBirthDate).toBe(first.patient.dateOfBirth);
+  expect(active1.focused?.patientDocumentId).toBe(first.patient.documentId);
+  expect(active1.focused?.aiPreference).toBe("informed");
   expect(active1.focused?.sourceDevice).toBe("desktop");
   expect(active1.inProgress).toHaveLength(2);
   expect(active1.microphone).toBeNull();
