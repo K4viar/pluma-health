@@ -1804,7 +1804,8 @@ export function FilterChip({
   const borderColor = active ? colors.primaryBorder : colors.border;
   const fg = active ? colors.primary : tone ? colors.text : colors.muted;
   return (
-    <Pressable
+    <ScalePressable
+      scaleTo={0.96}
       accessibilityRole="button"
       accessibilityState={{ selected: active, disabled }}
       disabled={disabled}
@@ -1822,7 +1823,7 @@ export function FilterChip({
         {label}
       </Text>
       {count !== undefined ? <Text style={[styles.chipCount, { color: fg }]}>{count}</Text> : null}
-    </Pressable>
+    </ScalePressable>
   );
 }
 

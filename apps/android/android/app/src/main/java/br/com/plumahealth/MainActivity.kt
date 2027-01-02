@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.Window
 import androidx.core.view.WindowCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -23,24 +24,41 @@ internal fun isPlumaDarkTheme(context: Context): Boolean {
     }
 }
 
-@Suppress("DEPRECATION")
-internal fun applyPlumaSystemBars(activity: Activity, dark: Boolean, backgroundColorHex: String? = null) {
-    val window = activity.window ?: return
+internal fun parsePlumaBarColor(dark: Boolean, backgroundColorHex: String? = null): Int {
     val fallback = if (dark) "#0f1a15" else "#f6f3ea"
-    val color = try {
+    return try {
         Color.parseColor(backgroundColorHex ?: fallback)
     } catch (_: IllegalArgumentException) {
         Color.parseColor(fallback)
     }
-    window.decorView.setBackgroundColor(color)
-    window.statusBarColor = color
-    window.navigationBarColor = color
+}
+
+@Suppress("DEPRECATION")
+internal fun applyPlumaSystemBarsToWindow(
+    window: Window,
+    dark: Boolean,
+    backgroundColorHex: String? = null,
+    paintDecor: Boolean = true,
+) {
+    val color = parsePlumaBarColor(dark, backgroundColorHex)
+    if (paintDecor) {
+        window.decorView.setBackgroundColor(color)
+        window.statusBarColor = color
+        window.navigationBarColor = color
+    } else {
+        window.navigationBarColor = color
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         window.isNavigationBarContrastEnforced = false
     }
     val controller = WindowCompat.getInsetsController(window, window.decorView)
     controller.isAppearanceLightStatusBars = !dark
     controller.isAppearanceLightNavigationBars = !dark
+}
+
+internal fun applyPlumaSystemBars(activity: Activity, dark: Boolean, backgroundColorHex: String? = null) {
+    val window = activity.window ?: return
+    applyPlumaSystemBarsToWindow(window, dark, backgroundColorHex, paintDecor = true)
 }
 
 class MainActivity : ReactActivity() {
@@ -67,6 +85,11 @@ class MainActivity : ReactActivity() {
         receive(intent)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         super.onCreate(null)
+        applyPlumaSystemBars(this, isPlumaDarkTheme(this))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
         applyPlumaSystemBars(this, isPlumaDarkTheme(this))
     }
 }

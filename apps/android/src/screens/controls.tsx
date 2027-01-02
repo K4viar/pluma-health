@@ -1,11 +1,12 @@
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { useClinicalAlert } from "../clinical-alert";
 import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { formatUserError } from "@pluma/shared/errors";
 import { formatDateTime } from "@pluma/shared/patient-display";
 import { Icon, type IconName } from "../icons";
+import { ScalePressable } from "../motion";
 import { useTheme } from "../theme";
 import { type ActivityKind } from "../activity";
 import { FeedbackSlot, useSuccessNotice } from "../feedback";
@@ -237,7 +238,8 @@ function RowLayout({
     ? undefined
     : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border };
   return onPress ? (
-    <Pressable
+    <ScalePressable
+      scaleTo={0.985}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
@@ -248,7 +250,7 @@ function RowLayout({
       ]}
     >
       {body}
-    </Pressable>
+    </ScalePressable>
   ) : (
     <View style={[styles.row, borderStyle]}>{body}</View>
   );
