@@ -13,7 +13,15 @@ import { AppError } from "@pluma/shared/errors";
 import { clinicalRevisionListQuerySchema } from "@pluma/contracts/revision";
 import { registerNativeReferenceRoutes } from "./native-reference-routes";
 import { documentOutputInputSchema } from "@pluma/contracts/clinical/document-review";
-import { recordDocumentDeliveryOutputSchema } from "@pluma/contracts/clinical/document-delivery";
+import {
+  documentDeliveryListOutputSchema,
+  recordDocumentDeliveryOutputSchema,
+} from "@pluma/contracts/clinical/document-delivery";
+import {
+  returnRequestListOutputSchema,
+  returnRequestOutputSchema,
+  scheduleReturnRequestOutputSchema,
+} from "@pluma/contracts/clinical/return-request";
 import { readDocumentOutput } from "@pluma/server-runtime/document-review";
 
 export type NativeClinicalRunner = <A>(
@@ -52,10 +60,54 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
       "Cache-Control": "no-store",
     });
   });
+  app.get("/api/document-delivery", async (c) => {
+    const deliveries = await run(c, "records:read", (r) => r.documents.listDeliveries(query(c)));
+    return c.json(Schema.encodeSync(documentDeliveryListOutputSchema)({ deliveries }), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
   app.post("/api/document-delivery", async (c) => {
     const body: unknown = await c.req.json();
     const result = await run(c, "clinical:write", (r) => r.documents.recordDelivery(body));
     return c.json(Schema.encodeSync(recordDocumentDeliveryOutputSchema)(result), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
+  app.get("/api/return-requests", async (c) => {
+    const returnRequests = await run(c, "records:read", (r) => r.returnRequests.list(query(c)));
+    return c.json(Schema.encodeSync(returnRequestListOutputSchema)({ returnRequests }), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
+  app.post("/api/return-requests", async (c) => {
+    const body: unknown = await c.req.json();
+    const returnRequest = await run(c, "clinical:write", (r) => r.returnRequests.create(body));
+    return c.json(Schema.encodeSync(returnRequestOutputSchema)({ returnRequest }), 201, {
+      "Cache-Control": "no-store",
+    });
+  });
+  app.patch("/api/return-requests/:id", async (c) => {
+    const body: unknown = await c.req.json();
+    const returnRequest = await run(c, "clinical:write", (r) =>
+      r.returnRequests.update(id(c), body),
+    );
+    return c.json(Schema.encodeSync(returnRequestOutputSchema)({ returnRequest }), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
+  app.post("/api/return-requests/:id/schedule", async (c) => {
+    const body: unknown = await c.req.json();
+    const result = await run(c, "clinical:write", (r) => r.returnRequests.schedule(id(c), body));
+    return c.json(Schema.encodeSync(scheduleReturnRequestOutputSchema)(result), 200, {
+      "Cache-Control": "no-store",
+    });
+  });
+  app.post("/api/return-requests/:id/cancel", async (c) => {
+    const body: unknown = await c.req.json();
+    const returnRequest = await run(c, "clinical:write", (r) =>
+      r.returnRequests.cancel(id(c), body),
+    );
+    return c.json(Schema.encodeSync(returnRequestOutputSchema)({ returnRequest }), 200, {
       "Cache-Control": "no-store",
     });
   });

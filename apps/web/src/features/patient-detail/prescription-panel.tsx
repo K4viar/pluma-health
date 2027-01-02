@@ -1019,6 +1019,9 @@ export function PrescriptionPanel({
                     <DocumentDeliveryToggle
                       documentType="prescription"
                       documentId={prescription.id}
+                      patientId={prescription.patientId}
+                      sourceHead={prescription.sourceHead}
+                      issue={prescription.issue}
                       deliveredAt={prescription.deliveredAt}
                       canWrite={canWrite}
                       onUpdated={onSaved}

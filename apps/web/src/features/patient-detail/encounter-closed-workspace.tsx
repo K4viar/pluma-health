@@ -278,6 +278,9 @@ function encounterClinicalItems(
               <DocumentDeliveryToggle
                 documentType="encounterDocument"
                 documentId={document.id}
+                patientId={document.patientId}
+                sourceHead={document.sourceHead}
+                issue={document.issue}
                 deliveredAt={document.deliveredAt}
                 canWrite={canWrite}
                 onUpdated={onDocumentsUpdated}

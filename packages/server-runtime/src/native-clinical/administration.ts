@@ -33,7 +33,9 @@ import { Schema } from "effect";
 import { isNativePairingType } from "@pluma/clinical-facts/pairing";
 import { NativePairingEventSchema } from "@pluma/contracts/native-pairing";
 import { StreamResolutionType } from "@pluma/vault-store";
+import { countUndeliveredDocuments } from "./documents";
 import { examTrackingPending } from "./exam-order-tracking";
+import { countPendingReturnRequests } from "./return-requests";
 
 const readAuditEventTypes = new Set([
   "ClinicalDataAccessed.v1",
@@ -74,6 +76,8 @@ const auditEntityLabels: Partial<Record<AuditEvent["entityType"], string>> = {
   prescription: "receita",
   examRequest: "pedido de exame",
   examOrderItem: "item de exame",
+  documentDelivery: "entrega documental",
+  returnRequest: "solicitação de retorno",
   patientDocument: "anexo do paciente",
   patientSafetyEntry: "segurança clínica",
   medicalCertificate: "atestado",
@@ -223,43 +227,20 @@ export class NativeAdministration {
     const openEncounters = activeConsultations.filter(
       ({ entity }) => entity.status === "in_progress",
     ).length;
-    const deliverable = (entity: {
-      patientId: string;
-      deliveredAt?: string | null | undefined;
-      issue?: { mode: string } | undefined;
-    }) =>
-      isActivePatient(entity.patientId) &&
-      entity.issue?.mode !== "clinical_record" &&
-      !entity.deliveredAt;
-    const undeliveredDocuments =
-      this.context.list("prescription").filter(({ entity }) => deliverable(entity)).length +
-      this.context.list("examRequest").filter(({ entity }) => deliverable(entity)).length +
-      this.context.list("medicalCertificate").filter(({ entity }) => deliverable(entity)).length +
-      this.context
-        .list("encounterDocument")
-        .filter(
-          ({ entity }) =>
-            deliverable(entity) &&
-            activeConsultationIds.has(entity.consultationId) &&
-            Boolean(entity.certification),
-        ).length;
+    const undeliveredDocuments = countUndeliveredDocuments(
+      this.context,
+      archivedPatients,
+      activeConsultationIds,
+    );
     const pendingExams = examTrackingPending(this.context).filter(
       (item) => item.status === "open" && isActivePatient(item.patientId),
     ).length;
-    const openPendingItems = this.context
-      .list("pendingItem")
-      .filter(({ entity }) => entity.status === "open" && isActivePatient(entity.patientId)).length;
-    const futureReturnAppointments = allAppointments.filter(
-      (appointment) =>
-        appointment.status === "scheduled" &&
-        Date.parse(appointment.startsAt) >= nowMs &&
-        /\bretorno\b/iu.test(appointment.reason),
-    ).length;
+    const pendingReturns = countPendingReturnRequests(this.context, archivedPatients);
     const worklist = {
       openEncounters,
       undeliveredDocuments,
       pendingExams,
-      pendingReturns: openPendingItems + futureReturnAppointments,
+      pendingReturns,
     };
     if (view === "queue")
       return Schema.decodeUnknownSync(dashboardQueueOutputSchema)({

@@ -430,6 +430,9 @@ export function CertificatePanel({
                     <DocumentDeliveryToggle
                       documentType="medicalCertificate"
                       documentId={certificate.id}
+                      patientId={certificate.patientId}
+                      sourceHead={certificate.sourceHead}
+                      issue={certificate.issue}
                       deliveredAt={certificate.deliveredAt}
                       canWrite={canWrite}
                       onUpdated={onSaved}

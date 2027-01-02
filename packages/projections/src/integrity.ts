@@ -315,6 +315,7 @@ function referenceValidator(vault: Vault) {
         const source = historical(e.kind, e.id, e.sourceHead);
         if (
           "documentType" in source &&
+          "mimeType" in source &&
           (source.signedPdf ||
             source.mimeType === "application/pkcs7-signature" ||
             !["exam_result", "report", "image"].includes(source.documentType))

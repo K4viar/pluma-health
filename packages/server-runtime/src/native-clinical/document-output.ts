@@ -141,7 +141,7 @@ export function buildDocumentRenderModel(
   return { title, documentDate, identity, mode, sections: documentPurposeSections(content) };
 }
 
-function approvedModel(context: ClinicalContext, record: ReviewedRecord) {
+export function approvedModel(context: ClinicalContext, record: ReviewedRecord) {
   const issue = record.entity.issue;
   const content = documentContent(record);
   if (

@@ -6,6 +6,9 @@ import type {
 import type { Letterhead } from "@pluma/contracts/clinical/encounter-documents";
 import { SignedPdfActions } from "./signed-pdf-actions";
 import { VidaasSigningPanel } from "./vidaas-signing-panel";
+import { DocumentDeliveryToggle } from "./patient-detail/record-list";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { getSession } from "../lib/api";
 import { keyedJsonItems, PlumaMark } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
@@ -97,6 +100,8 @@ function printWithGrant(output: ApprovedOutput, setGrant: (grant: ApprovedOutput
 
 function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; epoch: number }) {
   const sourceKind = kind === "certificate" ? "medicalCertificate" : kind;
+  const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+  const canWrite = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
   const sourceQuery = useQuery({
     queryKey: queryKeys.print(kind, id),
     queryFn: () => readSource(kind, id),
@@ -248,9 +253,28 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
               </Button>
               <p className="text-sm text-clinical-muted">
                 Confira a versão e obtenha a assinatura manuscrita do profissional identificado. A
-                impressão não constitui assinatura digital.
+                impressão não constitui assinatura digital nem confirma entrega ao paciente.
               </p>
               {print.error && <p role="alert">{print.error.message}</p>}
+            </Panel>
+          )}
+          {ready && source && source.issue && source.issue.mode !== "clinical_record" && (
+            <Panel className="grid gap-2">
+              <h2 className="font-semibold">Entrega ao paciente</h2>
+              <p className="text-xs text-clinical-muted">
+                Imprimir, baixar ou copiar o documento não registra entrega. Confirme abaixo apenas
+                após entregar efetivamente ao paciente.
+              </p>
+              <DocumentDeliveryToggle
+                documentType={sourceKind}
+                documentId={source.id}
+                patientId={source.patientId}
+                sourceHead={source.sourceHead}
+                issue={source.issue}
+                deliveredAt={source.deliveredAt}
+                canWrite={canWrite}
+                onUpdated={() => sourceQuery.refetch()}
+              />
             </Panel>
           )}
           {!archives.isError &&

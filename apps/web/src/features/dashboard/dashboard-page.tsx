@@ -156,14 +156,15 @@ export function DashboardPage() {
             </span>
           </Link>
           <Link
-            to="/agenda"
+            to="/pending"
+            search={{ tab: "returns" }}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 py-1 font-medium text-clinical-text hover:bg-clinical-surface-subtle focus-visible:outline-2 focus-visible:outline-clinical-primary"
           >
             <span className="font-semibold tabular-nums text-clinical-primary">
               {worklist.pendingReturns}
             </span>
             <span className="text-clinical-muted">
-              {worklist.pendingReturns === 1 ? "retorno/pendência" : "retornos/pendências"}
+              {worklist.pendingReturns === 1 ? "retorno pendente" : "retornos pendentes"}
             </span>
           </Link>
         </nav>

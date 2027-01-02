@@ -285,9 +285,9 @@ const changedQueries: Partial<
   Record<Extract<PlumaServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
 > = {
   patient: ["dashboard", "patients", "match", "menu-patients", "waiting-patient"],
-  patientExtended: ["patients", "pending", "trash"],
+  patientExtended: ["dashboard", "patients", "pending", "return-requests", "trash"],
   patientGroup: ["patient-groups", "patients"],
-  appointment: ["agenda", "dashboard", "schedule-slots"],
+  appointment: ["agenda", "dashboard", "return-requests", "schedule-slots"],
   consultation: ["encounters", "dashboard", "agenda", "active-encounter"],
   waitlistEntry: ["waitlist"],
   clinicService: ["services", "schedule-slots"],
@@ -303,10 +303,15 @@ const changedQueries: Partial<
   clinicalLibraryReview: ["library", "clinical-reviews"],
   assistantThread: ["threads", "thread"],
   pendingItem: ["pending"],
-  examOrderItem: ["pending"],
+  examOrderItem: ["dashboard", "pending"],
   labResult: ["pending"],
-  patientDocument: ["pending"],
-  examRequest: ["pending"],
+  patientDocument: ["dashboard", "document-deliveries", "pending"],
+  prescription: ["dashboard", "document-deliveries"],
+  examRequest: ["dashboard", "document-deliveries", "pending"],
+  medicalCertificate: ["dashboard", "document-deliveries"],
+  encounterDocument: ["dashboard", "document-deliveries"],
+  documentDelivery: ["dashboard", "document-deliveries"],
+  returnRequest: ["dashboard", "return-requests", "agenda", "pending"],
   notificationAlert: ["notifications"],
   notificationPreferences: ["notification-preferences"],
   apiKey: ["api-keys"],
@@ -339,7 +344,7 @@ function Page({ route, ...props }: ScreenProps & { route: Route }) {
     case "assistant":
       return <Assistant {...props} {...route} />;
     case "pending":
-      return <Pending {...props} />;
+      return <Pending {...props} {...(route.tab ? { initialTab: route.tab } : {})} />;
     case "library":
       return <Library {...props} />;
     case "alerts":

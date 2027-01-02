@@ -19,6 +19,7 @@ import { useDebouncedValue } from "../../lib/use-debounced-value";
 
 import { areas, priorities, NewPending } from "./new-pending";
 import { sortPendingItems } from "./pending-order";
+import { ReturnRequestsPanel } from "../returns/return-requests-panel";
 
 const scopes = [
   ["mine", "Minhas"],
@@ -36,9 +37,16 @@ function overdueLabel(item: PendingItem): string | null {
   return `Vencida há ${days} ${days === 1 ? "dia" : "dias"}`;
 }
 
-export function PendingPage({ patientId }: { patientId?: string | undefined } = {}) {
+export function PendingPage({
+  patientId,
+  initialTab,
+}: {
+  patientId?: string | undefined;
+  initialTab?: "pending" | "returns" | undefined;
+} = {}) {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [section, setSection] = useState<"pending" | "returns">(initialTab ?? "pending");
   const [scope, setScope] = useState<PendingScope>(patientId ? "all" : "mine");
   const [status, setStatus] = useState<PendingItem["status"]>("open");
   const [search, setSearch] = useState("");
@@ -159,15 +167,38 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-serif text-2xl leading-tight font-normal tracking-[-0.025em] text-clinical-text md:text-[26px]">
-            Pendências
+            {section === "returns" ? "Retornos solicitados" : "Pendências"}
           </h1>
         </div>
-        {canWrite && (!patientId || patient.isSuccess) && (
-          <Button onClick={() => setCreating(true)}>
-            <Plus size={17} />
-            Nova pendência
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="inline-flex rounded-lg border border-clinical-border p-0.5"
+            aria-label="Tipo de fila"
+          >
+            <button
+              type="button"
+              aria-pressed={section === "pending"}
+              onClick={() => setSection("pending")}
+              className="min-h-9 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary aria-pressed:bg-clinical-primary aria-pressed:text-clinical-primary-foreground"
+            >
+              Pendências
+            </button>
+            <button
+              type="button"
+              aria-pressed={section === "returns"}
+              onClick={() => setSection("returns")}
+              className="min-h-9 rounded-md px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary aria-pressed:bg-clinical-primary aria-pressed:text-clinical-primary-foreground"
+            >
+              Retornos solicitados
+            </button>
+          </div>
+          {section === "pending" && canWrite && (!patientId || patient.isSuccess) && (
+            <Button onClick={() => setCreating(true)}>
+              <Plus size={17} />
+              Nova pendência
+            </Button>
+          )}
+        </div>
       </header>
       {patientId ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -187,182 +218,192 @@ export function PendingPage({ patientId }: { patientId?: string | undefined } = 
           </Link>
         </div>
       ) : null}
-      <section className="grid gap-4 rounded-2xl border border-clinical-border bg-clinical-surface p-4">
-        <div className="flex flex-wrap gap-2" aria-label="Escopo das pendências">
-          {scopes.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={scope === value}
-              onClick={() => {
-                setScope(value);
-                void client.invalidateQueries({
-                  queryKey: workspaceKey("pending", value, "open", patientId ?? null),
-                });
-              }}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-clinical-border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary aria-pressed:bg-clinical-primary aria-pressed:text-clinical-primary-foreground"
-            >
-              {label}
-              <span className="rounded-full bg-clinical-bg/20 px-1.5 py-0.5 text-xs tabular-nums">
-                {tabQueries[value].data ? (
-                  <>
-                    <RollingNumber value={tabQueries[value].data.items.length} /> em aberto
-                  </>
-                ) : (
-                  "– em aberto"
-                )}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
-          <Input
-            aria-label="Buscar por tipo, paciente ou motivo"
-            placeholder="Buscar por tipo, paciente ou motivo"
-            value={search}
-            maxLength={120}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <Select
-            aria-label="Situação da pendência"
-            value={status}
-            onChange={(event) => setStatus(event.target.value === "done" ? "done" : "open")}
-          >
-            <option value="open">Em aberto</option>
-            <option value="done">Concluídas</option>
-          </Select>
-        </div>
-      </section>
-      <ErrorNotice
-        error={update.error}
-        message="Não foi possível atualizar a pendência. Ela continua como estava; tente novamente."
-      />
-      <ErrorNotice
-        error={list.error}
-        message="Não foi possível carregar as pendências."
-        onRetry={() => void list.refetch()}
-      />
-      <div className="flex min-h-5 items-center justify-end">
-        {list.isFetching && list.data ? (
-          <output className="text-xs text-clinical-muted">Atualizando pendências…</output>
-        ) : null}
-      </div>
-      {list.isPending && !list.data ? (
-        <RowsSkeleton label="Carregando pendências" rows={5} rowClassName="min-h-28" />
-      ) : !list.error && !list.data?.items.length ? (
-        <EmptyState>Nenhuma pendência encontrada.</EmptyState>
-      ) : null}
-      <ul className="grid gap-2">
-        {sortedItems.map((item) => {
-          const itemPatientId = item.patientId;
-          return (
-            <ClickableItem
-              as="li"
-              key={item.id}
-              className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4"
-              onActivate={
-                itemPatientId
-                  ? () =>
-                      void navigate({
-                        to: "/patients/$patientId",
-                        params: { patientId: itemPatientId },
-                      })
-                  : undefined
-              }
-            >
-              <div className="min-w-0 flex-1">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  {item.priority === "high" ? (
-                    <Badge tone="red">Prioridade alta</Badge>
-                  ) : (
-                    <span className="text-xs text-clinical-muted">
-                      Prioridade {priorities[item.priority].toLocaleLowerCase("pt-BR")}
-                    </span>
-                  )}
-                  {overdueLabel(item) ? <Badge tone="red">{overdueLabel(item)}</Badge> : null}
-                  <span className="text-xs text-clinical-muted">{areas[item.area]}</span>
-                </div>
-                <h2 className="break-words font-semibold">{item.title}</h2>
-                {item.description && (
-                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-clinical-muted">
-                    {item.description}
-                  </p>
-                )}
-                {item.dueAt && (
-                  <p
-                    className={`mt-1 text-sm ${overdueLabel(item) ? "font-medium text-clinical-danger-ink" : "text-clinical-muted"}`}
-                  >
-                    Prazo:{" "}
-                    {new Date(item.dueAt).toLocaleString("pt-BR", {
-                      day: "2-digit",
-                      month: "2-digit",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </p>
-                )}
-                {item.origin && (
-                  <p className="mt-1 text-sm text-clinical-muted">
-                    Exame solicitado — acompanhamento no prontuário, em Exames.
-                  </p>
-                )}
-                {item.patientId && (
-                  <Link
-                    className="mt-1 inline-flex min-h-10 items-center text-sm text-clinical-primary underline"
-                    to="/patients/$patientId"
-                    params={{ patientId: item.patientId }}
-                  >
-                    Abrir prontuário
-                  </Link>
-                )}
-              </div>
-              {canWrite && !item.origin && (
-                <div className="flex flex-wrap items-center gap-1">
-                  <Button
-                    variant="secondary"
-                    disabled={update.isPending}
-                    onClick={() => update.mutate({ item, action: "toggle" })}
-                  >
-                    {item.status === "done" ? (
+      {section === "returns" ? (
+        <ReturnRequestsPanel
+          patientId={patientId}
+          patientName={patient.data?.patient.fullName}
+          canWrite={canWrite}
+        />
+      ) : (
+        <>
+          <section className="grid gap-4 rounded-2xl border border-clinical-border bg-clinical-surface p-4">
+            <div className="flex flex-wrap gap-2" aria-label="Escopo das pendências">
+              {scopes.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={scope === value}
+                  onClick={() => {
+                    setScope(value);
+                    void client.invalidateQueries({
+                      queryKey: workspaceKey("pending", value, "open", patientId ?? null),
+                    });
+                  }}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-clinical-border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-clinical-primary aria-pressed:bg-clinical-primary aria-pressed:text-clinical-primary-foreground"
+                >
+                  {label}
+                  <span className="rounded-full bg-clinical-bg/20 px-1.5 py-0.5 text-xs tabular-nums">
+                    {tabQueries[value].data ? (
                       <>
-                        <Undo2 size={16} />
-                        Reabrir
+                        <RollingNumber value={tabQueries[value].data.items.length} /> em aberto
                       </>
                     ) : (
-                      <>
-                        <Check size={16} />
-                        Concluir
-                      </>
+                      "– em aberto"
                     )}
-                  </Button>
-                  {/* Rare/destructive action in the overflow menu (D-23):
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
+              <Input
+                aria-label="Buscar por tipo, paciente ou motivo"
+                placeholder="Buscar por tipo, paciente ou motivo"
+                value={search}
+                maxLength={120}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <Select
+                aria-label="Situação da pendência"
+                value={status}
+                onChange={(event) => setStatus(event.target.value === "done" ? "done" : "open")}
+              >
+                <option value="open">Em aberto</option>
+                <option value="done">Concluídas</option>
+              </Select>
+            </div>
+          </section>
+          <ErrorNotice
+            error={update.error}
+            message="Não foi possível atualizar a pendência. Ela continua como estava; tente novamente."
+          />
+          <ErrorNotice
+            error={list.error}
+            message="Não foi possível carregar as pendências."
+            onRetry={() => void list.refetch()}
+          />
+          <div className="flex min-h-5 items-center justify-end">
+            {list.isFetching && list.data ? (
+              <output className="text-xs text-clinical-muted">Atualizando pendências…</output>
+            ) : null}
+          </div>
+          {list.isPending && !list.data ? (
+            <RowsSkeleton label="Carregando pendências" rows={5} rowClassName="min-h-28" />
+          ) : !list.error && !list.data?.items.length ? (
+            <EmptyState>Nenhuma pendência encontrada.</EmptyState>
+          ) : null}
+          <ul className="grid gap-2">
+            {sortedItems.map((item) => {
+              const itemPatientId = item.patientId;
+              return (
+                <ClickableItem
+                  as="li"
+                  key={item.id}
+                  className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-clinical-border bg-clinical-surface p-4"
+                  onActivate={
+                    itemPatientId
+                      ? () =>
+                          void navigate({
+                            to: "/patients/$patientId",
+                            params: { patientId: itemPatientId },
+                          })
+                      : undefined
+                  }
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      {item.priority === "high" ? (
+                        <Badge tone="red">Prioridade alta</Badge>
+                      ) : (
+                        <span className="text-xs text-clinical-muted">
+                          Prioridade {priorities[item.priority].toLocaleLowerCase("pt-BR")}
+                        </span>
+                      )}
+                      {overdueLabel(item) ? <Badge tone="red">{overdueLabel(item)}</Badge> : null}
+                      <span className="text-xs text-clinical-muted">{areas[item.area]}</span>
+                    </div>
+                    <h2 className="break-words font-semibold">{item.title}</h2>
+                    {item.description && (
+                      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-clinical-muted">
+                        {item.description}
+                      </p>
+                    )}
+                    {item.dueAt && (
+                      <p
+                        className={`mt-1 text-sm ${overdueLabel(item) ? "font-medium text-clinical-danger-ink" : "text-clinical-muted"}`}
+                      >
+                        Prazo:{" "}
+                        {new Date(item.dueAt).toLocaleString("pt-BR", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    )}
+                    {item.origin && (
+                      <p className="mt-1 text-sm text-clinical-muted">
+                        Exame solicitado — acompanhamento no prontuário, em Exames.
+                      </p>
+                    )}
+                    {item.patientId && (
+                      <Link
+                        className="mt-1 inline-flex min-h-10 items-center text-sm text-clinical-primary underline"
+                        to="/patients/$patientId"
+                        params={{ patientId: item.patientId }}
+                      >
+                        Abrir prontuário
+                      </Link>
+                    )}
+                  </div>
+                  {canWrite && !item.origin && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Button
+                        variant="secondary"
+                        disabled={update.isPending}
+                        onClick={() => update.mutate({ item, action: "toggle" })}
+                      >
+                        {item.status === "done" ? (
+                          <>
+                            <Undo2 size={16} />
+                            Reabrir
+                          </>
+                        ) : (
+                          <>
+                            <Check size={16} />
+                            Concluir
+                          </>
+                        )}
+                      </Button>
+                      {/* Rare/destructive action in the overflow menu (D-23):
                       Concluir stays inline and delimited; trashing needs
                       two deliberate steps and keeps its Desfazer toast. */}
-                  <DropdownMenu
-                    label={`Mais ações da pendência ${item.title}`}
-                    align="end"
-                    trigger={<Ellipsis size={19} aria-hidden="true" />}
-                    triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
-                  >
-                    <DropdownMenuItem
-                      disabled={update.isPending}
-                      onClick={() => update.mutate({ item, action: "trash" })}
-                    >
-                      Enviar para a lixeira
-                    </DropdownMenuItem>
-                  </DropdownMenu>
-                </div>
-              )}
-            </ClickableItem>
-          );
-        })}
-      </ul>
-      {canWrite && creating && (!patientId || patient.isSuccess) && (
-        <NewPending
-          patient={patientId ? patient.data?.patient : undefined}
-          onClose={() => setCreating(false)}
-        />
+                      <DropdownMenu
+                        label={`Mais ações da pendência ${item.title}`}
+                        align="end"
+                        trigger={<Ellipsis size={19} aria-hidden="true" />}
+                        triggerClassName="grid size-10 place-items-center border border-clinical-border-strong bg-clinical-surface hover:bg-clinical-surface-subtle lg:size-8"
+                      >
+                        <DropdownMenuItem
+                          disabled={update.isPending}
+                          onClick={() => update.mutate({ item, action: "trash" })}
+                        >
+                          Enviar para a lixeira
+                        </DropdownMenuItem>
+                      </DropdownMenu>
+                    </div>
+                  )}
+                </ClickableItem>
+              );
+            })}
+          </ul>
+          {canWrite && creating && (!patientId || patient.isSuccess) && (
+            <NewPending
+              patient={patientId ? patient.data?.patient : undefined}
+              onClose={() => setCreating(false)}
+            />
+          )}
+        </>
       )}
     </div>
   );

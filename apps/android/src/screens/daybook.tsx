@@ -310,10 +310,10 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                       onPress={() => open({ name: "pending" })}
                     />
                     <FilterChip
-                      label="Retornos/pendências"
+                      label="Retornos pendentes"
                       count={worklist.pendingReturns}
                       active={false}
-                      onPress={() => open({ name: "agenda" })}
+                      onPress={() => open({ name: "pending", tab: "returns" })}
                     />
                   </View>
                 </Section>

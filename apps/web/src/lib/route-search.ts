@@ -54,7 +54,10 @@ const librarySearchSchema = Schema.Struct({
   new: optionalSearchField(Schema.Literals(["document-template", "knowledge-base"])),
 });
 
-const pendingSearchSchema = Schema.Struct({ patientId: idParam });
+const pendingSearchSchema = Schema.Struct({
+  patientId: idParam,
+  tab: optionalSearchField(Schema.Literals(["pending", "returns"])),
+});
 const patientsSearchSchema = Schema.Struct({ new: flagParam });
 const settingsSearchSchema = Schema.Struct({
   resource: Schema.optionalKey(

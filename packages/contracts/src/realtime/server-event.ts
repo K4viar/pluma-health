@@ -33,6 +33,8 @@ const recordChangedEntitySchema = Schema.Literals([
   "prescription",
   "examOrderItem",
   "examRequest",
+  "documentDelivery",
+  "returnRequest",
   "patientDocument",
   "medicalCertificate",
   "patientSafetyEntry",

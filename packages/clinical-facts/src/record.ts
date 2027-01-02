@@ -11,6 +11,8 @@ import {
 import { clinicalSummarySchema, vitalSignsSchema } from "@pluma/contracts/clinical-summary";
 import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import { prescriptionSchema } from "@pluma/contracts/prescription";
+import { documentDeliveryRecordSchema } from "@pluma/contracts/clinical/document-delivery";
+import { returnRequestSchema } from "@pluma/contracts/clinical/return-request";
 import { examOrderItemSchema } from "@pluma/contracts/clinical/exam-order-tracking";
 import { examRequestSchema } from "@pluma/contracts/exam-request";
 import { AudioArchiveGovernance, patientDocumentSchema } from "@pluma/contracts/patient-document";
@@ -353,6 +355,21 @@ export const clinicalRecordDefinitions = {
     ["ExamOrderItemStarted.v1", "ExamOrderItemUpdated.v1"],
     { strict: true },
   ),
+  documentDelivery: recordDefinition(
+    documentDeliveryRecordSchema,
+    ["DocumentDeliveryConfirmed.v1", "DocumentDeliveryWithdrawn.v1"],
+    { strict: true },
+  ),
+  returnRequest: recordDefinition(
+    returnRequestSchema,
+    [
+      "ReturnRequestCreated.v1",
+      "ReturnRequestUpdated.v1",
+      "ReturnRequestScheduled.v1",
+      "ReturnRequestCancelled.v1",
+    ],
+    { strict: true },
+  ),
   examRequest: recordDefinition(examRequestSchema, [
     "ExamRequestCreated.v1",
     "ExamRequestUpdated.v1",
@@ -479,9 +496,26 @@ export function prepareClinicalRecord<K extends ClinicalRecordKind>(
   const type = input.type ?? (input.previous ? (events[1] ?? events[0]) : events[0]);
   validateScribeRecord(input.kind, entity, input.previous, actor.id, type);
   validateExamTracking(entity, input.previous, actor.id, type);
+  validateDocumentDelivery(
+    input.kind,
+    entity,
+    input.previous,
+    actor,
+    type,
+    input.tombstone ?? false,
+  );
+  validateReturnRequest(
+    input.kind,
+    entity,
+    input.previous,
+    actor.id,
+    type,
+    input.tombstone ?? false,
+  );
   validateVitalsCorrection(entity, input.previous, type, input.reason);
   validateArchiveGovernance(entity, actor, input.previous, type);
   validateDocumentApproval(
+    input.kind,
     entity,
     actor,
     input.previous,
@@ -547,9 +581,26 @@ export function reduceClinicalRecord(
       );
     validateScribeRecord(payload.kind, entity, previous, payload.actor.id, fact.content.type);
     validateExamTracking(entity, previous, payload.actor.id, fact.content.type);
+    validateDocumentDelivery(
+      payload.kind,
+      entity,
+      previous,
+      payload.actor,
+      fact.content.type,
+      payload.tombstone,
+    );
+    validateReturnRequest(
+      payload.kind,
+      entity,
+      previous,
+      payload.actor.id,
+      fact.content.type,
+      payload.tombstone,
+    );
     validateVitalsCorrection(entity, previous, fact.content.type, payload.reason);
     validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
     validateDocumentApproval(
+      payload.kind,
       entity,
       payload.actor,
       previous,
@@ -664,6 +715,7 @@ function validateDeliveryUpdate(
 }
 
 function validateDocumentApproval(
+  kind: ClinicalRecordKind,
   entity: ClinicalEntity,
   actor: NativeActor,
   previous: ClinicalRecord | null,
@@ -671,6 +723,7 @@ function validateDocumentApproval(
   reason: string,
   tombstone: boolean,
 ): void {
+  if (kind === "documentDelivery") return;
   if (validateDeliveryUpdate(entity, previous, type, tombstone)) return;
   if ("sourceHead" in entity && entity.sourceHead !== undefined)
     throw new ClinicalFactError("invalid-fact");
@@ -1126,4 +1179,135 @@ function validateScribeRecord(
     )
   )
     throw new ClinicalFactError("invalid-fact");
+}
+
+const equivalentDeliveryRecord = Schema.toEquivalence(documentDeliveryRecordSchema);
+
+function validateDocumentDelivery(
+  kind: ClinicalRecordKind,
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actor: NativeActor,
+  eventType: string,
+  tombstone: boolean,
+): void {
+  if (kind !== "documentDelivery") return;
+  if (tombstone || !("issueReviewDigest" in entity) || !("confirmedAt" in entity))
+    throw new ClinicalFactError("invalid-fact");
+  if (!previous) {
+    if (
+      eventType !== "DocumentDeliveryConfirmed.v1" ||
+      entity.status !== "confirmed" ||
+      entity.withdrawal !== null ||
+      entity.confirmedByUserId !== actor.id ||
+      entity.confirmedAt !== entity.createdAt ||
+      entity.confirmedAt !== entity.updatedAt
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  const prior = previous.entity;
+  if (
+    eventType !== "DocumentDeliveryWithdrawn.v1" ||
+    previous.deleted ||
+    !("issueReviewDigest" in prior) ||
+    !("confirmedAt" in prior) ||
+    prior.status !== "confirmed" ||
+    entity.status !== "withdrawn" ||
+    entity.withdrawal === null ||
+    entity.withdrawal.withdrawnByUserId !== actor.id ||
+    entity.withdrawal.withdrawnAt !== entity.updatedAt ||
+    Date.parse(entity.updatedAt) <= Date.parse(prior.updatedAt) ||
+    !equivalentDeliveryRecord(
+      {
+        ...prior,
+        status: "withdrawn",
+        withdrawal: entity.withdrawal,
+        updatedAt: entity.updatedAt,
+      },
+      entity,
+    )
+  )
+    throw new ClinicalFactError("invalid-fact");
+}
+
+function validateReturnRequest(
+  kind: ClinicalRecordKind,
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actorId: string,
+  eventType: string,
+  tombstone: boolean,
+): void {
+  if (kind !== "returnRequest") return;
+  if (tombstone || !("consultationSourceHead" in entity) || !("windowDays" in entity))
+    throw new ClinicalFactError("invalid-fact");
+  if (!previous) {
+    if (
+      eventType !== "ReturnRequestCreated.v1" ||
+      entity.status !== "requested" ||
+      entity.appointmentId !== null ||
+      entity.cancelledAt !== null ||
+      entity.cancelledByUserId !== null ||
+      entity.cancellationReason !== null ||
+      entity.createdByUserId !== actorId ||
+      entity.createdAt !== entity.updatedAt
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  const prior = previous.entity;
+  if (
+    previous.deleted ||
+    !("consultationSourceHead" in prior) ||
+    !("windowDays" in prior) ||
+    prior.id !== entity.id ||
+    prior.patientId !== entity.patientId ||
+    prior.consultationId !== entity.consultationId ||
+    prior.consultationSourceHead !== entity.consultationSourceHead ||
+    prior.createdByUserId !== entity.createdByUserId ||
+    prior.createdAt !== entity.createdAt ||
+    Date.parse(entity.updatedAt) <= Date.parse(prior.updatedAt)
+  )
+    throw new ClinicalFactError("invalid-fact");
+  if (eventType === "ReturnRequestUpdated.v1") {
+    if (
+      prior.status === "cancelled" ||
+      prior.status === "completed" ||
+      entity.status !== prior.status ||
+      entity.appointmentId !== prior.appointmentId ||
+      entity.cancelledAt !== null ||
+      entity.cancelledByUserId !== null ||
+      entity.cancellationReason !== null
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  if (eventType === "ReturnRequestScheduled.v1") {
+    if (
+      prior.status === "cancelled" ||
+      prior.status === "completed" ||
+      entity.status !== "scheduled" ||
+      entity.appointmentId === null ||
+      entity.cancelledAt !== null ||
+      entity.cancelledByUserId !== null ||
+      entity.cancellationReason !== null
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  if (eventType === "ReturnRequestCancelled.v1") {
+    if (
+      prior.status === "cancelled" ||
+      prior.status === "completed" ||
+      entity.status !== "cancelled" ||
+      entity.cancelledAt !== entity.updatedAt ||
+      entity.cancelledByUserId !== actorId ||
+      !entity.cancellationReason ||
+      entity.appointmentId !== prior.appointmentId
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  throw new ClinicalFactError("invalid-fact");
 }

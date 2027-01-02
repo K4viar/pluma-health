@@ -217,8 +217,14 @@ const assistantHistoryRoute = createRoute({
 });
 
 function PendingRoutePage() {
-  const { patientId } = pendingRoute.useSearch();
-  return <PendingPage key={patientId ?? "all"} patientId={patientId} />;
+  const { patientId, tab } = pendingRoute.useSearch();
+  return (
+    <PendingPage
+      key={`${patientId ?? "all"}:${tab ?? "pending"}`}
+      patientId={patientId}
+      initialTab={tab}
+    />
+  );
 }
 
 const pendingRoute = createRoute({

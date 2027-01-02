@@ -30,6 +30,7 @@ import { Fragment, useState } from "react";
 import { Action, Field, Message, Section, SelectField } from "../../ui";
 import { FeedbackSlot, useSuccessNotice } from "../../feedback";
 import { Skeleton } from "../../skeleton";
+import { ReturnRequestsSection } from "./return-requests";
 import type { PatientPanelProps } from "./types";
 
 export const categoryLabels = {
@@ -633,6 +634,13 @@ export function OverviewPanel(
           <Action label="Ir para exames" secondary onPress={props.onOpenExams} />
         )}
       </Section>
+      <ReturnRequestsSection
+        hub={hub}
+        canWrite={props.canWrite}
+        patientId={patient.id}
+        patientName={patient.fullName}
+        consultationId={props.encounter?.id ?? null}
+      />
     </>
   );
 }

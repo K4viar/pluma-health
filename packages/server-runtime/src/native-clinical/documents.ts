@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
+import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 import { documentView } from "./document-review";
+import {
+  approvedModel,
+  assertPatientRecord,
+  assertUnconflictedStream,
+  loadReviewedRecord,
+} from "./document-output";
+import { requirePrescriptionDelivery } from "../services/prescription-delivery";
 import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { Context, Effect, Schema } from "effect";
 import { prescriptionPreviewInputSchema } from "@pluma/contracts/prescription";
@@ -28,8 +36,13 @@ import { listProtocols, pediatricCheck } from "@pluma/rx-protocols";
 import { PediatricWeightInput } from "@pluma/contracts/rx/protocol";
 
 import {
+  documentDeliveryListQuerySchema,
+  documentDeliveryViewSchema,
   recordDocumentDeliveryInputSchema,
   recordDocumentDeliveryOutputSchema,
+  type DeliverableDocumentType,
+  type DocumentDeliveryRecord,
+  type DocumentDeliveryView,
   type RecordDocumentDeliveryOutput,
 } from "@pluma/contracts/clinical/document-delivery";
 import {
@@ -37,6 +50,72 @@ import {
   resolvePrescriptionSafety,
   weightEvidence,
 } from "./prescription-safety";
+
+function deliveryKey(
+  documentType: DeliverableDocumentType,
+  documentId: string,
+  sourceHead: string,
+) {
+  return `${documentType}:${documentId}:${sourceHead}`;
+}
+
+function isDeliverableIssuedRecord(
+  context: ClinicalContext,
+  record: ClinicalRecord<DeliverableDocumentType>,
+  archivedPatients: ReadonlySet<string>,
+  activeConsultationIds: ReadonlySet<string>,
+): boolean {
+  const { entity } = record;
+  if (archivedPatients.has(entity.patientId)) return false;
+  if ("certification" in entity) {
+    if (!entity.certification || !activeConsultationIds.has(entity.consultationId)) return false;
+  }
+  const issue = entity.issue;
+  if (
+    !issue ||
+    issue.kind !== record.kind ||
+    issue.mode === "clinical_record" ||
+    issue.identity.kind !== "complete"
+  ) {
+    return false;
+  }
+  if (context.vault.readStreamConflict(record.streamId)) return true;
+  return true;
+}
+
+export function countUndeliveredDocuments(
+  context: ClinicalContext,
+  archivedPatients: ReadonlySet<string>,
+  activeConsultationIds: ReadonlySet<string>,
+): number {
+  const confirmedKeys = new Set<string>();
+  for (const record of context.list("documentDelivery")) {
+    if (record.entity.status !== "confirmed") continue;
+    if (context.vault.readStreamConflict(record.streamId)) continue;
+    confirmedKeys.add(
+      deliveryKey(record.entity.documentType, record.entity.documentId, record.entity.sourceHead),
+    );
+  }
+  let count = 0;
+  const kinds: readonly DeliverableDocumentType[] = [
+    "prescription",
+    "examRequest",
+    "medicalCertificate",
+    "encounterDocument",
+  ];
+  for (const kind of kinds) {
+    for (const record of context.list(kind)) {
+      if (!isDeliverableIssuedRecord(context, record, archivedPatients, activeConsultationIds)) {
+        continue;
+      }
+      const sourceHead = context.clinicalSourceHead(record);
+      if (!confirmedKeys.has(deliveryKey(kind, record.entity.id, sourceHead))) {
+        count++;
+      }
+    }
+  }
+  return count;
+}
 export class NativeDocuments {
   constructor(
     private readonly context: ClinicalContext,
@@ -203,96 +282,248 @@ export class NativeDocuments {
   certificate(id: string) {
     return documentView(this.context.require("medicalCertificate", id));
   }
+  private deliveryView(entity: DocumentDeliveryRecord): DocumentDeliveryView {
+    const target = this.context.find(entity.documentType, entity.documentId);
+    const currentRevision = Boolean(
+      target &&
+      !target.deleted &&
+      target.entity.patientId === entity.patientId &&
+      this.context.clinicalSourceHead(target) === entity.sourceHead,
+    );
+    return Schema.decodeUnknownSync(documentDeliveryViewSchema)({
+      ...entity,
+      currentRevision,
+    });
+  }
+  listDeliveries(rawQuery: unknown): DocumentDeliveryView[] {
+    const query = Schema.decodeUnknownSync(documentDeliveryListQuerySchema)(rawQuery);
+    this.context.patient(query.patientId);
+    return this.context
+      .list("documentDelivery", query.patientId)
+      .map(({ entity }) => entity)
+      .filter(
+        (entity) =>
+          (!query.documentType || entity.documentType === query.documentType) &&
+          (!query.documentId || entity.documentId === query.documentId),
+      )
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
+      .map((entity) => this.deliveryView(entity));
+  }
   recordDelivery(input: unknown): RecordDocumentDeliveryOutput {
     const data = Schema.decodeUnknownSync(recordDocumentDeliveryInputSchema, {
       onExcessProperty: "error",
     })(input);
+    this.context.writePermission("documentDelivery");
     this.context.writePermission(data.documentType);
-    const reason = data.delivered
-      ? "Documento marcado como entregue ao paciente"
-      : "Marcação de entrega do documento removida";
-    const deliveredAt = data.delivered ? this.context.now() : null;
-    const intent = {
-      documentType: data.documentType,
-      documentId: data.documentId,
-      delivered: data.delivered,
-    };
-    const assertDeliverable = (record: {
-      streamId: string;
-      entity: { issue?: { mode: string } | undefined };
-    }) => {
-      if (this.context.vault.readStreamConflict(record.streamId))
-        throw new AppError("Conflito pendente de revisão neste registro.", 409);
-      if (record.entity.issue?.mode === "clinical_record")
-        throw new AppError(
-          "Registro clínico interno não pode ser marcado como entregue ao paciente.",
-          409,
-        );
-    };
-    let savedDeliveredAt: string | null = null;
-    switch (data.documentType) {
-      case "prescription": {
-        const record = this.context.require("prescription", data.documentId);
-        assertDeliverable(record);
-        const saved = this.context.save(
-          "prescription",
-          data.documentId,
-          { ...record.entity, deliveredAt },
-          intent,
-          { reason, type: "PrescriptionDeliveryUpdated.v1" },
-        );
-        savedDeliveredAt = saved.deliveredAt ?? null;
-        break;
+
+    const replay = this.context.replay("documentDelivery", data.requestId, data);
+    if (replay) {
+      return Schema.decodeUnknownSync(recordDocumentDeliveryOutputSchema)({
+        delivery: this.deliveryView(replay.entity),
+      });
+    }
+
+    if (data.action === "withdraw") {
+      const existing = this.context.require("documentDelivery", data.deliveryId);
+      assertUnconflictedStream(this.context, existing.streamId);
+      if (
+        existing.entity.patientId !== data.patientId ||
+        existing.entity.documentType !== data.documentType ||
+        existing.entity.documentId !== data.documentId
+      ) {
+        throw new AppError("O registro de entrega não corresponde ao documento informado.", 409);
       }
-      case "examRequest": {
-        const record = this.context.require("examRequest", data.documentId);
-        assertDeliverable(record);
-        const saved = this.context.save(
-          "examRequest",
-          data.documentId,
-          { ...record.entity, deliveredAt },
-          intent,
-          { reason, type: "ExamRequestDeliveryUpdated.v1" },
-        );
-        savedDeliveredAt = saved.deliveredAt ?? null;
-        break;
+      this.context.expected(existing.entity.updatedAt, data.expectedUpdatedAt);
+      if (existing.entity.status !== "confirmed") {
+        throw new AppError("Esta confirmação de entrega já foi retirada.", 409);
       }
-      case "medicalCertificate": {
-        const record = this.context.require("medicalCertificate", data.documentId);
-        assertDeliverable(record);
-        const saved = this.context.save(
-          "medicalCertificate",
-          data.documentId,
-          { ...record.entity, deliveredAt },
-          intent,
-          { reason, type: "MedicalCertificateDeliveryUpdated.v1" },
-        );
-        savedDeliveredAt = saved.deliveredAt ?? null;
-        break;
+      const now = this.context.now(existing.entity.updatedAt);
+      const updated = this.context.save(
+        "documentDelivery",
+        existing.entity.id,
+        {
+          ...existing.entity,
+          status: "withdrawn",
+          withdrawal: {
+            withdrawnAt: now,
+            withdrawnByUserId: this.context.actor.id,
+            withdrawnByName: this.context.actor.name,
+            reason: data.reason,
+          },
+          updatedAt: now,
+        },
+        data,
+        {
+          reason: data.reason,
+          requestId: data.requestId,
+          type: "DocumentDeliveryWithdrawn.v1",
+        },
+      );
+      return Schema.decodeUnknownSync(recordDocumentDeliveryOutputSchema)({
+        delivery: this.deliveryView(updated),
+      });
+    }
+
+    const patient = this.context.patient(data.patientId);
+    assertUnconflictedStream(this.context, data.patientId);
+    const record = loadReviewedRecord(this.context, data.documentType, data.documentId);
+    assertPatientRecord(this.context, record, data.patientId);
+    if (record.kind === "encounterDocument") {
+      if (!record.entity.certification) {
+        throw new AppError("Somente documentos aprovados podem ser marcados como entregues.", 409);
       }
-      case "encounterDocument": {
-        const record = this.context.require("encounterDocument", data.documentId);
-        assertDeliverable(record);
-        if (!record.entity.certification)
-          throw new AppError(
-            "Somente documentos aprovados podem ser marcados como entregues.",
-            409,
-          );
-        const saved = this.context.save(
-          "encounterDocument",
-          data.documentId,
-          { ...record.entity, deliveredAt },
-          intent,
-          { reason, type: "EncounterDocumentDeliveryUpdated.v1" },
-        );
-        savedDeliveredAt = saved.deliveredAt ?? null;
-        break;
+      const encounter = this.context.require("consultation", record.entity.consultationId);
+      assertUnconflictedStream(this.context, encounter.streamId);
+    }
+    const sourceHead = this.context.clinicalSourceHead(record);
+    this.context.expected(sourceHead, data.expectedSourceHead);
+    const approved = approvedModel(this.context, record);
+    const { issue } = approved;
+    if (issue.mode === "clinical_record") {
+      throw new AppError(
+        "Registro clínico interno não pode ser marcado como entregue ao paciente.",
+        409,
+      );
+    }
+    if (issue.identity.kind !== "complete") {
+      throw new AppError("Identificação documental incompleta. Revise a emissão.", 409);
+    }
+    if (issue.identity.attestation.patientDemographicsHead !== patient.revision.head) {
+      throw new AppError(
+        "O cadastro conferido do paciente mudou. Revise novamente a emissão.",
+        409,
+      );
+    }
+    if (issue.layout) {
+      const layout = this.context.require("letterhead", issue.layout.letterheadId);
+      assertUnconflictedStream(this.context, layout.streamId);
+      if (layout.revision.head !== issue.layout.sourceHead) {
+        throw new AppError("O timbrado aprovado mudou. Revise novamente a emissão.", 409);
       }
     }
+    if (record.kind === "prescription") {
+      requirePrescriptionDelivery(
+        record.entity,
+        issue.mode === "paper" ? "paper" : "electronic",
+        issue.issuedAt,
+      );
+    }
+
+    if (issue.mode === "paper") {
+      if (data.channel !== "paper_handover" || data.signedOriginal !== undefined) {
+        throw new AppError(
+          "Emissão revisada para papel exige confirmação de entrega em papel, sem original digital.",
+          409,
+        );
+      }
+    } else {
+      if (data.channel !== "electronic_signed_original" || !data.signedOriginal) {
+        throw new AppError(
+          "Candidato eletrônico só pode ser marcado como entregue após assinatura e verificação do PDF original.",
+          409,
+        );
+      }
+      const signedRef = data.signedOriginal;
+      const archived = this.context.find("patientDocument", signedRef.documentId);
+      if (!archived || archived.deleted) {
+        throw new AppError("Original assinado não encontrado no prontuário.", 409);
+      }
+      assertUnconflictedStream(this.context, archived.streamId);
+      const pdf = archived.entity.signedPdf;
+      if (
+        archived.entity.patientId !== data.patientId ||
+        !pdf ||
+        pdf.sourceOrigin === "external_reviewed" ||
+        pdf.sourceKind !== data.documentType ||
+        pdf.sourceId !== data.documentId ||
+        pdf.sourceHead !== sourceHead ||
+        pdf.issueReviewDigest !== issue.reviewDigest ||
+        pdf.patientHead !== patient.revision.head ||
+        pdf.sha256 !== signedRef.sha256
+      ) {
+        throw new AppError(
+          "O arquivo informado não corresponde ao original assinado e verificado desta revisão.",
+          409,
+        );
+      }
+      const verifiedOriginal = this.archiveFile(archived.entity.id, "original", signedRef.sha256);
+      verifiedOriginal.file.fill(0);
+      if (pdf.provider === "serpro") {
+        const detached = pdf.detachedSignature;
+        if (
+          !detached ||
+          signedRef.detachedSignatureDocumentId !== detached.id ||
+          signedRef.detachedSignatureSha256 !== detached.sha256
+        ) {
+          throw new AppError(
+            "Assinatura destacada (P7S) obrigatória e correspondente para confirmar a entrega.",
+            409,
+          );
+        }
+        const verifiedSig = this.archiveFile(
+          archived.entity.id,
+          "signature",
+          signedRef.detachedSignatureSha256,
+        );
+        verifiedSig.file.fill(0);
+      } else if (signedRef.detachedSignatureDocumentId || signedRef.detachedSignatureSha256) {
+        throw new AppError("Este original assinado não utiliza assinatura destacada (P7S).", 409);
+      }
+    }
+
+    const activeDelivery = this.context
+      .list("documentDelivery", data.patientId)
+      .find(
+        ({ entity }) =>
+          entity.status === "confirmed" &&
+          entity.documentType === data.documentType &&
+          entity.documentId === data.documentId &&
+          entity.sourceHead === sourceHead,
+      );
+    if (activeDelivery) {
+      throw new AppError(
+        "A entrega desta revisão já foi confirmada. Atualize antes de continuar.",
+        409,
+      );
+    }
+
+    const id = newId();
+    const now = this.context.now();
+    const saved = this.context.save(
+      "documentDelivery",
+      id,
+      {
+        id,
+        patientId: data.patientId,
+        patientDemographicsHead: patient.revision.head,
+        documentType: data.documentType,
+        documentId: data.documentId,
+        sourceHead,
+        issueReviewDigest: issue.reviewDigest,
+        issueMode: issue.mode,
+        channel: data.channel,
+        status: "confirmed",
+        confirmedAt: now,
+        confirmedByUserId: this.context.actor.id,
+        confirmedByName: this.context.actor.name,
+        signedOriginal: data.signedOriginal ?? null,
+        note: data.note?.trim() ?? "",
+        withdrawal: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      data,
+      {
+        reason:
+          data.channel === "electronic_signed_original"
+            ? "Entrega de original assinado confirmada ao paciente"
+            : "Entrega em papel confirmada ao paciente",
+        requestId: data.requestId,
+        type: "DocumentDeliveryConfirmed.v1",
+      },
+    );
     return Schema.decodeUnknownSync(recordDocumentDeliveryOutputSchema)({
-      documentType: data.documentType,
-      documentId: data.documentId,
-      deliveredAt: savedDeliveredAt,
+      delivery: this.deliveryView(saved),
     });
   }
   createCertificate(_input: unknown): import("@pluma/contracts/certificate").MedicalCertificate {
