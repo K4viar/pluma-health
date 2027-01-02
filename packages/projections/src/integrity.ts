@@ -20,7 +20,7 @@ import { validateAcceptedScoreCoherence } from "@pluma/contracts/medcalc/score-t
 
 import { verifyAssistantAppendBlob } from "./assistant-history";
 
-export const nativeGraphPolicy = "pluma/native-graph/v9";
+export const nativeGraphPolicy = "pluma/native-graph/v10";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
