@@ -5,11 +5,13 @@ export function formatDate(value: string): string {
   return parts?.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : value;
 }
 
+const shortDateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
 export function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return shortDateTimeFormatter.format(new Date(value));
 }
 
 const maskedCpfPattern = /^\*\*\*\.\d{3}\.\d{3}-\*\*$/u;
@@ -33,6 +35,16 @@ export function formatCpf(value: string): string {
     .replace(/^(\d{3})(\d)/u, "$1.$2")
     .replace(/^(\d{3})\.(\d{3})(\d)/u, "$1.$2.$3")
     .replace(/^(\d{3})\.(\d{3})\.(\d{3})(\d)/u, "$1.$2.$3-$4");
+}
+
+export function formatEncounterIdentity(item: {
+  readonly patientBirthDate?: string | null | undefined;
+  readonly patientDocumentId?: string | null | undefined;
+}): string {
+  const parts: string[] = [];
+  if (item.patientBirthDate) parts.push(`Nasc. ${formatDate(item.patientBirthDate)}`);
+  if (item.patientDocumentId) parts.push(`CPF ${formatCpf(item.patientDocumentId)}`);
+  return parts.join(" · ");
 }
 
 export function formatAge(dateOfBirth: string): number {

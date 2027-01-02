@@ -243,7 +243,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
   };
   registerNativeAssistantRoutes(app, { runtime: input.runtime, actor, session: readSession });
   registerNativeExternalRxRoutes(app, input.runtime, access);
-  registerNativeExportImportRoutes(app, runClinical);
+  registerNativeExportImportRoutes(app, runClinical, actor);
   registerNativeClinicalRoutes(app, runClinical);
   const clearSigningRoutes = registerNativeVidaasRoutes(
     app,

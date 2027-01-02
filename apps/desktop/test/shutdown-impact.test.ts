@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   fetchDesktopShutdownImpact,
   formatHostCloseWarning,
+  formatUnknownHostCloseWarning,
+  resolveHostCloseWarning,
+  shouldGuardVoluntaryQuit,
   shouldWarnOnHostClose,
   type DesktopShutdownImpact,
 } from "../src/shutdown-impact";
@@ -127,5 +130,69 @@ describe("fetchDesktopShutdownImpact", () => {
       }),
     ).toBeNull();
     expect(await fetchDesktopShutdownImpact("not a url")).toBeNull();
+  });
+});
+
+describe("resolveHostCloseWarning and voluntary quit guard", () => {
+  test("returns an explicit uncertainty warning when impact cannot be verified instead of closing silently", () => {
+    const unknown = resolveHostCloseWarning(null);
+    expect(unknown).toEqual(formatUnknownHostCloseWarning());
+    expect(unknown?.title).toBe("Encerrar servidor local?");
+    expect(unknown?.message).toContain("Não foi possível verificar");
+    expect(unknown?.cancelLabel).toBe("Cancelar");
+    expect(unknown?.confirmLabel).toBe("Encerrar servidor e desconectar");
+
+    expect(resolveHostCloseWarning(idleLocal)).toBeNull();
+    expect(resolveHostCloseWarning({ ...idleLocal, remoteConnections: 1 })?.detail).toContain(
+      "1 dispositivo remoto conectado",
+    );
+  });
+
+  test("guards voluntary app.quit() until host close is confirmed, while allowing forced shutdowns", () => {
+    expect(
+      shouldGuardVoluntaryQuit({
+        isQuitting: false,
+        remote: false,
+        hasServerOrigin: true,
+        hasActiveWindow: true,
+        closeConfirmed: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldGuardVoluntaryQuit({
+        isQuitting: false,
+        remote: false,
+        hasServerOrigin: true,
+        hasActiveWindow: true,
+        closeConfirmed: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldGuardVoluntaryQuit({
+        isQuitting: true,
+        remote: false,
+        hasServerOrigin: true,
+        hasActiveWindow: true,
+        closeConfirmed: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldGuardVoluntaryQuit({
+        isQuitting: false,
+        remote: true,
+        hasServerOrigin: true,
+        hasActiveWindow: true,
+        closeConfirmed: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldGuardVoluntaryQuit({
+        isQuitting: false,
+        remote: false,
+        hasServerOrigin: true,
+        hasActiveWindow: false,
+        closeConfirmed: false,
+      }),
+    ).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Schema } from "effect";
+import { PlumaEnvironmentResponseSchema } from "@pluma/contracts/environment";
 import {
   consumePairingTokenOutputSchema,
   createPairingTokenOutputSchema,
@@ -92,6 +93,12 @@ describe("one-time QR connect routes and multi-vault delta endpoints", () => {
     const fixture = await createNativeHttpFixture();
     fixtures.push(fixture);
 
+    const envRes = await fixture.send("/api/environment", "GET", undefined, "");
+    expect(envRes.status).toBe(200);
+    const envPayload = Schema.decodeUnknownSync(PlumaEnvironmentResponseSchema)(
+      await envRes.json(),
+    );
+
     const createRes = await fixture.send("/api/pairing-tokens", "POST", {
       label: "Celular plantão",
       ttlMinutes: 10,
@@ -101,6 +108,7 @@ describe("one-time QR connect routes and multi-vault delta endpoints", () => {
       await createRes.json(),
     );
     expect(created.connectRoutes).toBeUndefined();
+    expect(created.environmentId).toBe(envPayload.environment.environmentId);
 
     const consumeRes = await fixture.send(
       "/api/pairing-tokens/consume",

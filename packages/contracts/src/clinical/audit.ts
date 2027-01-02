@@ -86,6 +86,8 @@ export const auditEntityTypeSchema = Schema.Literals([
   "prescription",
   "examRequest",
   "examOrderItem",
+  "documentDelivery",
+  "returnRequest",
   "patientDocument",
   "patientSafetyEntry",
   "medicalCertificate",

@@ -55,12 +55,11 @@ function sanitizePatientWriteForRole(
       403,
     );
   }
-  if (existingNotes === null) return input;
   return {
     ...input,
     demographics: {
       ...demographics,
-      notes: existingNotes,
+      notes: existingNotes ?? "",
     },
   };
 }

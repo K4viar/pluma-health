@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -22,6 +22,7 @@ import {
   Dialog,
   SelectField,
   Field,
+  ListScreen,
   Message,
   Screen,
   SearchField,
@@ -29,6 +30,7 @@ import {
   SwitchRow,
 } from "../ui";
 import { Choices, Load, Save, dateTime, useSubmittedSearch } from "./controls";
+import { ReturnRequestsSection } from "./patients/return-requests";
 
 const pendingList = Schema.Struct({ items: Schema.Array(pendingItemSchema) });
 const itemResult = Schema.Struct({ item: pendingItemSchema });
@@ -71,6 +73,8 @@ const entityTypeLabels = {
   prescription: "Receita",
   examOrderItem: "Acompanhamento de exame",
   examRequest: "Solicitação de exame",
+  documentDelivery: "Entrega documental",
+  returnRequest: "Solicitação de retorno",
   patientDocument: "Documento do paciente",
   medicalCertificate: "Atestado",
   clinicalRevision: "Revisão clínica",
@@ -123,9 +127,15 @@ function comparePending(left: PendingItem, right: PendingItem, nowMs: number) {
   return Date.parse(right.createdAt) - Date.parse(left.createdAt);
 }
 
-export function Pending({ hub, user, open }: ScreenProps) {
+export function Pending({
+  hub,
+  user,
+  open,
+  initialTab,
+}: ScreenProps & { initialTab?: "pending" | "returns" }) {
   const { colors } = useTheme();
   const nowMs = useDisplayClock(30_000);
+  const [section, setSection] = useState<"pending" | "returns">(initialTab ?? "pending");
   const [scope, setScope] = useState<"mine" | "area" | "all">("mine");
   const [status, setStatus] = useState<PendingItem["status"]>("open");
   const [title, setTitle] = useState("");
@@ -137,6 +147,7 @@ export function Pending({ hub, user, open }: ScreenProps) {
   const canWrite = roleHasPermission(user.role, "clinical:write");
   const list = useQuery({
     queryKey: ["pending", scope, status, search.search],
+    enabled: section === "pending",
     queryFn: () =>
       hub.request(
         "/api/pending-items?" + new URLSearchParams({ scope, status, search: search.search }),
@@ -145,11 +156,11 @@ export function Pending({ hub, user, open }: ScreenProps) {
   });
   return (
     <Screen
-      title="Pendências"
+      title={section === "returns" ? "Retornos solicitados" : "Pendências"}
       hideTitle
       icon="list-todo"
       action={
-        canWrite ? (
+        section === "pending" && canWrite ? (
           <Action
             size="sm"
             variant={creating ? "secondary" : "primary"}
@@ -162,158 +173,182 @@ export function Pending({ hub, user, open }: ScreenProps) {
     >
       <Section>
         <Choices
-          label="Responsável"
+          label="Fila"
           variant="segmented"
           values={[
-            ["mine", "Minhas"],
-            ["area", "Minha área"],
-            ["all", "Todas"],
+            ["pending", "Pendências"],
+            ["returns", "Retornos"],
           ]}
-          value={scope}
-          change={setScope}
-        />
-        <View style={styles.searchRow}>
-          <View style={styles.searchFlex}>
-            <SearchField
-              label="Buscar pendência"
-              placeholder="Buscar…"
-              value={search.text}
-              onChangeText={search.setText}
-              onSubmitEditing={search.submit}
-            />
-          </View>
-          <Action size="sm" variant="secondary" label="Buscar" onPress={search.submit} />
-        </View>
-        <Choices
-          label="Estado"
-          variant="segmented"
-          values={[
-            ["open", "Em aberto"],
-            ["done", "Concluídas"],
-          ]}
-          value={status}
-          change={setStatus}
+          value={section}
+          change={setSection}
         />
       </Section>
-
-      {creating && canWrite ? (
-        <Dialog title="Nova pendência" onClose={() => setCreating(false)}>
-          <Field label="Título" value={title} onChangeText={setTitle} />
-          <Field label="Descrição" multiline value={description} onChangeText={setDescription} />
-          <SelectField label="Área" options={areas} value={area} onChange={setArea} />
-          <View style={styles.choiceGroup}>
-            <Message strong>Prioridade</Message>
+      {section === "returns" ? (
+        <ReturnRequestsSection hub={hub} open={open} canWrite={canWrite} />
+      ) : (
+        <>
+          <Section>
             <Choices
-              label="Prioridade"
+              label="Responsável"
               variant="segmented"
-              values={priorities}
-              value={priority}
-              change={setPriority}
+              values={[
+                ["mine", "Minhas"],
+                ["area", "Minha área"],
+                ["all", "Todas"],
+              ]}
+              value={scope}
+              change={setScope}
             />
-          </View>
-          <Save
-            icon="check"
-            label="Criar pendência"
-            disabled={!title.trim()}
-            run={() =>
-              hub.request("/api/pending-items", itemResult, {
-                method: "POST",
-                body: { title, description, area, priority, assigneeUserId: user.id },
-              })
-            }
-            done={() => {
-              setTitle("");
-              setDescription("");
-              setCreating(false);
-            }}
-          />
-          <Action secondary label="Cancelar" onPress={() => setCreating(false)} />
-        </Dialog>
-      ) : null}
-
-      <Load query={list}>
-        {({ items }) => {
-          const ordered = items.toSorted((left, right) => comparePending(left, right, nowMs));
-          return ordered.length ? (
-            <View style={styles.list}>
-              {ordered.map((item) => (
-                <Section key={item.id}>
-                  <View style={styles.badgeRow}>
-                    <Text style={[styles.metaText, { color: colors.muted }]}>
-                      {areas.find(([v]) => v === item.area)?.[1] ?? item.area}
-                      {item.priority === "high" && item.status === "open"
-                        ? ""
-                        : ` · Prioridade ${(
-                            priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority
-                          ).toLocaleLowerCase("pt-BR")}`}
-                      {item.status === "done" ? " · Concluída" : ""}
-                    </Text>
-                    {item.priority === "high" && item.status === "open" ? (
-                      <Badge tone="red">Prioridade alta</Badge>
-                    ) : null}
-                    {item.status === "open" && item.dueAt && Date.parse(item.dueAt) < nowMs ? (
-                      <Badge tone="amber">Atrasada</Badge>
-                    ) : null}
-                  </View>
-                  <Text style={[styles.itemTitle, { color: colors.text }]}>{item.title}</Text>
-                  {item.description ? <Message muted>{item.description}</Message> : null}
-                  {item.dueAt ? (
-                    <Text style={[styles.metaText, { color: colors.muted }]}>
-                      Prazo: {dateTime(item.dueAt)}
-                    </Text>
-                  ) : null}
-                  <ActionRow>
-                    {item.patientId ? (
-                      <Action
-                        size="sm"
-                        variant="soft"
-                        icon="users"
-                        label="Abrir prontuário"
-                        onPress={() => {
-                          if (item.patientId) open({ name: "chart", patientId: item.patientId });
-                        }}
-                      />
-                    ) : null}
-                    {canWrite && !item.origin ? (
-                      <>
-                        <Save
-                          size="sm"
-                          variant="secondary"
-                          icon={item.status === "open" ? "check" : "rotate-ccw"}
-                          label={item.status === "open" ? "Concluir" : "Reabrir"}
-                          run={() =>
-                            hub.request("/api/pending-items/" + item.id, itemResult, {
-                              method: "PATCH",
-                              body: { status: item.status === "open" ? "done" : "open" },
-                            })
-                          }
-                        />
-                        <Save
-                          size="sm"
-                          variant="danger"
-                          icon="trash-2"
-                          label="Excluir pendência"
-                          confirm={item.title}
-                          run={() =>
-                            hub.request("/api/pending-items/" + item.id, ok, {
-                              method: "DELETE",
-                              body: { reason: "Exclusão confirmada pelo profissional" },
-                            })
-                          }
-                        />
-                      </>
-                    ) : null}
-                  </ActionRow>
-                </Section>
-              ))}
+            <View style={styles.searchRow}>
+              <View style={styles.searchFlex}>
+                <SearchField
+                  label="Buscar pendência"
+                  placeholder="Buscar…"
+                  value={search.text}
+                  onChangeText={search.setText}
+                  onSubmitEditing={search.submit}
+                />
+              </View>
+              <Action size="sm" variant="secondary" label="Buscar" onPress={search.submit} />
             </View>
-          ) : (
-            <EmptyState icon="list-todo" title="Nenhuma pendência neste filtro">
-              Crie uma nova pendência ou altere o filtro de responsabilidade.
-            </EmptyState>
-          );
-        }}
-      </Load>
+            <Choices
+              label="Estado"
+              variant="segmented"
+              values={[
+                ["open", "Em aberto"],
+                ["done", "Concluídas"],
+              ]}
+              value={status}
+              change={setStatus}
+            />
+          </Section>
+
+          {creating && canWrite ? (
+            <Dialog title="Nova pendência" onClose={() => setCreating(false)}>
+              <Field label="Título" value={title} onChangeText={setTitle} />
+              <Field
+                label="Descrição"
+                multiline
+                value={description}
+                onChangeText={setDescription}
+              />
+              <SelectField label="Área" options={areas} value={area} onChange={setArea} />
+              <View style={styles.choiceGroup}>
+                <Message strong>Prioridade</Message>
+                <Choices
+                  label="Prioridade"
+                  variant="segmented"
+                  values={priorities}
+                  value={priority}
+                  change={setPriority}
+                />
+              </View>
+              <Save
+                icon="check"
+                label="Criar pendência"
+                disabled={!title.trim()}
+                run={() =>
+                  hub.request("/api/pending-items", itemResult, {
+                    method: "POST",
+                    body: { title, description, area, priority, assigneeUserId: user.id },
+                  })
+                }
+                done={() => {
+                  setTitle("");
+                  setDescription("");
+                  setCreating(false);
+                }}
+              />
+              <Action secondary label="Cancelar" onPress={() => setCreating(false)} />
+            </Dialog>
+          ) : null}
+
+          <Load query={list}>
+            {({ items }) => {
+              const ordered = items.toSorted((left, right) => comparePending(left, right, nowMs));
+              return ordered.length ? (
+                <View style={styles.list}>
+                  {ordered.map((item) => (
+                    <Section key={item.id}>
+                      <View style={styles.badgeRow}>
+                        <Text style={[styles.metaText, { color: colors.muted }]}>
+                          {areas.find(([v]) => v === item.area)?.[1] ?? item.area}
+                          {item.priority === "high" && item.status === "open"
+                            ? ""
+                            : ` · Prioridade ${(
+                                priorities.find(([v]) => v === item.priority)?.[1] ?? item.priority
+                              ).toLocaleLowerCase("pt-BR")}`}
+                          {item.status === "done" ? " · Concluída" : ""}
+                        </Text>
+                        {item.priority === "high" && item.status === "open" ? (
+                          <Badge tone="red">Prioridade alta</Badge>
+                        ) : null}
+                        {item.status === "open" && item.dueAt && Date.parse(item.dueAt) < nowMs ? (
+                          <Badge tone="amber">Atrasada</Badge>
+                        ) : null}
+                      </View>
+                      <Text style={[styles.itemTitle, { color: colors.text }]}>{item.title}</Text>
+                      {item.description ? <Message muted>{item.description}</Message> : null}
+                      {item.dueAt ? (
+                        <Text style={[styles.metaText, { color: colors.muted }]}>
+                          Prazo: {dateTime(item.dueAt)}
+                        </Text>
+                      ) : null}
+                      <ActionRow>
+                        {item.patientId ? (
+                          <Action
+                            size="sm"
+                            variant="soft"
+                            icon="users"
+                            label="Abrir prontuário"
+                            onPress={() => {
+                              if (item.patientId)
+                                open({ name: "chart", patientId: item.patientId });
+                            }}
+                          />
+                        ) : null}
+                        {canWrite && !item.origin ? (
+                          <>
+                            <Save
+                              size="sm"
+                              variant="secondary"
+                              icon={item.status === "open" ? "check" : "rotate-ccw"}
+                              label={item.status === "open" ? "Concluir" : "Reabrir"}
+                              run={() =>
+                                hub.request("/api/pending-items/" + item.id, itemResult, {
+                                  method: "PATCH",
+                                  body: { status: item.status === "open" ? "done" : "open" },
+                                })
+                              }
+                            />
+                            <Save
+                              size="sm"
+                              variant="danger"
+                              icon="trash-2"
+                              label="Excluir pendência"
+                              confirm={item.title}
+                              run={() =>
+                                hub.request("/api/pending-items/" + item.id, ok, {
+                                  method: "DELETE",
+                                  body: { reason: "Exclusão confirmada pelo profissional" },
+                                })
+                              }
+                            />
+                          </>
+                        ) : null}
+                      </ActionRow>
+                    </Section>
+                  ))}
+                </View>
+              ) : (
+                <EmptyState icon="list-todo" title="Nenhuma pendência neste filtro">
+                  Crie uma nova pendência ou altere o filtro de responsabilidade.
+                </EmptyState>
+              );
+            }}
+          </Load>
+        </>
+      )}
     </Screen>
   );
 }
@@ -412,147 +447,169 @@ export function Audit({ hub, user }: ScreenProps) {
     },
   });
 
-  const auditEvents = list.data?.pages.flatMap((page) => page.auditEvents) ?? [];
+  const auditEvents = useMemo(
+    () => list.data?.pages.flatMap((page) => page.auditEvents) ?? [],
+    [list.data],
+  );
+
+  if (!allowed) {
+    return (
+      <Screen title="Auditoria" hideTitle icon="file-clock">
+        <EmptyState icon="shield" title="Acesso restrito à administração">
+          Seu perfil não possui permissão para consultar o histórico de auditoria.
+        </EmptyState>
+      </Screen>
+    );
+  }
 
   return (
-    <Screen title="Auditoria" hideTitle icon="file-clock">
-      {allowed ? (
-        <>
-          <Section title="Filtros">
-            <View style={styles.searchRow}>
-              <View style={styles.searchFlex}>
-                <SearchField
-                  label="Buscar eventos"
-                  placeholder="Buscar ação, registro ou ID…"
-                  value={term.text}
-                  onChangeText={term.setText}
-                  onSubmitEditing={term.submit}
-                />
-              </View>
-              <Action size="sm" variant="secondary" label="Buscar" onPress={term.submit} />
-            </View>
-            <SelectField
-              label="Tipo de registro"
-              options={auditEntityOptions}
-              value={entityType}
-              onChange={setEntityType}
-            />
-            <Choices
-              label="Período"
-              variant="segmented"
-              values={[
-                ["0", "Todos"],
-                ["1", "Hoje"],
-                ["7", "7 dias"],
-                ["30", "30 dias"],
-              ]}
-              value={periodDays}
-              change={setPeriodDays}
-            />
-            <SwitchRow
-              label="Apenas alterações (ocultar leituras e progresso)"
-              value={excludeReads}
-              onValueChange={setExcludeReads}
-            />
-            <ActionRow>
-              <Action
-                size="sm"
-                variant="secondary"
-                icon="send"
-                label={exportCsv.isPending ? "Exportando…" : "Exportar CSV"}
-                disabled={exportCsv.isPending || !auditEvents.length}
-                onPress={() => exportCsv.mutate()}
+    <ListScreen
+      title="Auditoria"
+      hideTitle
+      icon="file-clock"
+      header={
+        <Section title="Filtros">
+          <View style={styles.searchRow}>
+            <View style={styles.searchFlex}>
+              <SearchField
+                label="Buscar eventos"
+                placeholder="Buscar ação, registro ou ID…"
+                value={term.text}
+                onChangeText={term.setText}
+                onSubmitEditing={term.submit}
               />
-            </ActionRow>
-            {exportCsv.error ? <Message error>{exportCsv.error.message}</Message> : null}
-            {exportFeedback ? <Message muted>{exportFeedback}</Message> : null}
-          </Section>
-
-          <Section
-            title="Eventos recentes"
-            description={`${auditEvents.length} ${auditEvents.length === 1 ? "registro carregado" : "registros carregados"}`}
-            icon="file-clock"
-          >
-            {list.isPending ? (
-              <Message muted>Carregando auditoria…</Message>
-            ) : list.isError ? (
+            </View>
+            <Action size="sm" variant="secondary" label="Buscar" onPress={term.submit} />
+          </View>
+          <SelectField
+            label="Tipo de registro"
+            options={auditEntityOptions}
+            value={entityType}
+            onChange={setEntityType}
+          />
+          <Choices
+            label="Período"
+            variant="segmented"
+            values={[
+              ["0", "Todos"],
+              ["1", "Hoje"],
+              ["7", "7 dias"],
+              ["30", "30 dias"],
+            ]}
+            value={periodDays}
+            change={setPeriodDays}
+          />
+          <SwitchRow
+            label="Apenas alterações (ocultar leituras e progresso)"
+            value={excludeReads}
+            onValueChange={setExcludeReads}
+          />
+          <ActionRow>
+            <Action
+              size="sm"
+              variant="secondary"
+              icon="send"
+              label={exportCsv.isPending ? "Exportando…" : "Exportar CSV"}
+              disabled={exportCsv.isPending || !auditEvents.length}
+              onPress={() => exportCsv.mutate()}
+            />
+          </ActionRow>
+          {exportCsv.error ? <Message error>{exportCsv.error.message}</Message> : null}
+          {exportFeedback ? <Message muted>{exportFeedback}</Message> : null}
+        </Section>
+      }
+      listTitle="Eventos recentes"
+      listDescription={`${auditEvents.length} ${auditEvents.length === 1 ? "registro carregado" : "registros carregados"}`}
+      listIcon="file-clock"
+      data={auditEvents}
+      extraData={expandedId}
+      keyExtractor={(e) => e.id}
+      initialNumToRender={14}
+      maxToRenderPerBatch={12}
+      renderItem={({ item: e, last }) => (
+        <View
+          style={[
+            styles.auditRow,
+            !last && {
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: colors.border,
+            },
+          ]}
+        >
+          <View style={styles.auditTop}>
+            <Text style={[styles.auditTitle, { color: colors.text }]}>
+              {auditTypeLabel(e.type)}
+            </Text>
+            <Text style={[styles.auditTime, { color: colors.muted }]}>{dateTime(e.createdAt)}</Text>
+          </View>
+          <View style={styles.badgeRow}>
+            <Text style={[styles.metaText, { color: colors.muted }]}>
+              {entityTypeLabels[e.entityType] ?? e.entityType}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                expandedId === e.id
+                  ? "Ocultar identificador do registro"
+                  : "Mostrar identificador do registro"
+              }
+              onPress={() => setExpandedId(expandedId === e.id ? undefined : e.id)}
+            >
+              <Text style={[styles.metaText, { color: colors.primary }]}>
+                {expandedId === e.id ? "Ocultar ID" : "Ver ID"}
+              </Text>
+            </Pressable>
+          </View>
+          {expandedId === e.id ? (
+            <Text style={[styles.auditEntityId, { color: colors.muted }]}>{e.entityId}</Text>
+          ) : null}
+        </View>
+      )}
+      listBody={
+        list.isPending ? (
+          <Message muted>Carregando auditoria…</Message>
+        ) : list.isError ? (
+          <>
+            <Message error>{list.error.message}</Message>
+            <Action
+              size="sm"
+              variant="secondary"
+              label="Tentar novamente"
+              onPress={() => void list.refetch()}
+            />
+          </>
+        ) : (
+          <EmptyState icon="file-clock" title="Nenhum evento registrado">
+            Os eventos de segurança e acesso aparecerão aqui.
+          </EmptyState>
+        )
+      }
+      listFooter={
+        list.isError || list.hasNextPage ? (
+          <View style={{ gap: 8 }}>
+            {list.isError ? (
               <>
                 <Message error>{list.error.message}</Message>
                 <Action
                   size="sm"
                   variant="secondary"
-                  label="Tentar novamente"
+                  label="Recarregar auditoria"
                   onPress={() => void list.refetch()}
                 />
               </>
-            ) : !auditEvents.length ? (
-              <EmptyState icon="file-clock" title="Nenhum evento registrado">
-                Os eventos de segurança e acesso aparecerão aqui.
-              </EmptyState>
-            ) : (
-              <View style={styles.auditList}>
-                {auditEvents.map((e, index) => (
-                  <View
-                    key={e.id}
-                    style={[
-                      styles.auditRow,
-                      index < auditEvents.length - 1 && {
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <View style={styles.auditTop}>
-                      <Text style={[styles.auditTitle, { color: colors.text }]}>
-                        {auditTypeLabel(e.type)}
-                      </Text>
-                      <Text style={[styles.auditTime, { color: colors.muted }]}>
-                        {dateTime(e.createdAt)}
-                      </Text>
-                    </View>
-                    <View style={styles.badgeRow}>
-                      <Text style={[styles.metaText, { color: colors.muted }]}>
-                        {entityTypeLabels[e.entityType] ?? e.entityType}
-                      </Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          expandedId === e.id
-                            ? "Ocultar identificador do registro"
-                            : "Mostrar identificador do registro"
-                        }
-                        onPress={() => setExpandedId(expandedId === e.id ? undefined : e.id)}
-                      >
-                        <Text style={[styles.metaText, { color: colors.primary }]}>
-                          {expandedId === e.id ? "Ocultar ID" : "Ver ID"}
-                        </Text>
-                      </Pressable>
-                    </View>
-                    {expandedId === e.id ? (
-                      <Text style={[styles.auditEntityId, { color: colors.muted }]}>
-                        {e.entityId}
-                      </Text>
-                    ) : null}
-                  </View>
-                ))}
-                {list.hasNextPage ? (
-                  <Action
-                    variant="secondary"
-                    label={list.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
-                    disabled={list.isFetchingNextPage}
-                    onPress={() => void list.fetchNextPage()}
-                  />
-                ) : null}
-              </View>
-            )}
-          </Section>
-        </>
-      ) : (
-        <EmptyState icon="shield" title="Acesso restrito à administração">
-          Seu perfil não possui permissão para consultar o histórico de auditoria.
-        </EmptyState>
-      )}
-    </Screen>
+            ) : null}
+            {list.hasNextPage ? (
+              <Action
+                variant="secondary"
+                label={list.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
+                disabled={list.isFetchingNextPage}
+                onPress={() => void list.fetchNextPage()}
+              />
+            ) : null}
+          </View>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -652,7 +709,6 @@ const styles = StyleSheet.create({
   badgeRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   itemTitle: { fontSize: 15, fontWeight: "600" },
   metaText: { fontSize: 12 },
-  auditList: { gap: 2 },
   auditRow: { paddingVertical: 11, gap: 6 },
   auditTop: {
     flexDirection: "row",

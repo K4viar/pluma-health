@@ -4,6 +4,7 @@ import { CalculatorId, EncounterId, PatientId, ProposalId } from "../primitives/
 import { EngineStamp, EvidenceRef } from "../primitives/provenance";
 import { NonEmptyString } from "../schema";
 import { jsonValueSchema } from "../shared";
+import { ScoreTrace } from "./score-trace";
 
 const observedEvidence = Schema.Struct({ ...EvidenceRef.fields, sourceId: NonEmptyString });
 const checkedEvidence = Schema.Struct({
@@ -53,6 +54,7 @@ export const ComputableScoreCard = Schema.Struct({
   interpretation: NonEmptyString,
   engineStamp: EngineStamp,
   engineResult: Schema.optional(jsonValueSchema),
+  trace: Schema.optional(ScoreTrace),
 });
 export type ComputableScoreCard = Schema.Schema.Type<typeof ComputableScoreCard>;
 

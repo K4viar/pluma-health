@@ -16,6 +16,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { ClinicalContext } from "../native-clinical/context";
 import { NativeAgenda } from "../native-clinical/agenda";
+import { NativeReturnRequests } from "../native-clinical/return-requests";
 import { NativeEncounters } from "../native-clinical/encounters";
 import {
   NativeEncounterDocuments,
@@ -65,6 +66,7 @@ import { examTrackingItems, NativeExamTracking } from "../native-clinical/exam-o
 export class NativeClinicalRepository {
   readonly examTracking: NativeExamTracking;
   readonly agenda: NativeAgenda;
+  readonly returnRequests: NativeReturnRequests;
   readonly encounters: NativeEncounters;
   readonly encounterDocuments: NativeEncounterDocuments;
   readonly letterheads: NativeLetterheads;
@@ -83,6 +85,7 @@ export class NativeClinicalRepository {
   ) {
     this.examTracking = new NativeExamTracking(context, sessionId);
     this.agenda = new NativeAgenda(context);
+    this.returnRequests = new NativeReturnRequests(context, this.agenda);
     this.encounters = new NativeEncounters(context);
     this.encounterDocuments = new NativeEncounterDocuments(context, this.encounters);
     this.letterheads = new NativeLetterheads(context);
@@ -259,12 +262,34 @@ export class NativeClinicalRepository {
 
     try {
       for (const doc of archives) {
+        if (doc.historicalExternalPdf?.supersededBy) {
+          redactionReport.push({
+            section: `patientDocuments.${doc.id}`,
+            reason:
+              "PDF histórico externo reassociado para outro prontuário foi omitido desta exportação.",
+          });
+          continue;
+        }
         if (doc.documentType === "consultation_audio") {
+          if (recipient === "referral") {
+            redactionReport.push({
+              section: `patientDocuments.${doc.id}`,
+              reason: "Gravações de consulta são omitidas em encaminhamento clínico.",
+            });
+            continue;
+          }
           patientDocuments.push({ ...doc, contentBase64: "" });
           redactionReport.push({
             section: `patientDocuments.${doc.id}`,
             reason:
               "Gravação de áudio omitida da exportação portável para evitar sobrecarga de memória; baixe o arquivo original no prontuário.",
+          });
+          continue;
+        }
+        if (doc.documentType === "recording_consent" && recipient === "referral") {
+          redactionReport.push({
+            section: `patientDocuments.${doc.id}`,
+            reason: "Termos de gravação de áudio são omitidos em encaminhamento clínico.",
           });
           continue;
         }

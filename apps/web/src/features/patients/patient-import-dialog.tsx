@@ -18,6 +18,7 @@ import type {
   PatientImportApplyOutput,
   PatientImportFormat,
   PatientImportMapping,
+  PatientImportMappingOverride,
   PatientImportPreviewOutput,
   PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
@@ -29,6 +30,7 @@ import {
   downloadBinaryFile,
   previewPatientImport,
 } from "../../lib/api/portability";
+import { fileToBase64 } from "../patient-detail/helpers";
 
 type WizardStep = 1 | 2 | 3 | 4;
 
@@ -50,6 +52,7 @@ export function PatientImportDialog({
   const [fileName, setFileName] = useState("");
   const [format, setFormat] = useState<PatientImportFormat>("csv");
   const [content, setContent] = useState("");
+  const [contentBase64, setContentBase64] = useState("");
   const [fileError, setFileError] = useState("");
   const [mapping, setMapping] = useState<PatientImportMapping>(emptyPatientImportMapping);
   const [preview, setPreview] = useState<PatientImportPreviewOutput | null>(null);
@@ -58,19 +61,19 @@ export function PatientImportDialog({
   const [result, setResult] = useState<PatientImportApplyOutput | null>(null);
 
   const previewMutation = useMutation({
-    mutationFn: (overrideMapping?: PatientImportMapping) =>
+    mutationFn: (request: { nextStep: 2 | 3; mapping?: PatientImportMappingOverride }) =>
       previewPatientImport({
         format,
-        content,
-        ...(overrideMapping !== undefined ? { mapping: overrideMapping } : {}),
+        ...(contentBase64 ? { contentBase64 } : { content }),
+        ...(request.mapping !== undefined ? { mapping: request.mapping } : {}),
       }),
-    onSuccess: (data, overrideMapping) => {
+    onSuccess: (data, request) => {
       setPreview(data);
-      setMapping(data.appliedMapping);
+      setMapping(canEditNotes ? data.appliedMapping : { ...data.appliedMapping, notes: "" });
       setBatchRequestId(crypto.randomUUID());
       setResolutions({});
       setResult(null);
-      setStep(overrideMapping === undefined ? 2 : 3);
+      setStep(request.nextStep);
     },
   });
 
@@ -81,8 +84,8 @@ export function PatientImportDialog({
         buildPatientImportApplyInput({
           batchRequestId,
           format,
-          content,
-          mapping,
+          ...(contentBase64 ? { contentBase64 } : { content }),
+          mapping: canEditNotes ? mapping : { ...mapping, notes: "" },
           preview,
           resolutions,
         }),
@@ -109,6 +112,7 @@ export function PatientImportDialog({
     if (!file) {
       setFileName("");
       setContent("");
+      setContentBase64("");
       return;
     }
     if (file.size === 0) {
@@ -119,11 +123,23 @@ export function PatientImportDialog({
       setFileError("O arquivo ultrapassa o limite máximo de 2 MB.");
       return;
     }
-    const text = await file.text();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      setFileError("O arquivo não está em UTF-8 válido. Converta para UTF-8 e tente novamente.");
+      setFileName("");
+      setContent("");
+      setContentBase64("");
+      return;
+    }
+    const base64 = await fileToBase64(file);
     const detectedFormat = detectPatientImportFormat(file.name, file.type);
     setFileName(file.name);
     setFormat(detectedFormat);
     setContent(text);
+    setContentBase64(base64);
     setPreview(null);
     setMapping(emptyPatientImportMapping());
     setResolutions({});
@@ -202,7 +218,11 @@ export function PatientImportDialog({
               <Button
                 type="button"
                 disabled={!content.trim() || pending}
-                onClick={() => previewMutation.mutate(undefined)}
+                onClick={() =>
+                  previewMutation.mutate(
+                    canEditNotes ? { nextStep: 2 } : { nextStep: 2, mapping: { notes: "" } },
+                  )
+                }
               >
                 <Upload size={15} aria-hidden="true" />
                 {previewMutation.isPending ? "Analisando..." : "Analisar colunas"}
@@ -216,6 +236,7 @@ export function PatientImportDialog({
             <p className="text-sm text-clinical-muted">
               Confira o mapeamento automático das {preview.detectedColumns.length} colunas
               detectadas antes de gerar a pré-visualização.
+              {!canEditNotes ? " Observações clínicas não são importadas por este perfil." : ""}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               {visibleFieldKeys.map((field) => (
@@ -258,7 +279,12 @@ export function PatientImportDialog({
               <Button
                 type="button"
                 disabled={pending}
-                onClick={() => previewMutation.mutate(mapping)}
+                onClick={() =>
+                  previewMutation.mutate({
+                    nextStep: 3,
+                    mapping: canEditNotes ? mapping : { ...mapping, notes: "" },
+                  })
+                }
               >
                 {previewMutation.isPending ? "Validando linhas..." : "Gerar pré-visualização"}
               </Button>
@@ -389,7 +415,12 @@ export function PatientImportDialog({
                   size="sm"
                   variant="secondary"
                   disabled={pending}
-                  onClick={() => previewMutation.mutate(mapping)}
+                  onClick={() =>
+                    previewMutation.mutate({
+                      nextStep: 3,
+                      mapping: canEditNotes ? mapping : { ...mapping, notes: "" },
+                    })
+                  }
                 >
                   Revalidar pré-visualização
                 </Button>

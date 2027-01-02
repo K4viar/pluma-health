@@ -7,6 +7,12 @@ import {
   formatLabValue as formatStructuredLabValue,
   labAnalyteLabel,
 } from "@pluma/contracts/clinical/lab-measurement";
+import {
+  formatScoreClinicalReviewSnapshot,
+  formatScoreSelectorOrigin,
+  formatScoreUnitLabel,
+  resolveScoreTraceView,
+} from "@pluma/contracts/medcalc/score-trace";
 import { stripDiacritics } from "@pluma/shared/text";
 import { renderRichTextToHtml } from "./payload";
 
@@ -17,24 +23,66 @@ const chartExportRecipientLabels: Record<ChartExportRecipient, string> = {
   internal_full: "Interno completo",
 };
 
+const chartExportMinimizationNotice =
+  "Minimização aplicada conforme destinatário e finalidade: reduz dados administrativos, de terceiros ou gravações desnecessárias sem perder o conteúdo clínico autorizado. Este prontuário permanece identificado e NÃO é anonimizado.";
+
 export function applyChartExportMinimization(
   raw: ChartExport,
   recipient: ChartExportRecipient,
 ): ChartExport {
   const redactionReport: ChartExportRedactionItem[] = [...(raw.redactionReport ?? [])];
+  const pushRedaction = (section: string, reason: string) => {
+    if (!redactionReport.some((item) => item.section === section)) {
+      redactionReport.push({ section, reason });
+    }
+  };
 
   if (recipient === "patient" || recipient === "referral") {
-    redactionReport.push({
-      section: "auditEvents",
-      reason:
-        "Logs administrativos e cadeias internas de auditoria são omitidos nesta finalidade de exportação.",
-    });
+    pushRedaction(
+      "auditEvents",
+      "Logs administrativos e cadeias internas de auditoria são omitidos nesta finalidade de exportação.",
+    );
+
+    let patient = raw.patient;
+    let clinicalRevisions = raw.clinicalRevisions;
+    if (recipient === "referral") {
+      if (patient.notes.trim().length > 0) {
+        patient = { ...patient, notes: "" };
+        pushRedaction(
+          "patient.notes",
+          "Observações cadastrais/administrativas internas omitidas em encaminhamento clínico.",
+        );
+      }
+      const scrubPatientSnapshot = (
+        snapshot: (typeof raw.clinicalRevisions)[number]["previousSnapshot"],
+      ) => {
+        if (
+          !snapshot ||
+          typeof snapshot !== "object" ||
+          Array.isArray(snapshot) ||
+          !("notes" in snapshot)
+        ) {
+          return snapshot;
+        }
+        return { ...snapshot, notes: "" };
+      };
+      clinicalRevisions = raw.clinicalRevisions.map((revision) =>
+        revision.entityType === "patient"
+          ? {
+              ...revision,
+              previousSnapshot: scrubPatientSnapshot(revision.previousSnapshot),
+              nextSnapshot: scrubPatientSnapshot(revision.nextSnapshot),
+            }
+          : revision,
+      );
+    }
 
     let extendedProfile = raw.extendedProfile;
     if (extendedProfile) {
       const hadAcquisition =
         extendedProfile.acquisitionChannel.trim().length > 0 ||
         extendedProfile.acquisitionDetails.trim().length > 0;
+      const hadCompanions = extendedProfile.companions.length > 0;
       const hadCompanionPhone = extendedProfile.companions.some(
         (companion) => companion.phone.trim().length > 0,
       );
@@ -43,23 +91,62 @@ export function applyChartExportMinimization(
         ...extendedProfile,
         acquisitionChannel: "",
         acquisitionDetails: "",
-        companions: extendedProfile.companions.map((companion) => ({
-          ...companion,
-          phone: "",
-        })),
+        companions:
+          recipient === "referral"
+            ? []
+            : extendedProfile.companions.map((companion) => ({
+                ...companion,
+                phone: "",
+              })),
       };
 
       if (hadAcquisition) {
-        redactionReport.push({
-          section: "extendedProfile.acquisition",
-          reason: "Campos administrativos/marketing (canal e detalhes de captação) omitidos.",
-        });
+        pushRedaction(
+          "extendedProfile.acquisition",
+          "Campos administrativos/marketing (canal e detalhes de captação) omitidos.",
+        );
       }
-      if (hadCompanionPhone) {
-        redactionReport.push({
-          section: "extendedProfile.companions.phone",
-          reason: "Telefones de terceiros/acompanhantes omitidos por minimização de dados.",
-        });
+      if (recipient === "referral" && hadCompanions) {
+        pushRedaction(
+          "extendedProfile.companions",
+          "Dados de terceiros/acompanhantes omitidos em encaminhamento clínico por minimização.",
+        );
+      } else if (hadCompanionPhone) {
+        pushRedaction(
+          "extendedProfile.companions.phone",
+          "Telefones de terceiros/acompanhantes omitidos por minimização de dados.",
+        );
+      }
+    }
+
+    let recordedScribeUses = raw.recordedScribeUses;
+    if (recordedScribeUses.length > 0) {
+      recordedScribeUses = [];
+      pushRedaction(
+        "recordedScribeUses",
+        "Metadados internos de revisão assistida por IA omitidos nesta finalidade de exportação.",
+      );
+    }
+
+    let patientDocuments = raw.patientDocuments;
+    let attachmentManifest = raw.attachmentManifest;
+    if (recipient === "referral") {
+      const omittedAudioIds = new Set<string>();
+      patientDocuments = raw.patientDocuments.filter((doc) => {
+        if (doc.documentType === "consultation_audio" || doc.documentType === "recording_consent") {
+          omittedAudioIds.add(doc.id);
+          pushRedaction(
+            `patientDocuments.${doc.id}`,
+            "Gravações de consulta e termos de gravação são omitidos em encaminhamento clínico.",
+          );
+          return false;
+        }
+        return true;
+      });
+      if (omittedAudioIds.size > 0) {
+        attachmentManifest = raw.attachmentManifest.filter(
+          (item) => !omittedAudioIds.has(item.documentId),
+        );
       }
     }
 
@@ -67,7 +154,13 @@ export function applyChartExportMinimization(
       ...raw,
       schemaVersion: 2,
       recipient,
+      minimizationNotice: chartExportMinimizationNotice,
+      patient,
+      clinicalRevisions,
       ...(extendedProfile !== undefined ? { extendedProfile } : {}),
+      recordedScribeUses,
+      patientDocuments,
+      attachmentManifest,
       auditEvents: [],
       redactionReport,
     };
@@ -325,10 +418,53 @@ export function renderReadableChartHtml(chart: ChartExport): string {
   const scoresSection = `<section><h2>Escores clínicos aceitos (${chart.acceptedScores.length})</h2>${
     chart.acceptedScores.length > 0
       ? chart.acceptedScores
-          .map(
-            (score) =>
-              `<article class="card"><h3>${escapeHtml(score.calculatorName)} <span class="muted">v${escapeHtml(score.calculatorVersion)}</span></h3><p><strong>${escapeHtml(score.scoreDisplay)}</strong> — ${escapeHtml(score.category)} (${escapeHtml(scoreSeverityLabels[score.severity] ?? score.severity)})</p><p>${escapeHtml(score.interpretation)}</p><p class="meta">Aceito em ${escapeHtml(formatDatePt(score.acceptedAt))}</p></article>`,
-          )
+          .map((score) => {
+            const view = resolveScoreTraceView(score);
+            const traceHtml =
+              view.kind === "recorded"
+                ? `<dl class="grid">${[
+                    fieldRow(
+                      "Variante / instrumento",
+                      `${view.trace.variantLabel} (${view.trace.variantId}) · ${view.trace.calculatorName}`,
+                    ),
+                    fieldRow(
+                      "Motor e versões",
+                      `${score.engineStamp.engine} v${view.trace.engineVersion} · instrumento v${view.trace.clinicalVersion}`,
+                    ),
+                    fieldRow("Unidade do resultado", formatScoreUnitLabel(view.trace.result.unit)),
+                    fieldRow("Método", view.trace.method),
+                    fieldRow("População", view.trace.population),
+                    fieldRow("Variante / escopo", view.trace.variantDescription),
+                    ...(view.trace.selectors.length > 0
+                      ? [
+                          fieldRow(
+                            "Seletores",
+                            view.trace.selectors
+                              .map(
+                                (selector) =>
+                                  `${selector.key}=${selector.value} (${formatScoreSelectorOrigin(selector.origin)})`,
+                              )
+                              .join("; "),
+                          ),
+                        ]
+                      : []),
+                    fieldRow(
+                      "Entradas efetivamente utilizadas",
+                      view.trace.effectiveInputs
+                        .map(
+                          (entry) =>
+                            `${entry.field}=${JSON.stringify(entry.value)} [${entry.origin === "default" ? "padrão" : "explícito"}; ${formatScoreUnitLabel(entry.unit)}${entry.source ? `; fonte: ${entry.source.sourceKind}${entry.source.sourceId ? `:${entry.source.sourceId}` : ""}` : ""}]`,
+                        )
+                        .join("; "),
+                    ),
+                    fieldRow(
+                      "Revisão clínica à época",
+                      formatScoreClinicalReviewSnapshot(view.trace.clinicalReview),
+                    ),
+                  ].join("")}</dl>`
+                : `<p class="meta">Registro histórico sem traço estruturado de rastreabilidade (variante, método, população, unidades e aprovação clínica à época não registrados).</p>`;
+            return `<article class="card"><h3>${escapeHtml(score.calculatorName)} <span class="muted">v${escapeHtml(score.calculatorVersion)}</span></h3><p><strong>${escapeHtml(score.scoreDisplay)}</strong> — ${escapeHtml(score.category)} (${escapeHtml(scoreSeverityLabels[score.severity] ?? score.severity)})</p><p>${escapeHtml(score.interpretation)}</p>${traceHtml}<p class="meta">Aceito em ${escapeHtml(formatDatePt(score.acceptedAt))}</p></article>`;
+          })
           .join("")
       : '<p class="empty">Nenhum escore clínico aceito.</p>'
   }</section>`;
@@ -436,16 +572,36 @@ export function renderReadableChartHtml(chart: ChartExport): string {
       : '<p class="empty">Nenhuma revisão registrada.</p>'
   }</section>`;
 
-  const attachmentsSection = `<section><h2>Manifesto de anexos (${attachments.length})</h2>${
-    attachments.length > 0
-      ? `<table><thead><tr><th>Arquivo</th><th>Caminho no pacote</th><th>Tipo</th><th>Tamanho</th><th>SHA-256</th><th>Assinatura</th></tr></thead><tbody>${attachments
+  const historicalExternalDocs = chart.patientDocuments.filter((doc) =>
+    Boolean(doc.historicalExternalPdf),
+  );
+  const historicalDocsHtml =
+    historicalExternalDocs.length > 0
+      ? `<h3>PDFs históricos externos preservados (${historicalExternalDocs.length})</h3><table><thead><tr><th>Título</th><th>Origem informada</th><th>SHA-256</th><th>Estado de verificação</th></tr></thead><tbody>${historicalExternalDocs
           .map(
-            (att) =>
-              `<tr><td>${escapeHtml(att.fileName)}</td><td><code>${escapeHtml(att.bundlePath)}</code></td><td>${escapeHtml(att.mimeType)}</td><td>${escapeHtml(formatBytes(att.sizeBytes))}</td><td class="mono">${escapeHtml(att.sha256)}</td><td>${att.signedPdf ? escapeHtml(att.detachedSignatureBundlePath ? `PDF + P7S (${att.detachedSignatureBundlePath})` : "PDF assinado ICP-Brasil") : "—"}</td></tr>`,
+            (doc) =>
+              `<tr><td>${escapeHtml(doc.title)} (${escapeHtml(doc.fileName)})</td><td>${escapeHtml(doc.historicalExternalPdf!.originLabel)}${doc.historicalExternalPdf!.externalReference ? ` · Ref.: ${escapeHtml(doc.historicalExternalPdf!.externalReference)}` : ""}</td><td class="mono">${escapeHtml(doc.historicalExternalPdf!.sha256)}</td><td>Verificação externa pendente — original preservado byte a byte; não validado como assinatura digital ou ato clínico.</td></tr>`,
           )
           .join("")}</tbody></table>`
+      : "";
+
+  const attachmentsSection = `<section><h2>Manifesto de anexos (${attachments.length})</h2>${
+    attachments.length > 0
+      ? `<table><thead><tr><th>Arquivo</th><th>Caminho no pacote</th><th>Tipo</th><th>Tamanho</th><th>SHA-256</th><th>Assinatura / Procedência</th></tr></thead><tbody>${attachments
+          .map((att) => {
+            const matchedDoc = chart.patientDocuments.find((doc) => doc.id === att.documentId);
+            const provenance = att.signedPdf
+              ? att.detachedSignatureBundlePath
+                ? `PDF + P7S (${att.detachedSignatureBundlePath})`
+                : "PDF assinado ICP-Brasil"
+              : matchedDoc?.historicalExternalPdf
+                ? `PDF histórico externo · verificação pendente (${matchedDoc.historicalExternalPdf.originLabel})`
+                : "—";
+            return `<tr><td>${escapeHtml(att.fileName)}</td><td><code>${escapeHtml(att.bundlePath)}</code></td><td>${escapeHtml(att.mimeType)}</td><td>${escapeHtml(formatBytes(att.sizeBytes))}</td><td class="mono">${escapeHtml(att.sha256)}</td><td>${escapeHtml(provenance)}</td></tr>`;
+          })
+          .join("")}</tbody></table>`
       : '<p class="empty">Nenhum anexo listado no manifesto.</p>'
-  }</section>`;
+  }${historicalDocsHtml}</section>`;
 
   const auditSection =
     chart.auditEvents.length > 0
@@ -503,7 +659,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
 <header>
   <h1>Prontuário clínico — ${escapeHtml(chart.patient.fullName)}</h1>
   <p class="meta">Exportado em ${escapeHtml(formatDatePt(chart.exportedAt))} · Esquema v${escapeHtml(String(chart.schemaVersion))} · Destinatário: ${escapeHtml(recipientLabel)}${chart.purpose ? ` · Finalidade: ${escapeHtml(chart.purpose)}` : ""}</p>
-  <p class="notice"><strong>Documento sem criptografia.</strong> Armazene e compartilhe apenas em destino autorizado. Cópias exportadas não substituem assinaturas digitais originais ICP-Brasil.</p>
+  <p class="notice"><strong>Documento sem criptografia.</strong> Armazene e compartilhe apenas em destino autorizado. Cópias exportadas não substituem assinaturas digitais originais ICP-Brasil.${chart.minimizationNotice ? ` ${escapeHtml(chart.minimizationNotice)}` : ""}</p>
 </header>
 <section>
   <h2>Identificação do paciente</h2>

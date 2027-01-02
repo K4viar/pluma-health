@@ -65,15 +65,31 @@ import { saveReviewedAppointment } from "./appointment-save";
 import { CalendarGrid } from "./calendar";
 import { Skeleton } from "../skeleton";
 
+const appointmentDateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: clinicTimeZone,
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+const todayHeadingFormatter = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: clinicTimeZone,
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
+
+const fullDayFormatter = new Intl.DateTimeFormat("pt-BR", {
+  weekday: "long",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
 function appointmentTime(instant: string) {
   return clinicLocalDateTime(new Date(instant)).slice(11, 16);
 }
 function appointmentDateTime(instant: string) {
-  return new Intl.DateTimeFormat("pt-BR", {
-    timeZone: clinicTimeZone,
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(new Date(instant));
+  return appointmentDateTimeFormatter.format(new Date(instant));
 }
 const statuses: Record<AppointmentStatus, { label: string; tone: BadgeTone }> = {
   scheduled: { label: "Agendado", tone: "blue" },
@@ -132,12 +148,7 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
     queryKey: ["dashboard", today],
     queryFn: ({ signal }) => hub.agenda.getDashboardQueue(calendarDayWindow(today), signal),
   });
-  const formattedToday = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: clinicTimeZone,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date(nowMs));
+  const formattedToday = todayHeadingFormatter.format(new Date(nowMs));
 
   return (
     <Screen
@@ -310,10 +321,10 @@ export function Dashboard({ hub, open, user }: ScreenProps) {
                       onPress={() => open({ name: "pending" })}
                     />
                     <FilterChip
-                      label="Retornos/pendências"
+                      label="Retornos pendentes"
                       count={worklist.pendingReturns}
                       active={false}
-                      onPress={() => open({ name: "agenda" })}
+                      onPress={() => open({ name: "pending", tab: "returns" })}
                     />
                   </View>
                 </Section>
@@ -905,12 +916,7 @@ export function Agenda(props: ScreenProps & { startNew?: boolean }) {
         ? shortDateFormatter.format(civilDate(first)) +
           " – " +
           shortDateFormatter.format(civilDate(last))
-        : new Intl.DateTimeFormat("pt-BR", {
-            weekday: "long",
-            day: "2-digit",
-            month: "2-digit",
-            year: "numeric",
-          }).format(civilDate(day));
+        : fullDayFormatter.format(civilDate(day));
   const periodTitle = rawPeriodTitle.charAt(0).toLocaleUpperCase("pt-BR") + rawPeriodTitle.slice(1);
   function renderAppointment(a: Appointment) {
     const statusMeta = statuses[a.status];

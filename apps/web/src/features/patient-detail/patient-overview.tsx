@@ -5,6 +5,11 @@ import {
   labValueLabel,
 } from "@pluma/client-runtime/lab-review";
 import { reviewPresentation } from "@pluma/client-runtime/safety-review";
+import {
+  formatScoreClinicalReviewSnapshot,
+  formatScoreUnitLabel,
+  resolveScoreTraceView,
+} from "@pluma/contracts/medcalc/score-trace";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -37,6 +42,7 @@ import { OverviewAiSummary } from "./overview-ai-summary";
 import { buildVitalChartGroups, hasVitalTrend } from "@pluma/client-runtime/clinical-trends";
 import { OverviewTrends } from "./overview-trends";
 import { latestMeasurements, latestVitalValues, vitalSummarySourceVersion } from "./overview-data";
+import { ReturnRequestsPanel } from "../returns/return-requests-panel";
 
 type Resource<T> = UseQueryResult<T>;
 
@@ -836,12 +842,19 @@ export function PatientOverview({
                               .toSorted(
                                 (a, b) => Date.parse(b.acceptedAt) - Date.parse(a.acceptedAt),
                               )
-                              .map((score) => ({
-                                id: score.scoreId,
-                                title: score.calculatorName,
-                                detail: `${score.scoreDisplay} · ${score.category}`,
-                                date: formatDateTime(score.acceptedAt),
-                              }))}
+                              .map((score) => {
+                                const view = resolveScoreTraceView(score);
+                                const provenance =
+                                  view.kind === "recorded"
+                                    ? `Variante ${view.trace.variantId} · v${view.trace.clinicalVersion} · ${formatScoreUnitLabel(view.trace.result.unit)} · ${formatScoreClinicalReviewSnapshot(view.trace.clinicalReview)}`
+                                    : "Traço histórico não registrado · aprovação clínica à época não registrada";
+                                return {
+                                  id: score.scoreId,
+                                  title: score.calculatorName,
+                                  detail: `${score.scoreDisplay} · ${score.category} · ${provenance}`,
+                                  date: formatDateTime(score.acceptedAt),
+                                };
+                              })}
                             empty="Nenhum escore clínico aceito."
                             moreLabel="escores"
                           />
@@ -963,6 +976,24 @@ export function PatientOverview({
                 ))}
               </ul>
               <Muted>Prescrições não confirmam uso atual.</Muted>
+            </Panel>
+          </div>
+          <div
+            id="overview-returns"
+            tabIndex={-1}
+            className="min-w-0 scroll-mt-36 rounded-card focus-visible:outline-2 focus-visible:outline-clinical-primary"
+          >
+            <Panel>
+              <SectionHeader title="Retornos solicitados" />
+              <ReturnRequestsPanel
+                patientId={patient.id}
+                patientName={patient.fullName}
+                consultationId={
+                  encounterContext.kind === "active" ? encounterContext.encounter.id : null
+                }
+                canWrite={canWrite}
+                compact
+              />
             </Panel>
           </div>
         </div>

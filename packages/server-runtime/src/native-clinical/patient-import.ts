@@ -15,7 +15,7 @@ import {
   patientImportPreviewInputSchema,
   patientImportPreviewOutputSchema,
   type PatientImportApplyOutput,
-  type PatientImportMapping,
+  type PatientImportMappingOverride,
   type PatientImportPreviewOutput,
   type PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
@@ -26,11 +26,52 @@ import { AppError } from "@pluma/shared/errors";
 import type { Vault } from "@pluma/vault-store";
 import { currentVaultActor } from "../services/native-authority";
 
+export {
+  commitHistoricalPdfImport,
+  commitHistoricalPdfReassociation,
+  previewHistoricalPdfImport,
+  previewHistoricalPdfReassociation,
+} from "./historical-pdf-import";
+
 const decodePatient = Schema.decodeUnknownSync(NativePatientSchema);
 const storedRowResultsSchema = Schema.Array(patientImportApplyRowResultSchema);
+const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
-function sha256Hex(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
+function sha256Hex(value: Buffer | string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function decodeImportContent(input: {
+  readonly content?: string | undefined;
+  readonly contentBase64?: string | undefined;
+}): { readonly text: string; readonly sourceSha256: string } {
+  if (input.contentBase64 !== undefined) {
+    const raw = input.contentBase64;
+    const padding = raw.endsWith("==") ? 2 : raw.endsWith("=") ? 1 : 0;
+    if (raw.length % 4 !== 0 || /[^A-Za-z0-9+/]/u.test(raw.slice(0, raw.length - padding))) {
+      throw new AppError("Conteúdo base64 do arquivo de importação inválido.", 400);
+    }
+    const bytes = Buffer.from(raw, "base64");
+    if (bytes.byteLength === 0) {
+      throw new AppError("O arquivo enviado está vazio.", 400);
+    }
+    if (bytes.byteLength > 2 * 1024 * 1024) {
+      throw new AppError("O arquivo ultrapassa o limite máximo de 2 MB.", 400);
+    }
+    let text: string;
+    try {
+      text = strictUtf8Decoder.decode(bytes);
+    } catch {
+      throw new AppError("Arquivo com codificação UTF-8 inválida.", 400);
+    }
+    return { text, sourceSha256: sha256Hex(bytes) };
+  }
+
+  const text = input.content ?? "";
+  if (!text) {
+    throw new AppError("O arquivo enviado está vazio.", 400);
+  }
+  return { text, sourceSha256: sha256Hex(Buffer.from(text, "utf8")) };
 }
 
 function deriveRowRequestId(batchRequestId: string, rowIndex: number): string {
@@ -96,6 +137,7 @@ function readExistingBatchData(
   format: "csv" | "json",
   sourceSha256: string,
   mappingSha256: string,
+  expectedPreviewDigest: string,
   resolutionsSha256: string,
 ): Record<string, unknown> | null {
   const saved = vault.readRequest(batchRequestId);
@@ -112,20 +154,56 @@ function readExistingBatchData(
     payload.actor.id !== actorId ||
     !payload.data ||
     typeof payload.data !== "object" ||
-    Array.isArray(payload.data) ||
-    payload.data.format !== format ||
-    payload.data.sourceSha256 !== sourceSha256 ||
-    payload.data.mappingSha256 !== mappingSha256 ||
-    payload.data.resolutionsSha256 !== resolutionsSha256
+    Array.isArray(payload.data)
   ) {
     throw new AppError("Chave de lote já utilizada para outra importação.", 409);
   }
-  return payload.data;
+  const data = payload.data;
+  // Legacy batch receipts lacking sufficient binding data must NEVER reconstruct
+  // historical decisions by probing current CPFs in the vault.
+  if (
+    data.receiptVersion !== 2 ||
+    typeof data.expectedPreviewDigest !== "string" ||
+    typeof data.sourceSha256 !== "string" ||
+    typeof data.mappingSha256 !== "string" ||
+    typeof data.resolutionsSha256 !== "string" ||
+    !Array.isArray(data.results)
+  ) {
+    throw new AppError(
+      "Recibo legado de importação sem dados suficientes para replay seguro; não é possível reconstruir decisões históricas a partir do cadastro atual.",
+      409,
+    );
+  }
+  if (
+    data.format !== format ||
+    data.sourceSha256 !== sourceSha256 ||
+    data.mappingSha256 !== mappingSha256 ||
+    data.expectedPreviewDigest !== expectedPreviewDigest ||
+    data.resolutionsSha256 !== resolutionsSha256
+  ) {
+    throw new AppError(
+      "Chave de lote já utilizada para outra importação ou com bytes, mapeamento ou decisões divergentes.",
+      409,
+    );
+  }
+  return data;
+}
+
+const patientImportNotesForbiddenMessage =
+  "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.";
+
+function assertPatientImportMappingAuthorized(
+  role: Role,
+  mapping: PatientImportMappingOverride | undefined,
+): void {
+  if (!roleHasPermission(role, "clinical:write") && mapping?.notes?.trim()) {
+    throw new AppError(patientImportNotesForbiddenMessage, 403);
+  }
 }
 
 function assertPatientImportNotesAuthorized(
   role: Role,
-  mapping: PatientImportMapping | undefined,
+  mapping: PatientImportMappingOverride | undefined,
   preview: PatientImportPreviewOutput,
 ): void {
   if (roleHasPermission(role, "clinical:write")) return;
@@ -134,10 +212,7 @@ function assertPatientImportNotesAuthorized(
     Boolean(preview.appliedMapping.notes?.trim()) ||
     preview.rows.some((row) => Boolean(row.normalized?.notes.trim()))
   ) {
-    throw new AppError(
-      "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.",
-      403,
-    );
+    throw new AppError(patientImportNotesForbiddenMessage, 403);
   }
 }
 
@@ -153,22 +228,21 @@ export function previewPatientImport(
   const input = Schema.decodeUnknownSync(patientImportPreviewInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
-  if (!roleHasPermission(current.role, "clinical:write") && input.mapping?.notes?.trim()) {
-    throw new AppError(
-      "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.",
-      403,
-    );
-  }
-  const existingPatients = listAllExistingPatientIdentities(vault);
-  const preview = buildPatientImportPreview({
-    format: input.format,
-    content: input.content,
-    ...(input.mapping !== undefined ? { mapping: input.mapping } : {}),
-    existingPatients,
-    hashSha256: sha256Hex,
+  assertPatientImportMappingAuthorized(current.role, input.mapping);
+  const { text, sourceSha256 } = decodeImportContent(input);
+  return vault.readConsistently(() => {
+    const existingPatients = listAllExistingPatientIdentities(vault);
+    const preview = buildPatientImportPreview({
+      format: input.format,
+      content: text,
+      sourceSha256,
+      ...(input.mapping !== undefined ? { mapping: input.mapping } : {}),
+      existingPatients,
+      hashSha256: sha256Hex,
+    });
+    assertPatientImportNotesAuthorized(current.role, input.mapping, preview);
+    return Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(preview);
   });
-  assertPatientImportNotesAuthorized(current.role, input.mapping, preview);
-  return Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(preview);
 }
 
 export function applyPatientImport(
@@ -183,20 +257,16 @@ export function applyPatientImport(
   const input = Schema.decodeUnknownSync(patientImportApplyInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
-  if (!roleHasPermission(current.role, "clinical:write") && input.mapping?.notes?.trim()) {
-    throw new AppError(
-      "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.",
-      403,
-    );
-  }
+  assertPatientImportMappingAuthorized(current.role, input.mapping);
+  const { text, sourceSha256 } = decodeImportContent(input);
 
   return vault.transaction(() => {
-    const sourceSha256 = sha256Hex(input.content);
     const resolutionsSha256 = hashResolutions(input.resolutions);
     const existingPatients = listAllExistingPatientIdentities(vault);
     const preview = buildPatientImportPreview({
       format: input.format,
-      content: input.content,
+      content: text,
+      sourceSha256,
       ...(input.mapping !== undefined ? { mapping: input.mapping } : {}),
       existingPatients,
       hashSha256: sha256Hex,
@@ -211,6 +281,7 @@ export function applyPatientImport(
       input.format,
       sourceSha256,
       mappingSha256,
+      input.expectedPreviewDigest,
       resolutionsSha256,
     );
 
@@ -232,8 +303,11 @@ export function applyPatientImport(
           return row;
         });
         return Schema.decodeUnknownSync(patientImportApplyOutputSchema)({
+          receiptVersion: 2,
           batchRequestId: input.batchRequestId,
           sourceSha256,
+          expectedPreviewDigest: input.expectedPreviewDigest,
+          resolutionsSha256,
           createdCount: 0,
           replayedCount,
           skippedCount,
@@ -241,12 +315,12 @@ export function applyPatientImport(
           results,
         });
       }
-      throw new AppError("Chave de lote já utilizada para outra importação.", 409);
+      throw new AppError("Recibo de lote corrompido ou incompatível.", 409);
     }
 
     if (preview.previewDigest !== input.expectedPreviewDigest) {
       throw new AppError(
-        "A lista de pacientes mudou desde a pré-visualização. Gere uma nova pré-visualização antes de aplicar.",
+        "Os dados do arquivo, o mapeamento ou a lista de pacientes mudaram desde a pré-visualização. Gere uma nova pré-visualização antes de aplicar.",
         409,
       );
     }
@@ -268,11 +342,25 @@ export function applyPatientImport(
 
     const results = preview.rows.map((row) => {
       const action = resolutionMap.get(row.rowIndex);
+      const rowRequestId = deriveRowRequestId(input.batchRequestId, row.rowIndex);
+      const rowSha256 = sha256Hex(
+        JSON.stringify({
+          rowIndex: row.rowIndex,
+          status: row.status,
+          action: action ?? "default",
+          normalized: row.normalized,
+          sourceSummary: row.sourceSummary,
+        }),
+      );
+
       if (row.status === "invalid" || !row.normalized) {
         failedCount++;
         return {
           rowIndex: row.rowIndex,
           outcome: "failed" as const,
+          decision: "blocked" as const,
+          rowRequestId,
+          rowSha256,
           reason: row.errors.join(" ") || "Linha inválida.",
         };
       }
@@ -282,6 +370,9 @@ export function applyPatientImport(
           return {
             rowIndex: row.rowIndex,
             outcome: "failed" as const,
+            decision: "blocked" as const,
+            rowRequestId,
+            rowSha256,
             reason:
               "CPF já cadastrado no cofre. Duplicatas de CPF não podem ser criadas ou mescladas automaticamente.",
           };
@@ -290,6 +381,9 @@ export function applyPatientImport(
         return {
           rowIndex: row.rowIndex,
           outcome: "skipped" as const,
+          decision: "skip" as const,
+          rowRequestId,
+          rowSha256,
           reason: "CPF já cadastrado no cofre; linha ignorada.",
         };
       }
@@ -298,6 +392,9 @@ export function applyPatientImport(
         return {
           rowIndex: row.rowIndex,
           outcome: "skipped" as const,
+          decision: "skip" as const,
+          rowRequestId,
+          rowSha256,
           reason:
             row.status === "homonym_warning"
               ? "Homônimo ignorado por decisão explícita."
@@ -305,13 +402,15 @@ export function applyPatientImport(
         };
       }
 
-      const rowRequestId = deriveRowRequestId(input.batchRequestId, row.rowIndex);
       const existingRow = vault.readRequest(rowRequestId);
       if (existingRow?.fact.header.scopeId) {
         replayedCount++;
         return {
           rowIndex: row.rowIndex,
           outcome: "replayed" as const,
+          decision: "create" as const,
+          rowRequestId,
+          rowSha256,
           patientId: existingRow.fact.header.scopeId,
         };
       }
@@ -325,6 +424,9 @@ export function applyPatientImport(
         return {
           rowIndex: row.rowIndex,
           outcome: "created" as const,
+          decision: "create" as const,
+          rowRequestId,
+          rowSha256,
           patientId: appended.scopeId,
         };
       } catch (error) {
@@ -336,27 +438,37 @@ export function applyPatientImport(
         return {
           rowIndex: row.rowIndex,
           outcome: "failed" as const,
+          decision: "blocked" as const,
+          rowRequestId,
+          rowSha256,
           reason: message,
         };
       }
     });
 
-    // Audit stores only batch metadata, counts, and non-PII row outcomes — never plaintext patient rows.
-    const auditResults = results.map(({ rowIndex, outcome, patientId }) => ({
-      rowIndex,
-      outcome,
-      ...(patientId ? { patientId } : {}),
-    }));
+    // Durable non-PII batch/row receipt bound to exact bytes, mapping, preview digest, and decisions.
+    const auditResults = results.map(
+      ({ rowIndex, outcome, decision, rowRequestId, rowSha256, patientId }) => ({
+        rowIndex,
+        outcome,
+        decision,
+        rowRequestId,
+        rowSha256,
+        ...(patientId ? { patientId } : {}),
+      }),
+    );
     vault.appendSystem(
       prepareSystemAudit(
         {
           type: "PatientImportApplied.v1",
           actor: current,
           data: {
+            receiptVersion: 2,
             batchRequestId: input.batchRequestId,
             format: input.format,
             sourceSha256,
             mappingSha256,
+            expectedPreviewDigest: input.expectedPreviewDigest,
             resolutionsSha256,
             createdCount,
             replayedCount,
@@ -371,8 +483,11 @@ export function applyPatientImport(
     );
 
     return Schema.decodeUnknownSync(patientImportApplyOutputSchema)({
+      receiptVersion: 2,
       batchRequestId: input.batchRequestId,
       sourceSha256,
+      expectedPreviewDigest: input.expectedPreviewDigest,
+      resolutionsSha256,
       createdCount,
       replayedCount,
       skippedCount,

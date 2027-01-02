@@ -3,16 +3,9 @@ import type { Hub } from "./hub";
 
 export type Route =
   | {
-      name:
-        | "home"
-        | "alerts"
-        | "encounters"
-        | "pending"
-        | "library"
-        | "audit"
-        | "calculators"
-        | "microphone";
+      name: "home" | "alerts" | "encounters" | "library" | "audit" | "calculators" | "microphone";
     }
+  | { name: "pending"; tab?: "pending" | "returns" }
   | { name: "settings"; section?: "schedule" | "ai" }
   | { name: "agenda"; startNew?: boolean }
   | { name: "patients"; startNew?: boolean }

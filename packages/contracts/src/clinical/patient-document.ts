@@ -260,6 +260,45 @@ export const clinicalSigningCompleted = Schema.Struct({
   detachedSignature: Schema.optionalKey(DetachedSignatureArtifact),
 });
 
+export const HistoricalExternalPdfReassociationSource = Schema.Struct({
+  documentId: idSchema,
+  fromPatientId: idSchema,
+  fromPatientHead: revisionDigest,
+  reassociatedByUserId: Schema.String,
+  reassociatedAt: isoDateTimeSchema,
+  reason: Schema.String.check(Schema.isMinLength(5), Schema.isMaxLength(500)),
+});
+export type HistoricalExternalPdfReassociationSource =
+  typeof HistoricalExternalPdfReassociationSource.Type;
+
+export const HistoricalExternalPdfSupersession = Schema.Struct({
+  documentId: idSchema,
+  toPatientId: idSchema,
+  toPatientHead: revisionDigest,
+  reassociatedByUserId: Schema.String,
+  reassociatedAt: isoDateTimeSchema,
+  reason: Schema.String.check(Schema.isMinLength(5), Schema.isMaxLength(500)),
+});
+export type HistoricalExternalPdfSupersession = typeof HistoricalExternalPdfSupersession.Type;
+
+export const HistoricalExternalPdfMetadata = Schema.Struct({
+  kind: Schema.Literal("external_historical_pdf"),
+  sha256: hexDigest,
+  verificationStatus: Schema.Literal("pending_external_verification"),
+  verificationNote: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+  originLabel: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
+  externalReference: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  originalDocumentDate: Schema.optionalKey(calendarDateSchema),
+  confirmedPatientHead: revisionDigest,
+  confirmedIdentityDigest: hexDigest,
+  previewDigest: hexDigest,
+  importedByUserId: Schema.String,
+  importedAt: isoDateTimeSchema,
+  reassociatedFrom: Schema.optionalKey(HistoricalExternalPdfReassociationSource),
+  supersededBy: Schema.optionalKey(HistoricalExternalPdfSupersession),
+});
+export type HistoricalExternalPdfMetadata = typeof HistoricalExternalPdfMetadata.Type;
+
 export const patientDocumentSchema = Schema.Struct({
   id: idSchema,
   patientId: idSchema,
@@ -267,6 +306,7 @@ export const patientDocumentSchema = Schema.Struct({
   documentType: patientDocumentTypeSchema,
   audioArchive: Schema.optionalKey(AudioArchiveMetadata),
   signedPdf: Schema.optionalKey(SignedClinicalPdf),
+  historicalExternalPdf: Schema.optionalKey(HistoricalExternalPdfMetadata),
   archiveGovernance: Schema.optionalKey(AudioArchiveGovernance),
   title: Schema.String,
   fileName: Schema.String,
@@ -278,7 +318,23 @@ export const patientDocumentSchema = Schema.Struct({
   createdByUserId: Schema.String,
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
-}).mapFields(Struct.map(Schema.mutableKey));
+})
+  .mapFields(Struct.map(Schema.mutableKey))
+  .check(
+    Schema.makeFilter(
+      (doc) =>
+        !doc.historicalExternalPdf ||
+        (!doc.signedPdf &&
+          !doc.audioArchive &&
+          !doc.archiveGovernance &&
+          doc.documentType === "pdf" &&
+          doc.mimeType === "application/pdf"),
+      {
+        message:
+          "PDF histórico externo não pode ser marcado como documento assinado ICP-Brasil nem áudio arquivado.",
+      },
+    ),
+  );
 
 export const createPatientDocumentInputSchema = Schema.Struct({
   requestId: Schema.optional(idSchema),

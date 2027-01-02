@@ -16,10 +16,11 @@ import { nativeVaultReducer } from "./system-audit";
 import type { Vault } from "@pluma/vault-store";
 import { AppError } from "@pluma/shared/errors";
 import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
+import { validateAcceptedScoreCoherence } from "@pluma/contracts/medcalc/score-trace";
 
 import { verifyAssistantAppendBlob } from "./assistant-history";
 
-export const nativeGraphPolicy = "pluma/native-graph/v8";
+export const nativeGraphPolicy = "pluma/native-graph/v11";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -114,7 +115,13 @@ function invalidExamRef(): never {
 function historicalClinicalSource(
   vault: Vault,
   patientId: string,
-  sourceKind: "prescription" | "examRequest" | "patientDocument" | "labResult",
+  sourceKind:
+    | "prescription"
+    | "examRequest"
+    | "medicalCertificate"
+    | "encounterDocument"
+    | "patientDocument"
+    | "labResult",
   id: string,
   head: string,
 ) {
@@ -206,6 +213,13 @@ function referenceValidator(vault: Vault) {
       const patientId = owner("consultation", encounterId);
       if (patientId === undefined || !("patientId" in entity) || patientId !== entity.patientId)
         throw new AppError("Vínculo clínico inválido no arquivo.", 400);
+    }
+    if (kind === "acceptedScore") {
+      const score = Schema.decodeUnknownSync(clinicalRecordDefinitions.acceptedScore.schema)(
+        entity,
+      );
+      if (validateAcceptedScoreCoherence(score) !== null)
+        throw new AppError("Rastreabilidade do escore clínico inválida no arquivo.", 400);
     }
     if ((kind === "scribeGeneration" || kind === "scribeDecision") && "noteSourceHead" in entity) {
       const visit = getClinicalRecord(vault, "consultation", entity.consultationId);
@@ -315,6 +329,7 @@ function referenceValidator(vault: Vault) {
         const source = historical(e.kind, e.id, e.sourceHead);
         if (
           "documentType" in source &&
+          "mimeType" in source &&
           (source.signedPdf ||
             source.mimeType === "application/pkcs7-signature" ||
             !["exam_result", "report", "image"].includes(source.documentType))
@@ -382,6 +397,96 @@ function referenceValidator(vault: Vault) {
       if (consultation.appointmentId) {
         if (owner("appointment", consultation.appointmentId) !== consultation.patientId)
           throw new AppError("Agendamento inválido no arquivo.", 400);
+      }
+    }
+    if (kind === "returnRequest") {
+      const ret = Schema.decodeUnknownSync(clinicalRecordDefinitions.returnRequest.schema)(entity);
+      if (ret.appointmentId && owner("appointment", ret.appointmentId) !== ret.patientId) {
+        throw new AppError("Agendamento vinculado ao retorno é inválido no arquivo.", 400);
+      }
+      if (ret.consultationSourceHead) {
+        if (!ret.consultationId) {
+          throw new AppError("Revisão de consulta órfã na solicitação de retorno.", 400);
+        }
+        const visit = getClinicalRecord(vault, "consultation", ret.consultationId);
+        if (!visit || visit.entity.patientId !== ret.patientId) {
+          throw new AppError("Consulta vinculada ao retorno é inválida no arquivo.", 400);
+        }
+        let heads = encounterHeads.get(ret.consultationId);
+        if (!heads) {
+          heads = new Set(vault.readStream(visit.streamId).map((f) => f.contentHash));
+          encounterHeads.set(ret.consultationId, heads);
+        }
+        if (!heads.has(ret.consultationSourceHead)) {
+          throw new AppError(
+            "A revisão do atendimento vinculada ao retorno não consta no histórico.",
+            400,
+          );
+        }
+      }
+    }
+    if (kind === "documentDelivery") {
+      const delivery = Schema.decodeUnknownSync(clinicalRecordDefinitions.documentDelivery.schema)(
+        entity,
+      );
+      const source = historicalClinicalSource(
+        vault,
+        delivery.patientId,
+        delivery.documentType,
+        delivery.documentId,
+        delivery.sourceHead,
+      );
+      if (
+        !source ||
+        !("issue" in source) ||
+        !source.issue ||
+        source.issue.mode !== delivery.issueMode ||
+        source.issue.reviewDigest !== delivery.issueReviewDigest
+      ) {
+        throw new AppError(
+          "A revisão documental do recibo de entrega é inválida ou não corresponde ao histórico.",
+          400,
+        );
+      }
+      if (delivery.signedOriginal) {
+        const archived = getClinicalRecord(
+          vault,
+          "patientDocument",
+          delivery.signedOriginal.documentId,
+        );
+        const signed = archived?.entity.signedPdf;
+        if (
+          !archived ||
+          archived.deleted ||
+          archived.entity.patientId !== delivery.patientId ||
+          !signed ||
+          signed.sha256 !== delivery.signedOriginal.sha256 ||
+          signed.sourceKind !== delivery.documentType ||
+          signed.sourceId !== delivery.documentId ||
+          signed.sourceHead !== delivery.sourceHead ||
+          signed.issueReviewDigest !== delivery.issueReviewDigest
+        ) {
+          throw new AppError("Original assinado vinculado ao recibo de entrega é inválido.", 400);
+        }
+        if (delivery.signedOriginal.detachedSignatureDocumentId) {
+          const detached = getClinicalRecord(
+            vault,
+            "patientDocument",
+            delivery.signedOriginal.detachedSignatureDocumentId,
+          );
+          if (
+            !detached ||
+            detached.deleted ||
+            detached.entity.patientId !== delivery.patientId ||
+            signed.detachedSignatureDocumentId !== detached.entity.id ||
+            signed.detachedSignature?.sha256 !== delivery.signedOriginal.detachedSignatureSha256
+          ) {
+            throw new AppError(
+              "Assinatura destacada vinculada ao recibo de entrega é inválida.",
+              400,
+            );
+          }
+        }
       }
     }
     if (kind === "patientDocument") {
@@ -518,6 +623,83 @@ function referenceValidator(vault: Vault) {
             manifest.fill(0);
           }
         }
+      }
+      if (document.historicalExternalPdf) {
+        const meta = document.historicalExternalPdf;
+        if (
+          document.signedPdf ||
+          document.audioArchive ||
+          document.archiveGovernance ||
+          document.documentType !== "pdf" ||
+          document.mimeType !== "application/pdf" ||
+          document.contentBase64 !== "" ||
+          meta.verificationStatus !== "pending_external_verification" ||
+          info.digest !== Buffer.from(meta.sha256, "hex").toString("base64url")
+        )
+          throw new AppError("Metadados de PDF histórico externo inválidos no arquivo.", 400);
+        if (meta.reassociatedFrom) {
+          const source = getClinicalRecord(
+            vault,
+            "patientDocument",
+            meta.reassociatedFrom.documentId,
+          );
+          const directSupersededMatch =
+            source?.entity.historicalExternalPdf?.supersededBy?.documentId === document.id &&
+            source.entity.historicalExternalPdf.supersededBy.toPatientId === document.patientId;
+          const conflictSupersededMatch =
+            !directSupersededMatch &&
+            source !== null &&
+            (vault.readStreamConflict(source.streamId)?.alternatives ?? []).some((alt) => {
+              const payload = alt.content.payload;
+              if (!payload || typeof payload !== "object" || !("entity" in payload)) return false;
+              const decoded = Schema.decodeUnknownResult(
+                clinicalRecordDefinitions.patientDocument.schema,
+              )(payload.entity);
+              return (
+                decoded._tag === "Success" &&
+                decoded.success.historicalExternalPdf?.supersededBy?.documentId === document.id &&
+                decoded.success.historicalExternalPdf.supersededBy.toPatientId ===
+                  document.patientId
+              );
+            });
+          if (
+            !source ||
+            source.deleted ||
+            source.entity.patientId !== meta.reassociatedFrom.fromPatientId ||
+            source.entity.historicalExternalPdf?.sha256 !== meta.sha256 ||
+            (!directSupersededMatch && !conflictSupersededMatch)
+          )
+            throw new AppError("Vínculo de origem da reassociação de PDF histórico inválido.", 400);
+        }
+        if (meta.supersededBy) {
+          const target = getClinicalRecord(vault, "patientDocument", meta.supersededBy.documentId);
+          if (
+            !target ||
+            target.deleted ||
+            target.entity.patientId !== meta.supersededBy.toPatientId ||
+            target.entity.historicalExternalPdf?.sha256 !== meta.sha256 ||
+            target.entity.historicalExternalPdf.reassociatedFrom?.documentId !== document.id ||
+            target.entity.historicalExternalPdf.reassociatedFrom.fromPatientId !==
+              document.patientId
+          )
+            throw new AppError(
+              "Vínculo de destino da reassociação de PDF histórico inválido.",
+              400,
+            );
+        }
+        const bytes = vault.readBlob(document.id);
+        try {
+          if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-")))
+            throw new AppError("PDF histórico externo sem assinatura de cabeçalho %PDF-.", 400);
+          validateDocumentPayload({
+            mimeType: document.mimeType,
+            sizeBytes: document.sizeBytes,
+            contentBase64: bytes.toString("base64"),
+          });
+        } finally {
+          bytes.fill(0);
+        }
+        return;
       }
       if (document.audioArchive || document.archiveGovernance)
         throw new AppError("Metadados de áudio inesperados.", 400);

@@ -17,6 +17,7 @@ import type {
   PatientImportApplyOutput,
   PatientImportFormat,
   PatientImportMapping,
+  PatientImportMappingOverride,
   PatientImportPreviewOutput,
   PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
@@ -57,6 +58,7 @@ export function PatientImportDialog({
   const [step, setStep] = useState<WizardStep>(1);
   const [format, setFormat] = useState<PatientImportFormat>("csv");
   const [content, setContent] = useState("");
+  const [contentBase64, setContentBase64] = useState("");
   const [fileName, setFileName] = useState("");
   const [fileError, setFileError] = useState("");
   const [mapping, setMapping] = useState<PatientImportMapping>(emptyPatientImportMapping);
@@ -74,6 +76,7 @@ export function PatientImportDialog({
         fileName: selected.fileName,
         format: detectPatientImportFormat(selected.fileName, selected.mimeType),
         content: selected.contentText,
+        contentBase64: selected.contentBase64,
       };
     },
     onSuccess: (picked) => {
@@ -81,6 +84,7 @@ export function PatientImportDialog({
       setFileName(picked.fileName);
       setFormat(picked.format);
       setContent(picked.content);
+      setContentBase64(picked.contentBase64);
       setPreview(null);
       setMapping(emptyPatientImportMapping());
       setResolutions({});
@@ -92,19 +96,19 @@ export function PatientImportDialog({
   });
 
   const previewMutation = useMutation({
-    mutationFn: (overrideMapping?: PatientImportMapping) =>
+    mutationFn: (request: { nextStep: 2 | 3; mapping?: PatientImportMappingOverride }) =>
       imports.previewPatientImport({
         format,
-        content,
-        ...(overrideMapping !== undefined ? { mapping: overrideMapping } : {}),
+        ...(contentBase64 ? { contentBase64 } : { content }),
+        ...(request.mapping !== undefined ? { mapping: request.mapping } : {}),
       }),
-    onSuccess: (data, overrideMapping) => {
+    onSuccess: (data, request) => {
       setPreview(data);
-      setMapping(data.appliedMapping);
+      setMapping(canEditNotes ? data.appliedMapping : { ...data.appliedMapping, notes: "" });
       setBatchRequestId(hub.newRequestId());
       setResolutions({});
       setResult(null);
-      setStep(overrideMapping === undefined ? 2 : 3);
+      setStep(request.nextStep);
     },
   });
 
@@ -116,7 +120,8 @@ export function PatientImportDialog({
           batchRequestId,
           format,
           content,
-          mapping,
+          ...(contentBase64 ? { contentBase64 } : {}),
+          mapping: canEditNotes ? mapping : { ...mapping, notes: "" },
           preview,
           resolutions,
         }),
@@ -171,6 +176,8 @@ export function PatientImportDialog({
             editable={!pending}
             onChangeText={(value) => {
               setContent(value);
+              setContentBase64("");
+              setFileName("");
               setPreview(null);
             }}
           />
@@ -180,7 +187,11 @@ export function PatientImportDialog({
             label={previewMutation.isPending ? "Analisando…" : "Analisar colunas"}
             loading={previewMutation.isPending}
             disabled={!content.trim() || pending}
-            onPress={() => previewMutation.mutate(undefined)}
+            onPress={() =>
+              previewMutation.mutate(
+                canEditNotes ? { nextStep: 2 } : { nextStep: 2, mapping: { notes: "" } },
+              )
+            }
           />
           <Action secondary label="Cancelar" disabled={pending} onPress={onClose} />
         </>
@@ -189,7 +200,9 @@ export function PatientImportDialog({
       {step === 2 && preview ? (
         <>
           <Message muted>
-            {`Confira o mapeamento das ${preview.detectedColumns.length} colunas detectadas.`}
+            {`Confira o mapeamento das ${preview.detectedColumns.length} colunas detectadas.${
+              !canEditNotes ? " Observações clínicas não são importadas por este perfil." : ""
+            }`}
           </Message>
           {visibleFieldKeys.map((field) => {
             const options: ReadonlyArray<readonly [string, string]> = [
@@ -212,7 +225,12 @@ export function PatientImportDialog({
             label={previewMutation.isPending ? "Validando…" : "Gerar pré-visualização"}
             loading={previewMutation.isPending}
             disabled={pending}
-            onPress={() => previewMutation.mutate(mapping)}
+            onPress={() =>
+              previewMutation.mutate({
+                nextStep: 3,
+                mapping: canEditNotes ? mapping : { ...mapping, notes: "" },
+              })
+            }
           />
           <Action secondary label="Voltar" disabled={pending} onPress={() => setStep(1)} />
         </>
@@ -270,7 +288,12 @@ export function PatientImportDialog({
                 secondary
                 label="Revalidar pré-visualização"
                 disabled={pending}
-                onPress={() => previewMutation.mutate(mapping)}
+                onPress={() =>
+                  previewMutation.mutate({
+                    nextStep: 3,
+                    mapping: canEditNotes ? mapping : { ...mapping, notes: "" },
+                  })
+                }
               />
             </>
           ) : null}

@@ -193,16 +193,7 @@ export function Choices<T extends string>({
   );
 }
 
-export function Row({
-  title,
-  detail,
-  avatar,
-  icon,
-  badge,
-  onPress,
-  accessibilityLabel,
-  last,
-}: {
+type RowProps = {
   title: string;
   detail?: string | undefined;
   avatar?: string | undefined;
@@ -211,10 +202,20 @@ export function Row({
   onPress?: (() => void) | undefined;
   accessibilityLabel?: string | undefined;
   last?: boolean | undefined;
-}) {
+};
+
+function RowLayout({
+  title,
+  detail,
+  avatar,
+  icon,
+  badge,
+  stackBadge,
+  onPress,
+  accessibilityLabel,
+  last,
+}: RowProps & { stackBadge: boolean }) {
   const { colors } = useTheme();
-  const { width } = useWindowDimensions();
-  const stackBadge = Boolean(badge) && width < 400;
   const body = (
     <View style={styles.rowInner}>
       {avatar ? (
@@ -253,6 +254,18 @@ export function Row({
   ) : (
     <View style={[styles.row, borderStyle]}>{body}</View>
   );
+}
+
+function RowWithBadge(props: RowProps) {
+  const { width } = useWindowDimensions();
+  return <RowLayout {...props} stackBadge={width < 400} />;
+}
+
+export function Row(props: RowProps) {
+  if (props.badge !== undefined && props.badge !== null) {
+    return <RowWithBadge {...props} />;
+  }
+  return <RowLayout {...props} stackBadge={false} />;
 }
 
 /** Live search with a short debounce, shared by MedCalc, library and assistant. */

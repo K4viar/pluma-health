@@ -1231,7 +1231,7 @@ class UnlockedVault {
         : verifyBytes(this.devicePublicKey(header.deviceId), hash, record.signature))
     )
       throw new VaultError("integrity");
-    const cacheId = `${header.keyId}:${header.scopeId}:${header.keyVersion}`;
+    const cacheId = `${header.keyId}\0${header.scopeId}\0${header.keyVersion}`;
     const cachedKey = factKeyCache?.get(cacheId);
     let ephemeralKey: Buffer | undefined;
     let key: Buffer;
@@ -1581,7 +1581,7 @@ class UnlockedVault {
       if (!keyRow || keyRow.scopeId !== header.scopeId || keyRow.keyVersion !== header.keyVersion)
         throw new VaultError("projection");
       this.requireNonce(header.keyId, "projection/v1", envelope);
-      const cacheId = `${header.keyId}:${header.scopeId}:${header.keyVersion}`;
+      const cacheId = `${header.keyId}\0${header.scopeId}\0${header.keyVersion}`;
       const cachedKey = projectionKeyCache?.get(cacheId);
       let ephemeralKey: Buffer | undefined;
       let key: Buffer;

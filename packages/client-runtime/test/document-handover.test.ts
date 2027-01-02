@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { DocumentIssueSnapshot } from "@pluma/contracts/clinical/document-issue";
 import type { PatientDocument } from "@pluma/contracts/patient-document";
 import type { RegimeAssessment } from "@pluma/contracts/rx/regime";
+import { createQueryKeys } from "../src/state/query-keys";
+import { applyServerEvent } from "../src/state/server-events";
 import {
   classifyHandoverResource,
   documentHandoverCandidate,
@@ -206,4 +208,60 @@ test("handover never regenerates a signed source and only selects an original wi
   expect(hasSourceArchive(paper, [wrongDigest])).toBe(true);
   expect(hasSourceArchive(paper, [original])).toBe(true);
   expect(hasSourceArchive(paper, [older, foreign])).toBe(false);
+});
+
+test("server events invalidate dashboard worklist, deliveries, and return requests without reload", () => {
+  const keys = createQueryKeys(() => ({
+    epoch: 7,
+    endpoint: "https://hub.example.invalid",
+    environmentId: "env-1",
+    vaultId: "vault-1",
+    identity: "user-1",
+    blocked: false,
+  }));
+  const invalidated = (event: Parameters<typeof applyServerEvent>[0]) => {
+    const seen: (readonly (string | number)[])[] = [];
+    applyServerEvent(
+      event,
+      keys,
+      {
+        invalidate: (key) => seen.push(key),
+        invalidateDraft: () => undefined,
+        setSession: () => undefined,
+        updateJob: () => undefined,
+        clearPrivate: () => undefined,
+      },
+      () => undefined,
+    );
+    return seen;
+  };
+  const patientId = "11111111-1111-4111-8111-111111111111";
+  const entityId = "22222222-2222-4222-8222-222222222222";
+
+  const deliveryKeys = invalidated({
+    type: "record.changed",
+    entityType: "documentDelivery",
+    entityId,
+    patientId,
+  });
+  expect(deliveryKeys).toContainEqual(keys.dashboard);
+  expect(deliveryKeys).toContainEqual(keys.documentDeliveries(patientId));
+
+  const returnKeys = invalidated({
+    type: "record.changed",
+    entityType: "returnRequest",
+    entityId,
+    patientId,
+  });
+  expect(returnKeys).toContainEqual(keys.dashboard);
+  expect(returnKeys).toContainEqual(keys.returnRequestsRoot);
+
+  const apptKeys = invalidated({
+    type: "record.changed",
+    entityType: "appointment",
+    entityId,
+    patientId,
+  });
+  expect(apptKeys).toContainEqual(keys.returnRequestsRoot);
+  expect(apptKeys).toContainEqual(keys.dashboard);
 });

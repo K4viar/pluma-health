@@ -11,6 +11,8 @@ import {
 import { clinicalSummarySchema, vitalSignsSchema } from "@pluma/contracts/clinical-summary";
 import { patientSafetyEntrySchema } from "@pluma/contracts/patient-safety";
 import { prescriptionSchema } from "@pluma/contracts/prescription";
+import { documentDeliveryRecordSchema } from "@pluma/contracts/clinical/document-delivery";
+import { returnRequestSchema } from "@pluma/contracts/clinical/return-request";
 import { examOrderItemSchema } from "@pluma/contracts/clinical/exam-order-tracking";
 import { examRequestSchema } from "@pluma/contracts/exam-request";
 import { AudioArchiveGovernance, patientDocumentSchema } from "@pluma/contracts/patient-document";
@@ -51,6 +53,7 @@ import type { NativeActor, NativeRevision } from "@pluma/contracts/native-patien
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import type { JsonValue } from "@pluma/contracts/shared";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import { validateAcceptedScoreCoherence } from "@pluma/contracts/medcalc/score-trace";
 import { ClinicalFactError } from "./patient";
 import { NativeBackupPolicySchema } from "@pluma/contracts/vault-jobs";
 
@@ -182,7 +185,6 @@ export const clinicalRecordDefinitions = {
       "EncounterDocumentUpdated.v1",
       "EncounterDocumentCertified.v1",
       "EncounterDocumentAmended.v1",
-      "EncounterDocumentDeliveryUpdated.v1",
       "EncounterDocumentTrashed.v1",
       "EncounterDocumentRestored.v1",
     ],
@@ -346,21 +348,36 @@ export const clinicalRecordDefinitions = {
     "PrescriptionCreated.v1",
     "PrescriptionUpdated.v1",
     "PrescriptionReviewed.v1",
-    "PrescriptionDeliveryUpdated.v1",
   ]),
   examOrderItem: recordDefinition(
     examOrderItemSchema,
     ["ExamOrderItemStarted.v1", "ExamOrderItemUpdated.v1"],
     { strict: true },
   ),
+  documentDelivery: recordDefinition(
+    documentDeliveryRecordSchema,
+    ["DocumentDeliveryConfirmed.v1", "DocumentDeliveryWithdrawn.v1"],
+    { strict: true },
+  ),
+  returnRequest: recordDefinition(
+    returnRequestSchema,
+    [
+      "ReturnRequestCreated.v1",
+      "ReturnRequestUpdated.v1",
+      "ReturnRequestScheduled.v1",
+      "ReturnRequestCancelled.v1",
+    ],
+    { strict: true },
+  ),
   examRequest: recordDefinition(examRequestSchema, [
     "ExamRequestCreated.v1",
     "ExamRequestUpdated.v1",
     "ExamRequestReviewed.v1",
-    "ExamRequestDeliveryUpdated.v1",
   ]),
   patientDocument: recordDefinition(patientDocumentSchema, [
     "PatientDocumentArchived.v1",
+    "PatientDocumentHistoricalImported.v1",
+    "PatientDocumentHistoricalReassociated.v1",
     "PatientDocumentRetentionReviewed.v1",
     "PatientDocumentLegalHoldPlaced.v1",
     "PatientDocumentLegalHoldReleased.v1",
@@ -369,7 +386,6 @@ export const clinicalRecordDefinitions = {
     "MedicalCertificateCreated.v1",
     "MedicalCertificateUpdated.v1",
     "MedicalCertificateReviewed.v1",
-    "MedicalCertificateDeliveryUpdated.v1",
   ]),
   settings: recordDefinition(appSettingsSchema, ["SettingsUpdated.v1"], {
     permission: "settings:manage",
@@ -479,9 +495,26 @@ export function prepareClinicalRecord<K extends ClinicalRecordKind>(
   const type = input.type ?? (input.previous ? (events[1] ?? events[0]) : events[0]);
   validateScribeRecord(input.kind, entity, input.previous, actor.id, type);
   validateExamTracking(entity, input.previous, actor.id, type);
+  validateDocumentDelivery(
+    input.kind,
+    entity,
+    input.previous,
+    actor,
+    type,
+    input.tombstone ?? false,
+  );
+  validateReturnRequest(
+    input.kind,
+    entity,
+    input.previous,
+    actor.id,
+    type,
+    input.tombstone ?? false,
+  );
   validateVitalsCorrection(entity, input.previous, type, input.reason);
   validateArchiveGovernance(entity, actor, input.previous, type);
   validateDocumentApproval(
+    input.kind,
     entity,
     actor,
     input.previous,
@@ -547,9 +580,26 @@ export function reduceClinicalRecord(
       );
     validateScribeRecord(payload.kind, entity, previous, payload.actor.id, fact.content.type);
     validateExamTracking(entity, previous, payload.actor.id, fact.content.type);
+    validateDocumentDelivery(
+      payload.kind,
+      entity,
+      previous,
+      payload.actor,
+      fact.content.type,
+      payload.tombstone,
+    );
+    validateReturnRequest(
+      payload.kind,
+      entity,
+      previous,
+      payload.actor.id,
+      fact.content.type,
+      payload.tombstone,
+    );
     validateVitalsCorrection(entity, previous, fact.content.type, payload.reason);
     validateArchiveGovernance(entity, payload.actor, previous, fact.content.type);
     validateDocumentApproval(
+      payload.kind,
       entity,
       payload.actor,
       previous,
@@ -619,51 +669,10 @@ export function readClinicalRecordPayload(value: unknown) {
   return { ...payload, entity: parseClinicalEntity(payload.kind, payload.entity) };
 }
 
-type DeliveryValidator = (priorValue: unknown, nextValue: unknown) => boolean;
 const equivalentEncounterDocument = Schema.toEquivalence(encounterDocumentSchema);
-function deliveryValidator<
-  A extends { deliveredAt?: string | null | undefined; certification?: unknown },
->(
-  schema: Schema.Decoder<A> & Schema.Top,
-  requireCertification = false,
-  equivalent = Schema.toEquivalence(schema),
-): DeliveryValidator {
-  return (priorValue, nextValue) => {
-    const prior = Schema.decodeUnknownSync(schema)(priorValue);
-    const next = Schema.decodeUnknownSync(schema)(nextValue);
-    if (requireCertification && !prior.certification) return false;
-    const expected = { ...prior };
-    if (next.deliveredAt === undefined) Reflect.deleteProperty(expected, "deliveredAt");
-    else expected.deliveredAt = next.deliveredAt;
-    return equivalent(expected, next);
-  };
-}
-const deliveryValidators: Readonly<Record<string, DeliveryValidator>> = {
-  "PrescriptionDeliveryUpdated.v1": deliveryValidator(prescriptionSchema),
-  "ExamRequestDeliveryUpdated.v1": deliveryValidator(examRequestSchema),
-  "MedicalCertificateDeliveryUpdated.v1": deliveryValidator(medicalCertificateSchema),
-  "EncounterDocumentDeliveryUpdated.v1": deliveryValidator(
-    encounterDocumentSchema,
-    true,
-    equivalentEncounterDocument,
-  ),
-};
-function validateDeliveryUpdate(
-  entity: ClinicalEntity,
-  previous: ClinicalRecord | null,
-  type: string,
-  tombstone: boolean,
-): boolean {
-  const validate = deliveryValidators[type];
-  if (!validate) return false;
-  if (!previous || previous.deleted || tombstone) throw new ClinicalFactError("invalid-fact");
-  if ("sourceHead" in entity && entity.sourceHead !== undefined)
-    throw new ClinicalFactError("invalid-fact");
-  if (!validate(previous.entity, entity)) throw new ClinicalFactError("invalid-fact");
-  return true;
-}
 
 function validateDocumentApproval(
+  kind: ClinicalRecordKind,
   entity: ClinicalEntity,
   actor: NativeActor,
   previous: ClinicalRecord | null,
@@ -671,7 +680,7 @@ function validateDocumentApproval(
   reason: string,
   tombstone: boolean,
 ): void {
-  if (validateDeliveryUpdate(entity, previous, type, tombstone)) return;
+  if (kind === "documentDelivery") return;
   if ("sourceHead" in entity && entity.sourceHead !== undefined)
     throw new ClinicalFactError("invalid-fact");
   if ("issue" in entity && entity.issue) {
@@ -782,6 +791,27 @@ function validateArchiveGovernance(
   // the revision timestamp may change; ordinary documents remain immutable.
   const governance = entity.archiveGovernance;
   if (!previous) {
+    if (entity.historicalExternalPdf) {
+      const meta = entity.historicalExternalPdf;
+      if (
+        eventType !== "PatientDocumentHistoricalImported.v1" ||
+        entity.signedPdf ||
+        entity.audioArchive ||
+        governance ||
+        entity.documentType !== "pdf" ||
+        entity.mimeType !== "application/pdf" ||
+        entity.contentBase64 !== "" ||
+        entity.createdByUserId !== actor.id ||
+        meta.importedByUserId !== actor.id ||
+        meta.verificationStatus !== "pending_external_verification" ||
+        meta.supersededBy !== undefined ||
+        (meta.reassociatedFrom !== undefined &&
+          (meta.reassociatedFrom.fromPatientId === entity.patientId ||
+            meta.reassociatedFrom.reassociatedByUserId !== actor.id))
+      )
+        throw new ClinicalFactError("invalid-fact");
+      return;
+    }
     if (
       entity.signedPdf &&
       (entity.documentType !== "pdf" ||
@@ -814,6 +844,35 @@ function validateArchiveGovernance(
     return;
   }
   const original = previous.entity;
+  if (
+    eventType === "PatientDocumentHistoricalReassociated.v1" &&
+    "documentType" in original &&
+    "contentBase64" in original
+  ) {
+    const oldMeta = original.historicalExternalPdf;
+    const nextMeta = entity.historicalExternalPdf;
+    if (
+      !oldMeta ||
+      oldMeta.supersededBy !== undefined ||
+      !nextMeta ||
+      !nextMeta.supersededBy ||
+      nextMeta.supersededBy.toPatientId === entity.patientId ||
+      nextMeta.supersededBy.documentId === entity.id ||
+      nextMeta.supersededBy.reassociatedByUserId !== actor.id ||
+      nextMeta.supersededBy.reassociatedAt !== entity.updatedAt ||
+      Date.parse(entity.updatedAt) <= Date.parse(original.updatedAt) ||
+      !equivalentDocument(
+        {
+          ...original,
+          historicalExternalPdf: { ...oldMeta, supersededBy: nextMeta.supersededBy },
+          updatedAt: entity.updatedAt,
+        },
+        entity,
+      )
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
   if (
     !("contentBase64" in original) ||
     !("documentType" in original) ||
@@ -886,6 +945,8 @@ function validateLongitudinalRecord(
     )
       throw new ClinicalFactError("forbidden");
     if (previous || entity.scoreId !== entityId) throw new ClinicalFactError("invalid-fact");
+    if (validateAcceptedScoreCoherence(entity) !== null)
+      throw new ClinicalFactError("invalid-fact");
     return;
   }
   if (entity.turnId !== entityId) throw new ClinicalFactError("invalid-fact");
@@ -1126,4 +1187,137 @@ function validateScribeRecord(
     )
   )
     throw new ClinicalFactError("invalid-fact");
+}
+
+const equivalentDeliveryRecord = Schema.toEquivalence(documentDeliveryRecordSchema);
+
+function validateDocumentDelivery(
+  kind: ClinicalRecordKind,
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actor: NativeActor,
+  eventType: string,
+  tombstone: boolean,
+): void {
+  if (kind !== "documentDelivery") return;
+  if (tombstone || !("issueReviewDigest" in entity) || !("confirmedAt" in entity))
+    throw new ClinicalFactError("invalid-fact");
+  if (!previous) {
+    if (
+      eventType !== "DocumentDeliveryConfirmed.v1" ||
+      entity.status !== "confirmed" ||
+      entity.withdrawal !== null ||
+      entity.confirmedByUserId !== actor.id ||
+      entity.confirmedByName !== actor.name ||
+      entity.confirmedAt !== entity.createdAt ||
+      entity.confirmedAt !== entity.updatedAt
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  const prior = previous.entity;
+  if (
+    eventType !== "DocumentDeliveryWithdrawn.v1" ||
+    previous.deleted ||
+    !("issueReviewDigest" in prior) ||
+    !("confirmedAt" in prior) ||
+    prior.status !== "confirmed" ||
+    entity.status !== "withdrawn" ||
+    entity.withdrawal === null ||
+    entity.withdrawal.withdrawnByUserId !== actor.id ||
+    entity.withdrawal.withdrawnByName !== actor.name ||
+    entity.withdrawal.withdrawnAt !== entity.updatedAt ||
+    Date.parse(entity.updatedAt) <= Date.parse(prior.updatedAt) ||
+    !equivalentDeliveryRecord(
+      {
+        ...prior,
+        status: "withdrawn",
+        withdrawal: entity.withdrawal,
+        updatedAt: entity.updatedAt,
+      },
+      entity,
+    )
+  )
+    throw new ClinicalFactError("invalid-fact");
+}
+
+function validateReturnRequest(
+  kind: ClinicalRecordKind,
+  entity: ClinicalEntity,
+  previous: ClinicalRecord | null,
+  actorId: string,
+  eventType: string,
+  tombstone: boolean,
+): void {
+  if (kind !== "returnRequest") return;
+  if (tombstone || !("consultationSourceHead" in entity) || !("windowDays" in entity))
+    throw new ClinicalFactError("invalid-fact");
+  if (!previous) {
+    if (
+      eventType !== "ReturnRequestCreated.v1" ||
+      entity.status !== "requested" ||
+      entity.appointmentId !== null ||
+      entity.cancelledAt !== null ||
+      entity.cancelledByUserId !== null ||
+      entity.cancellationReason !== null ||
+      entity.createdByUserId !== actorId ||
+      entity.createdAt !== entity.updatedAt
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  const prior = previous.entity;
+  if (
+    previous.deleted ||
+    !("consultationSourceHead" in prior) ||
+    !("windowDays" in prior) ||
+    prior.id !== entity.id ||
+    prior.patientId !== entity.patientId ||
+    prior.consultationId !== entity.consultationId ||
+    prior.consultationSourceHead !== entity.consultationSourceHead ||
+    prior.createdByUserId !== entity.createdByUserId ||
+    prior.createdAt !== entity.createdAt ||
+    Date.parse(entity.updatedAt) <= Date.parse(prior.updatedAt)
+  )
+    throw new ClinicalFactError("invalid-fact");
+  if (eventType === "ReturnRequestUpdated.v1") {
+    if (
+      prior.status === "cancelled" ||
+      prior.status === "completed" ||
+      entity.status !== prior.status ||
+      entity.appointmentId !== prior.appointmentId ||
+      entity.cancelledAt !== null ||
+      entity.cancelledByUserId !== null ||
+      entity.cancellationReason !== null
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  if (eventType === "ReturnRequestScheduled.v1") {
+    if (
+      prior.status === "cancelled" ||
+      prior.status === "completed" ||
+      entity.status !== "scheduled" ||
+      entity.appointmentId === null ||
+      entity.cancelledAt !== null ||
+      entity.cancelledByUserId !== null ||
+      entity.cancellationReason !== null
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  if (eventType === "ReturnRequestCancelled.v1") {
+    if (
+      prior.status === "cancelled" ||
+      prior.status === "completed" ||
+      entity.status !== "cancelled" ||
+      entity.cancelledAt !== entity.updatedAt ||
+      entity.cancelledByUserId !== actorId ||
+      !entity.cancellationReason ||
+      entity.appointmentId !== prior.appointmentId
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
+  throw new ClinicalFactError("invalid-fact");
 }

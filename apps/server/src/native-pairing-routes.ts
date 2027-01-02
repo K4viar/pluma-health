@@ -3,7 +3,10 @@ import { UuidString } from "@pluma/contracts/schema";
 import type { Context, Hono } from "hono";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { NativePairingService } from "@pluma/server-runtime/native-pairing";
-import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import {
+  ServerEnvironmentIdentity,
+  type NativeRuntime,
+} from "@pluma/server-runtime/native-runtime";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 export function registerNativePairingRoutes(
   app: Hono,
@@ -13,7 +16,9 @@ export function registerNativePairingRoutes(
     connectRoutes?: (c: Context) => ConnectRoute[];
   },
 ): void {
-  const run = async <A, E>(program: Effect.Effect<A, E, NativePairingService>): Promise<A> => {
+  const run = async <A, E>(
+    program: Effect.Effect<A, E, NativePairingService | ServerEnvironmentIdentity>,
+  ): Promise<A> => {
     const result = await input.runtime.runPromiseExit(program);
     if (Exit.isSuccess(result)) return result.value;
     throw Cause.squash(result.cause);
@@ -31,13 +36,20 @@ export function registerNativePairingRoutes(
   app.post("/api/pairing-tokens", async (c) => {
     const actor = await input.actor(c),
       body: unknown = await c.req.json();
-    const created = await run(
+    const { created, environmentId } = await run(
       Effect.gen(function* () {
-        return yield* (yield* NativePairingService).create(actor, body);
+        const createdLocal = yield* (yield* NativePairingService).create(actor, body);
+        const { environmentId: environmentIdLocal } = yield* ServerEnvironmentIdentity;
+        return { created: createdLocal, environmentId: environmentIdLocal };
       }),
     );
     const routes = input.connectRoutes?.(c);
-    return c.json(routes?.length ? { ...created, connectRoutes: routes } : created, 201);
+    return c.json(
+      routes?.length
+        ? { ...created, environmentId, connectRoutes: routes }
+        : { ...created, environmentId },
+      201,
+    );
   });
   app.delete("/api/pairing-tokens/:id", async (c) => {
     const actor = await input.actor(c),

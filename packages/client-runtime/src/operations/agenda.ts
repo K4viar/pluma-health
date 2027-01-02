@@ -10,6 +10,16 @@ import {
   appointmentOutputSchema,
   maxCalendarPageSize,
 } from "@pluma/contracts/appointment";
+import {
+  returnRequestListOutputSchema,
+  returnRequestOutputSchema,
+  scheduleReturnRequestOutputSchema,
+  type CancelReturnRequestInput,
+  type CreateReturnRequestInput,
+  type ReturnRequestListQuery,
+  type ScheduleReturnRequestInput,
+  type UpdateReturnRequestInput,
+} from "@pluma/contracts/clinical/return-request";
 import { dashboardOutputSchema, dashboardQueueOutputSchema } from "@pluma/contracts/dashboard";
 import { captureOperationAccess, type AccessEpoch } from "../authorization/request-access";
 import type { RpcBaseUrl, RpcClientNode } from "../rpc/protocol";
@@ -84,6 +94,46 @@ export function createAgendaOperations(
     return Schema.decodeUnknownSync(appointmentOutputSchema)(response);
   }
 
+  async function listReturnRequests(
+    query: Partial<ReturnRequestListQuery> = {},
+    signal?: AbortSignal,
+  ) {
+    const response = await api.api["return-requests"].$get({
+      query,
+      ...(signal && { signal, timeoutMs: 15_000 }),
+    });
+    return Schema.decodeUnknownSync(returnRequestListOutputSchema)(response);
+  }
+
+  async function createReturnRequest(input: CreateReturnRequestInput) {
+    const response = await api.api["return-requests"].$post({ json: input });
+    return Schema.decodeUnknownSync(returnRequestOutputSchema)(response);
+  }
+
+  async function updateReturnRequest(id: string, input: UpdateReturnRequestInput) {
+    const response = await api.api["return-requests"][":id"].$patch({
+      param: { id },
+      json: input,
+    });
+    return Schema.decodeUnknownSync(returnRequestOutputSchema)(response);
+  }
+
+  async function scheduleReturnRequest(id: string, input: ScheduleReturnRequestInput) {
+    const response = await api.api["return-requests"][":id"].schedule.$post({
+      param: { id },
+      json: input,
+    });
+    return Schema.decodeUnknownSync(scheduleReturnRequestOutputSchema)(response);
+  }
+
+  async function cancelReturnRequest(id: string, input: CancelReturnRequestInput) {
+    const response = await api.api["return-requests"][":id"].cancel.$post({
+      param: { id },
+      json: input,
+    });
+    return Schema.decodeUnknownSync(returnRequestOutputSchema)(response);
+  }
+
   return {
     getDashboard,
     getDashboardQueue,
@@ -91,5 +141,10 @@ export function createAgendaOperations(
     listCalendarAppointments,
     createAppointment,
     updateAppointment,
+    listReturnRequests,
+    createReturnRequest,
+    updateReturnRequest,
+    scheduleReturnRequest,
+    cancelReturnRequest,
   };
 }

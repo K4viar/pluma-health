@@ -1,3 +1,4 @@
+import { activeSignedDocument } from "@pluma/client-runtime/operations";
 import { ScribeReviewHistory } from "./scribe-review-history";
 import { ReturnReviewPanel } from "./care-plan-panel";
 import { clinicalVisitTypes, type ClinicalVisitType } from "@pluma/contracts/clinical/library";
@@ -42,6 +43,7 @@ import { Schema } from "effect";
 import { useState } from "react";
 import { View } from "react-native";
 import { saveArchivedSignedPdf } from "../../patient-files";
+import { DocumentDeliverySection } from "./printing";
 import { ClinicalSigning } from "./signing";
 import { useClinicalAlert } from "../../clinical-alert";
 import {
@@ -591,6 +593,20 @@ function EncounterDocuments({
   const writable = canWrite && encounter.status === "in_progress";
   const [editing, setEditing] = useState<typeof encounterDocumentSchema.Type | null>();
   const [historyId, setHistoryId] = useState<string>();
+  const [deliveryId, setDeliveryId] = useState<string>();
+  const deliveryItem = list.data?.documents.find((item) => item.id === deliveryId);
+  const deliveryArchives = useQuery({
+    queryKey: ["chart", patient.id, "documents"],
+    queryFn: () => hub.documents.listPatientDocuments(patient.id),
+    enabled: Boolean(
+      deliveryItem &&
+      deliveryItem.certification &&
+      deliveryItem.issue?.mode === "electronic_candidate",
+    ),
+    refetchOnMount: "always",
+    retry: false,
+  });
+  const epoch = hub.http.accessEpoch();
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [purpose, setPurpose] = useState<RichDocumentPurpose>({ kind: "internal_record" });
@@ -792,6 +808,51 @@ function EncounterDocuments({
               sourceHead={item.sourceHead}
             />
           )}
+          {item.certification &&
+            item.issue &&
+            item.issue.mode !== "clinical_record" &&
+            epoch !== null && (
+              <>
+                <Action
+                  label={
+                    deliveryId === item.id ? "Fechar entrega ao paciente" : "Entrega ao paciente"
+                  }
+                  secondary
+                  onPress={() => setDeliveryId(deliveryId === item.id ? undefined : item.id)}
+                />
+                {deliveryId === item.id &&
+                  (item.issue.mode === "electronic_candidate" && deliveryArchives.isPending ? (
+                    <Message activity="load">Conferindo arquivo assinado…</Message>
+                  ) : item.issue.mode === "electronic_candidate" && deliveryArchives.isError ? (
+                    <Message error>
+                      Não foi possível verificar o PDF original assinado deste documento.
+                    </Message>
+                  ) : (
+                    <DocumentDeliverySection
+                      hub={hub}
+                      epoch={epoch}
+                      canWrite={canWrite}
+                      patientId={patient.id}
+                      documentType="encounterDocument"
+                      documentId={item.id}
+                      sourceHead={item.sourceHead}
+                      issue={item.issue}
+                      signedOriginal={
+                        item.issue.mode === "electronic_candidate" && item.sourceHead
+                          ? activeSignedDocument(
+                              deliveryArchives.data?.patientDocuments ?? [],
+                              patient.id,
+                              "encounterDocument",
+                              item.id,
+                              item.sourceHead,
+                            )
+                          : undefined
+                      }
+                      legacyDeliveredAt={item.deliveredAt}
+                    />
+                  ))}
+              </>
+            )}
           {writable && editing === undefined && (
             <Action
               label={item.certification ? "Preparar adendo" : "Editar documento"}

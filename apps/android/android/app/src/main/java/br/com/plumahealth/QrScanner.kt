@@ -4,8 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.view.WindowManager
+import android.util.TypedValue
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -81,33 +84,75 @@ class QrScanner(private val context: ReactApplicationContext) : ReactContextBase
 }
 
 class QrScannerActivity : AppCompatActivity() {
+    private val recentsPrivacyCover by lazy { RecentsPrivacyCover(this) }
     private val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
     )
     private lateinit var camera: LifecycleCameraController
 
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        recentsPrivacyCover.configure()
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val dark = isPlumaDarkTheme(this)
+        val bgColor = Color.parseColor(if (dark) "#0f1a15" else "#f6f3ea")
+        val surfaceColor = Color.parseColor(if (dark) "#16211b" else "#fffdf8")
+        val borderColor = Color.parseColor(if (dark) "#26332c" else "#e0dacb")
+        val textColor = Color.parseColor(if (dark) "#f0efe7" else "#17302a")
+        val mutedColor = Color.parseColor(if (dark) "#9aa89e" else "#5a6761")
+        applyPlumaSystemBars(this, dark)
+
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             fail("Permita o uso da câmera para escanear um QR Code.")
             return
         }
 
         val preview = PreviewView(this)
-        val layout = LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgColor)
+            setPadding(dp(20), dp(14), dp(20), dp(14))
             addView(TextView(context).apply {
-                text = "Aponte para o QR Code do Pluma Health"
-                gravity = android.view.Gravity.CENTER
-                setPadding(16, 16, 16, 16)
-                textSize = 18f
+                text = "Escanear QR Code"
+                setTextColor(textColor)
+                setTypeface(null, Typeface.BOLD)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             })
-            addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(TextView(context).apply {
+                text = "Aponte a câmera para o QR Code do Pluma Health"
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgColor)
+            setPadding(dp(20), dp(14), dp(20), dp(16))
             addView(Button(context).apply {
                 text = "Cancelar"
+                isAllCaps = false
+                setTextColor(textColor)
+                setTypeface(null, Typeface.BOLD)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                minHeight = dp(48)
+                stateListAnimator = null
+                background = GradientDrawable().apply {
+                    setColor(surfaceColor)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), borderColor)
+                }
                 setOnClickListener { finish() }
-            })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgColor)
+            addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(footer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         ViewCompat.setOnApplyWindowInsetsListener(layout) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -150,6 +195,21 @@ class QrScannerActivity : AppCompatActivity() {
     private fun fail(message: String) {
         setResult(RESULT_CANCELED, Intent().putExtra(scanError, message))
         finish()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        recentsPrivacyCover.hide()
+    }
+
+    override fun onUserLeaveHint() {
+        recentsPrivacyCover.show()
+        super.onUserLeaveHint()
+    }
+
+    override fun onPause() {
+        recentsPrivacyCover.show()
+        super.onPause()
     }
 
     override fun onDestroy() {

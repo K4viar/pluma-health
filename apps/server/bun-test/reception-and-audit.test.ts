@@ -30,6 +30,7 @@ import { VaultLifecycleError } from "@pluma/contracts/vault";
 import { serverWebSocketMessageSchema, webSocketTicketPath } from "@pluma/contracts/ws";
 import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
 import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
+import { clinicTimeZone } from "@pluma/shared/agenda-calendar";
 import { maskCpf } from "@pluma/shared/patient-display";
 import { WebSocket } from "ws";
 import {
@@ -455,7 +456,33 @@ test("reception role positive matrix and strict clinical isolation across HTTP a
     403,
     "/api/document-delivery",
     "POST",
-    { documentType: "prescription", documentId: crypto.randomUUID(), delivered: true },
+    {
+      action: "confirm",
+      requestId: crypto.randomUUID(),
+      patientId: createdPatient.id,
+      documentType: "prescription",
+      documentId: crypto.randomUUID(),
+      expectedSourceHead: "A".repeat(43),
+      channel: "paper_handover",
+    },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/document-delivery?patientId=${createdPatient.id}`,
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  await api.expectStatus(403, "/api/return-requests", "GET", undefined, reception.cookie);
+  await api.expectStatus(
+    403,
+    "/api/return-requests",
+    "POST",
+    {
+      patientId: createdPatient.id,
+      reason: "Tentativa indevida pela recepção",
+    },
     reception.cookie,
   );
   await api.expectStatus(
@@ -661,9 +688,13 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
     } satisfies ConfirmDocumentReview),
   );
   await api.expectStatus(409, "/api/document-delivery", "POST", {
+    action: "confirm",
+    requestId: crypto.randomUUID(),
+    patientId: patient.id,
     documentType: "examRequest",
     documentId: internalConfirmed.entity.id,
-    delivered: true,
+    expectedSourceHead: internalConfirmed.sourceHead,
+    channel: "paper_handover",
   });
 
   // Issue a deliverable (paper) exam request through the canonical document review path
@@ -746,6 +777,26 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
   });
   expect(pendingRes.status).toBe(201);
 
+  // Standalone future return appointments and generic pending items do NOT count as pendingReturns
+  const queueBeforeReturn = await readJson(
+    dashboardQueueOutputSchema,
+    await api.send("/api/dashboard?view=queue"),
+  );
+  expect(queueBeforeReturn.worklist).toEqual({
+    openEncounters: 1,
+    undeliveredDocuments: 1,
+    pendingExams: 2,
+    pendingReturns: 0,
+  });
+
+  // Create a structured return request -> pendingReturns becomes 1
+  await api.expectStatus(201, "/api/return-requests", "POST", {
+    requestId: crypto.randomUUID(),
+    patientId: patient.id,
+    consultationId: encounter.id,
+    reason: "Reavaliação clínica estruturada",
+  });
+
   // Verify dashboard worklist counts (both queue and full dashboard)
   const queueDash = await readJson(
     dashboardQueueOutputSchema,
@@ -755,24 +806,29 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
     openEncounters: 1,
     undeliveredDocuments: 1,
     pendingExams: 2,
-    pendingReturns: 2,
+    pendingReturns: 1,
   });
   const fullDash = await readJson(dashboardOutputSchema, await api.send("/api/dashboard"));
   expect(fullDash.worklist).toEqual(queueDash.worklist);
 
-  // Toggle document delivery ON -> undeliveredDocuments drops to 0
+  // Confirm paper delivery -> undeliveredDocuments drops to 0
   const deliveredOut = await api.read(
     recordDocumentDeliveryOutputSchema,
     200,
     "/api/document-delivery",
     "POST",
     {
+      action: "confirm",
+      requestId: crypto.randomUUID(),
+      patientId: patient.id,
       documentType: "examRequest",
       documentId: confirmed.entity.id,
-      delivered: true,
+      expectedSourceHead: confirmed.sourceHead,
+      channel: "paper_handover",
     },
   );
-  expect(typeof deliveredOut.deliveredAt).toBe("string");
+  expect(deliveredOut.delivery.status).toBe("confirmed");
+  expect(deliveredOut.delivery.currentRevision).toBe(true);
 
   const afterDelivered = await readJson(
     dashboardQueueOutputSchema,
@@ -792,19 +848,27 @@ test("dashboard worklist counts and document-delivery toggle undeliveredDocument
   expect(trackingAfterDelivery.items.every((item) => !item.priorIssue)).toBe(true);
   expect(Object.keys(trackingAfterDelivery.activation)).toHaveLength(0);
 
-  // Toggle document delivery OFF -> undeliveredDocuments returns to 1
-  const unmarkedOut = await api.read(
+  // Withdraw delivery confirmation -> undeliveredDocuments returns to 1 and history is preserved
+  const withdrawnOut = await api.read(
     recordDocumentDeliveryOutputSchema,
     200,
     "/api/document-delivery",
     "POST",
     {
+      action: "withdraw",
+      requestId: crypto.randomUUID(),
+      patientId: patient.id,
       documentType: "examRequest",
       documentId: confirmed.entity.id,
-      delivered: false,
+      deliveryId: deliveredOut.delivery.id,
+      expectedUpdatedAt: deliveredOut.delivery.updatedAt,
+      reason: "Paciente não retirou o pedido na recepção",
     },
   );
-  expect(unmarkedOut.deliveredAt).toBeNull();
+  expect(withdrawnOut.delivery.status).toBe("withdrawn");
+  expect(withdrawnOut.delivery.withdrawal?.reason).toBe(
+    "Paciente não retirou o pedido na recepção",
+  );
 
   const afterUnmarked = await readJson(
     dashboardQueueOutputSchema,
@@ -916,6 +980,13 @@ test("audit pagination across >120 events, search/entityType/excludeReads filter
   expect(lines[0]).toBe('"Data/Hora","Ação","Tipo","Registro","Usuário"');
   // Header + all 125 appointment events exported (not capped at page limit)
   expect(lines.length).toBe(126);
+  // Timestamps in Data/Hora follow clinic timezone (America/Sao_Paulo), not host OS timezone
+  const expectedFirstDate = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: clinicTimeZone,
+    dateStyle: "short",
+    timeStyle: "medium",
+  }).format(new Date(apptPage1.auditEvents[0]!.createdAt));
+  expect(lines[1]?.startsWith(`"${expectedFirstDate}",`)).toBe(true);
   // Free-text appointment reasons / formula strings never leak into audit CSV columns
   expect(csvText).not.toContain("=SUM(A1:A2)");
 
@@ -1083,7 +1154,41 @@ test("reception narrow administrative projection hides clinical notes, masks CPF
   expect(clinicianSearch.patients[0]?.documentId).toBe(cpfPrimary);
   expect(clinicianSearch.patients[0]?.notes).toBe(secretClinicalNote);
 
-  // Reception cannot write clinical notes on POST or PATCH, and administrative PATCH preserves clinician notes
+  // Reception cannot write clinical notes on POST or PATCH, whitespace notes normalize to "", and administrative PATCH preserves clinician notes
+  const whitespaceNotesPatient = (
+    await api.read(
+      patientEnvelopeSchema,
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Espacos Recepção",
+          dateOfBirth: "1991-02-11",
+          sexGender: "female",
+          documentId: syntheticCpf(29),
+          phone: "",
+          email: "",
+          address: "",
+          notes: "   \t  ",
+        },
+      },
+      reception.cookie,
+    )
+  ).patient;
+  const whitespaceVerified = (
+    await api.read(
+      patientEnvelopeSchema,
+      200,
+      `/api/patients/${whitespaceNotesPatient.id}`,
+      "GET",
+      undefined,
+      clinician.cookie,
+    )
+  ).patient;
+  expect(whitespaceVerified.notes).toBe("");
+
   await api.expectStatus(
     403,
     "/api/patients",
@@ -1408,11 +1513,24 @@ test("reception narrow administrative projection hides clinical notes, masks CPF
   );
   expect(adminApplied.createdCount).toBe(1);
 
-  // Reception CAN also import when explicitly unmapping notes: "" (zero notes written)
+  // Reception CAN also import when explicitly unmapping notes: "" (zero notes written),
+  // including partial mapping { notes: "" } used by UI Step 1 column detection
   const csvUnmapped = [
     "nome,cpf,data_nascimento,sexo,observacoes",
     `Paciente Sem Nota,${cpfImportUnmappedOk},1993-08-10,female,Ignorada explicitamente`,
   ].join("\n");
+  const partialUnmappedPreview = await api.read(
+    patientImportPreviewOutputSchema,
+    200,
+    "/api/imports/patients/preview",
+    "POST",
+    { format: "csv", content: csvUnmapped, mapping: { notes: "" } },
+    reception.cookie,
+  );
+  expect(partialUnmappedPreview.appliedMapping.fullName).toBe("nome");
+  expect(partialUnmappedPreview.appliedMapping.cpf).toBe("cpf");
+  expect(partialUnmappedPreview.appliedMapping.notes).toBe("");
+  expect(partialUnmappedPreview.counts.ready).toBe(1);
   const unmappedMapping = {
     fullName: "nome",
     cpf: "cpf",

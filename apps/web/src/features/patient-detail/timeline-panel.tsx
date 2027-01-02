@@ -1,4 +1,9 @@
 import type { PatientLongitudinalContext } from "@pluma/contracts/realtime/encounter-api";
+import {
+  formatScoreClinicalReviewSnapshot,
+  formatScoreUnitLabel,
+  resolveScoreTraceView,
+} from "@pluma/contracts/medcalc/score-trace";
 import { labAnalyteLabel, labValueLabel } from "@pluma/client-runtime/lab-review";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -116,18 +121,28 @@ export function TimelinePanel({
         </p>
       ),
     })),
-    ...acceptedScores.map((item) => ({
-      id: item.scoreId,
-      date: item.acceptedAt,
-      title: item.calculatorName,
-      type: "Escore clínico",
-      searchText: `${item.calculatorName} ${item.scoreDisplay} ${item.category}`,
-      body: (
-        <p>
-          {item.scoreDisplay} · {item.category}
-        </p>
-      ),
-    })),
+    ...acceptedScores.map((item) => {
+      const view = resolveScoreTraceView(item);
+      return {
+        id: item.scoreId,
+        date: item.acceptedAt,
+        title: item.calculatorName,
+        type: "Escore clínico",
+        searchText: `${item.calculatorName} ${item.scoreDisplay} ${item.category}${view.kind === "recorded" ? ` ${view.trace.variantId}` : ""}`,
+        body: (
+          <div className="space-y-1">
+            <p>
+              {item.scoreDisplay} · {item.category}
+            </p>
+            <p className="text-xs text-clinical-muted">
+              {view.kind === "recorded"
+                ? `Variante ${view.trace.variantId} · v${view.trace.clinicalVersion} (motor v${view.trace.engineVersion}) · ${formatScoreUnitLabel(view.trace.result.unit)} · ${formatScoreClinicalReviewSnapshot(view.trace.clinicalReview)}`
+                : "Traço histórico não registrado · aprovação clínica à época não registrada"}
+            </p>
+          </div>
+        ),
+      };
+    }),
     ...certificates.map((item) => ({
       id: item.id,
       date: item.createdAt,

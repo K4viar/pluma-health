@@ -13,12 +13,68 @@ import {
 } from "../src/connection";
 import type { Fetch } from "../src/rpc";
 
+function environmentPayload(environmentId: string, origin: string) {
+  return {
+    environment: {
+      deploymentMode: "local",
+      environmentId,
+      label: "Pluma Health",
+      serverVersion: "0.0.6-alpha",
+      databaseLabel: "clinic.plumavault",
+      platform: { os: "windows", arch: "x64" },
+      capabilities: {
+        encryptedDatabase: true,
+        localOnly: false,
+        lanAccess: true,
+        tailscaleAccess: true,
+        backup: true,
+        restore: true,
+        localAi: true,
+        desktopShell: true,
+      },
+    },
+    endpoints: [
+      {
+        id: "primary",
+        label: "Primary",
+        provider: "manual",
+        httpBaseUrl: origin,
+        wsBaseUrl: origin.replace(/^http/u, "ws"),
+        reachability: "tailnet",
+        status: "available",
+      },
+    ],
+    status: "ready",
+  };
+}
+
 const fakeFallbackFetch: Fetch = async (input) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url.startsWith("https://unreachable.tailnet.ts.net")) {
     throw new Error("Tailscale indisponível");
   }
-  return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  const parsed = new URL(url);
+  if (parsed.pathname !== "/api/environment") {
+    return new Response(null, { status: 404 });
+  }
+  return Response.json(environmentPayload("clinic-env-1", parsed.origin), { status: 200 });
+};
+
+const fetchWithMismatch: Fetch = async (input) => {
+  const parsed = new URL(
+    typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+  );
+  if (parsed.origin === "https://wrong-clinic.tailnet.ts.net") {
+    return Response.json(environmentPayload("other-clinic-env", parsed.origin), {
+      status: 200,
+    });
+  }
+  if (parsed.origin === "https://generic-proxy.lan.local") {
+    return Response.json({ ok: true }, { status: 200 });
+  }
+  return Response.json(environmentPayload("expected-clinic-env", parsed.origin), {
+    status: 200,
+  });
 };
 
 describe("T3-Connect-style QR connect links and voice level metering", () => {
@@ -41,10 +97,16 @@ describe("T3-Connect-style QR connect links and voice level metering", () => {
         label: "Endereço HTTPS",
       },
     ];
-    const link = encodeConnectLink({ token, endpoints, label: "Pluma Health" });
+    const link = encodeConnectLink({
+      token,
+      endpoints,
+      label: "Pluma Health",
+      environmentId: "clinic-env-alpha",
+    });
     expect(encodeQrMatrix(link).length).toBeGreaterThan(0);
     const decoded = parseConnectLink(link);
     expect(decoded?.token).toBe(token);
+    expect(decoded?.environmentId).toBe("clinic-env-alpha");
     expect(decoded?.endpoints.map(({ url, provider }) => ({ url, provider }))).toEqual(
       endpoints.map(({ url, provider }) => ({ url, provider })),
     );
@@ -113,13 +175,96 @@ describe("T3-Connect-style QR connect links and voice level metering", () => {
         { url: "https://unreachable.tailnet.ts.net", provider: "tailscale", label: "Tailscale" },
         { url: "https://clinica.lan.local", provider: "lan", label: "LAN HTTPS" },
       ],
-      { fetch: fakeFallbackFetch, requireHttps: true, timeoutMs: 1000 },
+      {
+        fetch: fakeFallbackFetch,
+        requireHttps: true,
+        timeoutMs: 1000,
+        expectedEnvironmentId: "clinic-env-1",
+      },
     );
 
     expect(result.active?.url).toBe("https://clinica.lan.local");
+    expect(result.environmentId).toBe("clinic-env-1");
     expect(result.results.length).toBe(2);
     expect(result.results[0]?.reachable).toBe(false);
     expect(result.results[1]?.reachable).toBe(true);
+  });
+
+  test("rejects a 200 route with mismatched environmentId or non-Pluma payload before selecting fallback", async () => {
+    const result = await probeConnectRoutes(
+      [
+        { url: "https://wrong-clinic.tailnet.ts.net", provider: "tailscale" },
+        { url: "https://generic-proxy.lan.local", provider: "lan" },
+        { url: "https://real-clinic.lan.local", provider: "lan" },
+      ],
+      {
+        fetch: fetchWithMismatch,
+        requireHttps: true,
+        expectedEnvironmentId: "expected-clinic-env",
+        headStartMs: 25,
+      },
+    );
+
+    expect(result.active?.url).toBe("https://real-clinic.lan.local");
+    expect(result.environmentId).toBe("expected-clinic-env");
+    expect(result.results[0]).toMatchObject({
+      reachable: false,
+      environmentId: "other-clinic-env",
+      error: "Outro servidor Pluma respondeu neste endereço.",
+    });
+    expect(result.results[1]).toMatchObject({
+      reachable: false,
+      error: "Resposta incompatível do servidor.",
+    });
+
+    const onlyWrong = await probeConnectRoutes(
+      [{ url: "https://wrong-clinic.tailnet.ts.net", provider: "tailscale" }],
+      {
+        fetch: fetchWithMismatch,
+        requireHttps: true,
+        expectedEnvironmentId: "expected-clinic-env",
+      },
+    );
+    expect(onlyWrong.active).toBeNull();
+    expect(onlyWrong.environmentId).toBeNull();
+  });
+
+  test("probes fallback concurrently after head-start when primary hangs and aborts the losing probe", async () => {
+    let primaryAborted = false;
+    const started = Date.now();
+    const fetchWithHungPrimary: Fetch = async (input, init) => {
+      const parsed = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+      );
+      if (parsed.origin === "https://hung-primary.tailnet.ts.net") {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            primaryAborted = true;
+            reject(new Error("aborted"));
+          });
+        });
+      }
+      return Response.json(environmentPayload("clinic-env-fast", parsed.origin), { status: 200 });
+    };
+
+    const result = await probeConnectRoutes(
+      [
+        { url: "https://hung-primary.tailnet.ts.net", provider: "tailscale" },
+        { url: "https://fast-lan.local", provider: "lan" },
+      ],
+      {
+        fetch: fetchWithHungPrimary,
+        requireHttps: true,
+        timeoutMs: 2500,
+        headStartMs: 25,
+        expectedEnvironmentId: "clinic-env-fast",
+      },
+    );
+
+    expect(result.active?.url).toBe("https://fast-lan.local");
+    expect(result.environmentId).toBe("clinic-env-fast");
+    expect(primaryAborted).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   test("measures silent and active 16 kHz PCM audio levels accurately", () => {
