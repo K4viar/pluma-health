@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState, type ComponentRef } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Pressable, StyleSheet, Text, View, type ScrollView } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { normalizeSearchText } from "@pluma/medcalc-core/shared/lib/searchText";
@@ -24,6 +24,7 @@ import {
   SelectField,
   Field,
   IconButton,
+  ListScreen,
   Message,
   Screen,
   SearchField,
@@ -87,9 +88,10 @@ function categoryLabel(id: string) {
   return categories[id] ?? labelOf(id);
 }
 
-function useCatalog(engine: CalculatorEngine) {
+export function useMedcalcCatalog(engine: CalculatorEngine, enabled = true) {
   return useQuery({
     queryKey: ["medcalc", engine.key, "catalog"],
+    enabled,
     queryFn: async ({ signal }) =>
       createPresentationCatalog(await engine.loadCatalog(signal)).map((entry) => ({
         ...entry,
@@ -105,10 +107,11 @@ function useCatalog(engine: CalculatorEngine) {
       })),
     staleTime: 10 * 60_000,
     gcTime: 10 * 60_000,
+    refetchOnMount: false,
   });
 }
 
-type CatalogEntry = NonNullable<ReturnType<typeof useCatalog>["data"]>[number];
+type CatalogEntry = NonNullable<ReturnType<typeof useMedcalcCatalog>["data"]>[number];
 type Descriptor = CatalogEntry["descriptor"];
 
 type Preferences = { favorites: readonly string[]; recent: readonly string[] };
@@ -151,8 +154,8 @@ function usePreferences(scope: string) {
 }
 
 export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) {
-  const engine = calculatorEngine(hub);
-  const catalog = useCatalog(engine);
+  const engine = useMemo(() => calculatorEngine(hub), [hub]);
+  const catalog = useMedcalcCatalog(engine);
   const preferences = usePreferences(engine.key);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -160,6 +163,29 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
   const [view, setView] = useState("all");
   const [about, setAbout] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const favoriteSet = useMemo(
+    () => new Set(preferences.data.favorites),
+    [preferences.data.favorites],
+  );
+  const visible = useMemo(() => {
+    const entries = catalog.data;
+    if (!entries) return [];
+    const terms = normalizeSearchText(deferredSearch).split(" ").filter(Boolean);
+    const recent = new Map(preferences.data.recent.map((id, index) => [id, index]));
+    const filtered = entries.filter(({ descriptor, searchText }) => {
+      if (category && descriptor.category !== category) return false;
+      if (view === "favorites" && !favoriteSet.has(descriptor.id)) return false;
+      if (view === "recent" && !recent.has(descriptor.id)) return false;
+      return terms.every((term) => searchText.includes(term));
+    });
+    if (view === "recent") {
+      filtered.sort(
+        (a, b) => (recent.get(a.descriptor.id) ?? 0) - (recent.get(b.descriptor.id) ?? 0),
+      );
+    }
+    return filtered;
+  }, [catalog.data, deferredSearch, category, view, favoriteSet, preferences.data.recent]);
+
   if (about)
     return (
       <Screen title="Sobre e privacidade">
@@ -178,98 +204,92 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
     );
 
   return (
-    <Screen title="Calculadoras" hideTitle icon="calculator">
-      <Section>
-        <SearchField label="Buscar calculadoras" value={search} onChangeText={setSearch} />
-        <SegmentedControl
-          options={views}
-          value={view}
-          onChange={setView}
-          label="Exibir calculadoras"
-        />
-        {view !== "all" && (
-          <Message muted>{view === "favorites" ? "Favoritas" : "Recentes"} nesta sessão</Message>
-        )}
-        <Action
-          secondary
-          label={filtersOpen ? "Recolher filtros" : category ? "Filtrar · 1 ativo" : "Filtrar"}
-          onPress={() => setFiltersOpen(!filtersOpen)}
-        />
-        {filtersOpen && (
-          <>
-            <SelectField
-              label="Categoria"
-              options={[["", "Todas as categorias"], ...Object.entries(categories)]}
-              value={category}
-              onChange={setCategory}
-            />
-            {view === "recent" && preferences.data.recent.length > 0 && (
-              <Action secondary label="Limpar recentes" onPress={preferences.clear} />
-            )}
-          </>
-        )}
-        {(search !== "" || category !== "" || view !== "all") && (
+    <ListScreen
+      title="Calculadoras"
+      hideTitle
+      icon="calculator"
+      header={
+        <Section>
+          <SearchField label="Buscar calculadoras" value={search} onChangeText={setSearch} />
+          <SegmentedControl
+            options={views}
+            value={view}
+            onChange={setView}
+            label="Exibir calculadoras"
+          />
+          {view !== "all" && (
+            <Message muted>{view === "favorites" ? "Favoritas" : "Recentes"} nesta sessão</Message>
+          )}
           <Action
             secondary
-            label="Limpar filtros"
-            onPress={() => {
-              setSearch("");
-              setCategory("");
-              setView("all");
-            }}
+            label={filtersOpen ? "Recolher filtros" : category ? "Filtrar · 1 ativo" : "Filtrar"}
+            onPress={() => setFiltersOpen(!filtersOpen)}
           />
-        )}
-      </Section>
-      <Load query={catalog}>
-        {(entries) => {
-          const terms = normalizeSearchText(deferredSearch).split(" ").filter(Boolean);
-          const recent = new Map(preferences.data.recent.map((id, index) => [id, index]));
-          const visible = entries.filter(({ descriptor, searchText }) => {
-            if (category && descriptor.category !== category) return false;
-            if (view === "favorites" && !preferences.data.favorites.includes(descriptor.id))
-              return false;
-            if (view === "recent" && !recent.has(descriptor.id)) return false;
-            return terms.every((term) => searchText.includes(term));
-          });
-          if (view === "recent")
-            visible.sort(
-              (a, b) => (recent.get(a.descriptor.id) ?? 0) - (recent.get(b.descriptor.id) ?? 0),
-            );
-          return (
-            <Section
-              title={visible.length === 1 ? "1 instrumento" : `${visible.length} instrumentos`}
-            >
-              {!visible.length && (
-                <EmptyState icon="calculator" title="Nenhuma calculadora encontrada">
-                  Tente outro termo ou revise os filtros.
-                </EmptyState>
+          {filtersOpen && (
+            <>
+              <SelectField
+                label="Categoria"
+                options={[["", "Todas as categorias"], ...Object.entries(categories)]}
+                value={category}
+                onChange={setCategory}
+              />
+              {view === "recent" && preferences.data.recent.length > 0 && (
+                <Action secondary label="Limpar recentes" onPress={preferences.clear} />
               )}
-              {visible.map(({ descriptor }, index) => (
-                <Row
-                  key={descriptor.id}
-                  title={descriptor.name}
-                  detail={categoryLabel(descriptor.category)}
-                  icon="calculator"
-                  last={index === visible.length - 1}
-                  badge={
-                    preferences.data.favorites.includes(descriptor.id) ? (
-                      <Badge tone="amber" icon="star">
-                        Favorita
-                      </Badge>
-                    ) : undefined
-                  }
-                  onPress={() => {
-                    preferences.visit(descriptor.id);
-                    open({ name: "calculator", calculatorId: descriptor.id });
-                  }}
-                />
-              ))}
-            </Section>
-          );
-        }}
-      </Load>
-      <Action secondary label="Sobre e privacidade" onPress={() => setAbout(true)} />
-    </Screen>
+            </>
+          )}
+          {(search !== "" || category !== "" || view !== "all") && (
+            <Action
+              secondary
+              label="Limpar filtros"
+              onPress={() => {
+                setSearch("");
+                setCategory("");
+                setView("all");
+              }}
+            />
+          )}
+        </Section>
+      }
+      listTitle={
+        catalog.isSuccess
+          ? visible.length === 1
+            ? "1 instrumento"
+            : `${visible.length} instrumentos`
+          : undefined
+      }
+      data={catalog.isSuccess ? visible : []}
+      keyExtractor={(entry) => entry.descriptor.id}
+      renderItem={({ item: { descriptor }, last }) => (
+        <Row
+          title={descriptor.name}
+          detail={categoryLabel(descriptor.category)}
+          icon="calculator"
+          last={last}
+          badge={
+            favoriteSet.has(descriptor.id) ? (
+              <Badge tone="amber" icon="star">
+                Favorita
+              </Badge>
+            ) : undefined
+          }
+          onPress={() => {
+            preferences.visit(descriptor.id);
+            open({ name: "calculator", calculatorId: descriptor.id });
+          }}
+        />
+      )}
+      listBody={
+        <Load query={catalog}>
+          {() => (
+            <EmptyState icon="calculator" title="Nenhuma calculadora encontrada">
+              Tente outro termo ou revise os filtros.
+            </EmptyState>
+          )}
+        </Load>
+      }
+      footer={<Action secondary label="Sobre e privacidade" onPress={() => setAbout(true)} />}
+    />
   );
 }
 
@@ -279,8 +299,8 @@ export function CalculatorDetail({
   back,
   calculatorId,
 }: Pick<ScreenProps, "hub" | "user" | "back"> & { calculatorId: string }) {
-  const engine = calculatorEngine(hub);
-  const catalog = useCatalog(engine);
+  const engine = useMemo(() => calculatorEngine(hub), [hub]);
+  const catalog = useMedcalcCatalog(engine);
   const canWrite = roleHasPermission(user.role, "clinical:write");
   return (
     <Load query={catalog}>

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createConnectionSupervisor, probeConnectRoutes } from "@pluma/client-runtime/connection";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
+import { TransportError } from "@pluma/contracts/errors";
 import { WebSocketConnectionsService } from "../../../packages/server-runtime/src/services/websocket-connections";
 import { watchWorkspaceAccess } from "../src/workspace-access";
 import { createAndroidFixture, eventually } from "./hub-fixture";
@@ -275,6 +276,43 @@ test("Android reports a disconnected write once without resending it when the hu
     online = true;
     expect((await hub.http.fetch(hub.origin + "/healthz")).ok).toBe(true);
     expect(attempts).toBe(1);
+  } finally {
+    access.dispose();
+    hub.dispose();
+  }
+});
+
+test("Android silent HTTP timeouts trigger transport disconnect with Portuguese error while caller aborts do not", async () => {
+  const hub = makeHub("https://clinic.example.invalid", false, {
+    fetch: (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      }),
+  });
+  const losses: string[] = [];
+  const access = watchWorkspaceAccess(hub, (reason) => losses.push(reason));
+  try {
+    const callerAbort = new AbortController();
+    const cancelled = hub.request("/api/patient-groups", Schema.Unknown, {
+      signal: callerAbort.signal,
+      timeoutMs: 5_000,
+    });
+    callerAbort.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    expect(losses).toEqual([]);
+
+    const timedOut = hub.request("/api/patient-groups", Schema.Unknown, {
+      timeoutMs: 30,
+    });
+    await expect(timedOut).rejects.toBeInstanceOf(TransportError);
+    await expect(timedOut).rejects.toMatchObject({
+      status: 0,
+      message:
+        "O servidor não respondeu a tempo. Verifique a conexão ou tente uma rota alternativa.",
+    });
+    expect(losses).toEqual(["disconnected"]);
   } finally {
     access.dispose();
     hub.dispose();

@@ -18,6 +18,7 @@ export function getErrorMessage(error: unknown): string {
 
 const networkErrorPattern =
   /^(?:Failed to fetch|Network request failed|Load failed|fetch failed|The Internet connection appears to be offline)/iu;
+const timeoutErrorPattern = /^(?:Operation timed out|Request timed out|TimeoutError\b)/iu;
 const parseErrorPattern = /^(?:JSON Parse error|Unexpected token|Unexpected end of JSON)/iu;
 const rawSchemaPattern =
   /^(?:Expected |Missing key\b|Invalid (?:type|input)\b|Unexpected (?:key|property)\b|Excess property\b|is missing$)/iu;
@@ -50,6 +51,9 @@ export function formatUserError(
   }
   if (networkErrorPattern.test(firstLine)) {
     return "Não foi possível conectar ao servidor. Verifique a rede e tente novamente.";
+  }
+  if (timeoutErrorPattern.test(firstLine)) {
+    return "O servidor não respondeu a tempo. Verifique a conexão e tente novamente.";
   }
   if (parseErrorPattern.test(firstLine)) {
     return "Resposta inválida do servidor.";

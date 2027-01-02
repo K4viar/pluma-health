@@ -5,11 +5,13 @@ export function formatDate(value: string): string {
   return parts?.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : value;
 }
 
+const shortDateTimeFormatter = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
 export function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return shortDateTimeFormatter.format(new Date(value));
 }
 
 export function formatCpf(value: string): string {

@@ -26,7 +26,8 @@ import {
   type CaptureLink,
   type RouteOrderPreference,
 } from "@pluma/client-runtime/connection";
-import { inactivityLockPhase } from "@pluma/client-runtime/session-lock";
+import { inactivityLockPhase, inactivityWarningMs } from "@pluma/client-runtime/session-lock";
+import { TransportError } from "@pluma/contracts/errors";
 import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
 import { Login, Setup, Unlock, friendlyError, useSubmit } from "./auth";
 import { makeHub, platform, savePlatformConnection, useSavedRoutesRaw } from "./hub";
@@ -140,7 +141,7 @@ function Access({
       }
     } catch (error) {
       const unreachable =
-        error instanceof NativeVaultHttpError &&
+        (error instanceof NativeVaultHttpError || error instanceof TransportError) &&
         (error.status === 0 ||
           error.status === 404 ||
           error.status === 502 ||
@@ -248,20 +249,30 @@ function Access({
   }, [refresh]);
   const timeout = gate.kind === "ready" ? gate.timeout : null;
   useEffect(() => {
-    if (!visible || timeout === null) return undefined;
-    const timer = setInterval(() => {
-      const { phase } = inactivityLockPhase({
+    if (!visible || timeout === null || timeout <= 0) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      const { phase, remainingMs } = inactivityLockPhase({
         timeoutMinutes: timeout,
         lastActiveAt: lastActiveRef.current,
         now: Date.now(),
       });
-      // Boolean only: the banner appears once in the last minute and
-      // leaves on any touch (which moves lastActiveRef), without
-      // re-rendering the workspace every second.
+      // Boolean only: schedule a single timer to the next phase boundary
+      // instead of waking JS every second while the clinician is active.
       setLockWarning(phase === "warning");
-      if (phase === "expired") void lock();
-    }, 1000);
-    return () => clearInterval(timer);
+      if (phase === "expired") {
+        void lock();
+        return;
+      }
+      if (remainingMs === null) return;
+      const delay =
+        phase === "warning" ? remainingMs : Math.max(0, remainingMs - inactivityWarningMs);
+      timer = setTimeout(schedule, Math.min(delay + 250, 2_147_483_647));
+    };
+    schedule();
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [timeout, visible, lock, lastActiveRef]);
   const awaitingUnlock = gate.kind === "locked" || gate.kind === "restoring";
   useEffect(() => {

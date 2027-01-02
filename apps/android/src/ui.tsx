@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   Animated,
+  FlatList,
   Keyboard,
   Modal,
   Pressable,
@@ -318,6 +319,132 @@ export function Screen({
         {footer}
       </View>
     </View>
+  );
+}
+
+/**
+ * Virtualized screen backed by FlatList for long or paginated lists (MedCalc,
+ * Pacientes, Auditoria) so low-RAM/low-CPU Android devices inflate only the
+ * visible rows instead of the entire list tree.
+ */
+export function ListScreen<T>({
+  title,
+  subtitle,
+  icon,
+  action,
+  hideHeader,
+  hideTitle,
+  header,
+  listTitle,
+  listDescription,
+  listIcon,
+  data,
+  keyExtractor,
+  renderItem,
+  listBody,
+  listFooter,
+  footer,
+  initialNumToRender = 12,
+  maxToRenderPerBatch = 10,
+}: {
+  title: string;
+  subtitle?: string | undefined;
+  icon?: IconName;
+  action?: ReactNode;
+  hideHeader?: boolean;
+  hideTitle?: boolean;
+  header?: ReactNode;
+  listTitle?: string | undefined;
+  listDescription?: string | undefined;
+  listIcon?: IconName | undefined;
+  data: readonly T[];
+  keyExtractor: (item: T, index: number) => string;
+  renderItem: (info: { item: T; index: number; last: boolean }) => ReactNode;
+  listBody?: ReactNode;
+  listFooter?: ReactNode;
+  footer?: ReactNode;
+  initialNumToRender?: number;
+  maxToRenderPerBatch?: number;
+}) {
+  const { colors } = useTheme();
+  const hasItems = data.length > 0;
+  const listHeader = (
+    <View style={styles.listScreenHeader}>
+      {!hideHeader ? (
+        <PageHeader
+          title={title}
+          subtitle={subtitle}
+          icon={icon}
+          action={action}
+          hideTitle={hideTitle}
+        />
+      ) : null}
+      {header}
+      {hasItems ? (
+        <View
+          style={[
+            styles.listCardTop,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          {listTitle || listDescription ? (
+            <SectionHeaderContent
+              title={listTitle}
+              description={listDescription}
+              icon={listIcon}
+              stacked={false}
+            />
+          ) : null}
+        </View>
+      ) : listBody !== undefined ? (
+        <Section title={listTitle} description={listDescription} icon={listIcon}>
+          {listBody}
+        </Section>
+      ) : null}
+    </View>
+  );
+  const listBottom = (
+    <View>
+      {hasItems ? (
+        <View
+          style={[
+            styles.listCardBottom,
+            listFooter ? styles.listCardBottomWithFooter : undefined,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          {listFooter}
+        </View>
+      ) : null}
+      {footer ? <View style={styles.listScreenOuterFooter}>{footer}</View> : null}
+    </View>
+  );
+  return (
+    <FlatList
+      data={data}
+      keyExtractor={keyExtractor}
+      renderItem={({ item, index }) => (
+        <View
+          style={[
+            styles.listCardRow,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          {renderItem({ item, index, last: index === data.length - 1 })}
+        </View>
+      )}
+      ListHeaderComponent={listHeader}
+      ListFooterComponent={listBottom}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      initialNumToRender={initialNumToRender}
+      maxToRenderPerBatch={maxToRenderPerBatch}
+      windowSize={5}
+      removeClippedSubviews
+      style={{ flex: 1, backgroundColor: colors.bg }}
+      contentContainerStyle={styles.listScreen}
+    />
   );
 }
 
@@ -652,6 +779,50 @@ export function AuthFrame({
   );
 }
 
+function SectionHeaderContent({
+  title,
+  description,
+  icon,
+  action,
+  stacked,
+}: {
+  title?: string | undefined;
+  description?: string | undefined;
+  icon?: IconName | undefined;
+  action?: ReactNode;
+  stacked: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.sectionHeader, stacked && styles.pageHeaderStacked]}>
+      <View style={[styles.sectionHeaderLeft, stacked && { flex: 0 }]}>
+        {icon ? <Icon name={icon} size={17} color={colors.muted} /> : null}
+        <View style={styles.sectionHeaderCopy}>
+          {title ? (
+            <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+              {title}
+            </Text>
+          ) : null}
+          {description ? (
+            <Text style={[styles.sectionDescription, { color: colors.muted }]}>{description}</Text>
+          ) : null}
+        </View>
+      </View>
+      {action ? <View style={styles.sectionHeaderAction}>{action}</View> : null}
+    </View>
+  );
+}
+
+function SectionHeaderWithAction(props: {
+  title?: string | undefined;
+  description?: string | undefined;
+  icon?: IconName | undefined;
+  action: ReactNode;
+}) {
+  const { width, fontScale } = useWindowDimensions();
+  return <SectionHeaderContent {...props} stacked={width < 640 || fontScale > 1.2} />;
+}
+
 export function Section({
   title,
   description,
@@ -663,9 +834,9 @@ export function Section({
   accessibilityLabel,
   children,
 }: {
-  title?: string;
-  description?: string;
-  icon?: IconName;
+  title?: string | undefined;
+  description?: string | undefined;
+  icon?: IconName | undefined;
   action?: ReactNode;
   subtle?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -674,8 +845,6 @@ export function Section({
   children: ReactNode;
 }) {
   const { colors } = useTheme();
-  const { width, fontScale } = useWindowDimensions();
-  const stacked = Boolean(action) && (width < 640 || fontScale > 1.2);
   const cardStyle = [
     subtle ? styles.cardSubtle : styles.card,
     {
@@ -688,24 +857,16 @@ export function Section({
   ];
   const header =
     title || description || action ? (
-      <View style={[styles.sectionHeader, stacked && styles.pageHeaderStacked]}>
-        <View style={[styles.sectionHeaderLeft, stacked && { flex: 0 }]}>
-          {icon ? <Icon name={icon} size={17} color={colors.muted} /> : null}
-          <View style={styles.sectionHeaderCopy}>
-            {title ? (
-              <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-                {title}
-              </Text>
-            ) : null}
-            {description ? (
-              <Text style={[styles.sectionDescription, { color: colors.muted }]}>
-                {description}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-        {action ? <View style={styles.sectionHeaderAction}>{action}</View> : null}
-      </View>
+      action ? (
+        <SectionHeaderWithAction
+          title={title}
+          description={description}
+          icon={icon}
+          action={action}
+        />
+      ) : (
+        <SectionHeaderContent title={title} description={description} icon={icon} stacked={false} />
+      )
     ) : null;
   // Keep a stable View root with children as a sibling of the pressable header
   // so toggling `onPress` never unmounts nested editors or local drafts.
@@ -1643,8 +1804,7 @@ export function FilterChip({
   const borderColor = active ? colors.primaryBorder : colors.border;
   const fg = active ? colors.primary : tone ? colors.text : colors.muted;
   return (
-    <ScalePressable
-      scaleTo={0.96}
+    <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active, disabled }}
       disabled={disabled}
@@ -1662,7 +1822,7 @@ export function FilterChip({
         {label}
       </Text>
       {count !== undefined ? <Text style={[styles.chipCount, { color: fg }]}>{count}</Text> : null}
-    </ScalePressable>
+    </Pressable>
   );
 }
 
@@ -1682,6 +1842,42 @@ const styles = StyleSheet.create({
     maxWidth: 1080,
     alignSelf: "center",
   },
+  listScreen: {
+    paddingHorizontal: layout.pageGutter,
+    paddingTop: spacing * 3,
+    paddingBottom: spacing * 7,
+    flexGrow: 1,
+    width: "100%",
+    maxWidth: 1080,
+    alignSelf: "center",
+  },
+  listScreenHeader: { gap: spacing * 3 },
+  listCardTop: {
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  listCardRow: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    paddingHorizontal: 12,
+  },
+  listCardBottom: {
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+  },
+  listCardBottomWithFooter: { paddingTop: 8, gap: 8 },
+  listScreenOuterFooter: { marginTop: spacing * 3, gap: spacing * 3 },
   screenFooter: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: layout.pageGutter,

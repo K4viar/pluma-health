@@ -26,6 +26,7 @@ import {
   SelectField,
   Field,
   FilterChip,
+  ListScreen,
   Message,
   Screen,
   SearchField,
@@ -244,10 +245,11 @@ export function PatientDirectory({
     );
 
   const total = patients.data?.total;
+  const rows = patients.data?.patients ?? [];
   const hasFilters = Boolean(search.trim() || groupId || missing);
   const showDirectoryControls = total === undefined || total > 0 || hasFilters;
   return (
-    <Screen
+    <ListScreen
       title="Pacientes"
       hideTitle
       icon="users"
@@ -267,220 +269,229 @@ export function PatientDirectory({
           </View>
         ) : undefined
       }
-    >
-      {importing && canWrite && (
-        <PatientImportDialog
-          hub={hub}
-          onClose={() => setImporting(false)}
-          onImported={() => invalidatePatientDirectory(queryClient)}
-        />
-      )}
-      {registering && canWrite && (
-        <Dialog title="Novo paciente" onClose={() => setRegistering(false)}>
-          <PatientDemographics
-            editable
-            save={hub.patients.createPatient}
-            onSaved={(patient) => {
-              void invalidatePatientDirectory(queryClient);
-              setRegistering(false);
-              open({ name: "chart", patientId: patient.id });
-            }}
-          />
+      header={
+        <>
+          {importing && canWrite && (
+            <PatientImportDialog
+              hub={hub}
+              onClose={() => setImporting(false)}
+              onImported={() => invalidatePatientDirectory(queryClient)}
+            />
+          )}
+          {registering && canWrite && (
+            <Dialog title="Novo paciente" onClose={() => setRegistering(false)}>
+              <PatientDemographics
+                editable
+                save={hub.patients.createPatient}
+                onSaved={(patient) => {
+                  void invalidatePatientDirectory(queryClient);
+                  setRegistering(false);
+                  open({ name: "chart", patientId: patient.id });
+                }}
+              />
 
-          <Action secondary label="Cancelar" onPress={() => setRegistering(false)} />
-        </Dialog>
-      )}
-      <Section>
-        <SearchField
-          label="Buscar paciente"
-          placeholder="Buscar paciente…"
-          value={searchText}
-          maxLength={120}
-          onChangeText={(value) => {
-            setSearch(value);
-            setLimit(25);
-          }}
-        />
-
-        {showDirectoryControls ? (
-          <>
-            <SelectField
-              label="Ordenar pacientes"
-              options={[
-                ["recent", "Mais recentes primeiro"],
-                ["name", "Nome A–Z"],
-              ]}
-              value={order}
-              onChange={(next) => {
-                setOrder(next);
+              <Action secondary label="Cancelar" onPress={() => setRegistering(false)} />
+            </Dialog>
+          )}
+          <Section>
+            <SearchField
+              label="Buscar paciente"
+              placeholder="Buscar paciente…"
+              value={searchText}
+              maxLength={120}
+              onChangeText={(value) => {
+                setSearch(value);
                 setLimit(25);
               }}
             />
 
-            {canReadGroups ? (
+            {showDirectoryControls ? (
               <>
-                {groups.error && <Message error>{groups.error.message}</Message>}
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  <FilterChip
-                    label="Todos os grupos"
-                    active={!groupId}
-                    onPress={() => {
-                      setGroupId(undefined);
-                      setLimit(25);
-                    }}
-                  />
+                <SelectField
+                  label="Ordenar pacientes"
+                  options={[
+                    ["recent", "Mais recentes primeiro"],
+                    ["name", "Nome A–Z"],
+                  ]}
+                  value={order}
+                  onChange={(next) => {
+                    setOrder(next);
+                    setLimit(25);
+                  }}
+                />
 
-                  {groups.data?.groups.map((group) => (
+                {canReadGroups ? (
+                  <>
+                    {groups.error && <Message error>{groups.error.message}</Message>}
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      <FilterChip
+                        label="Todos os grupos"
+                        active={!groupId}
+                        onPress={() => {
+                          setGroupId(undefined);
+                          setLimit(25);
+                        }}
+                      />
+
+                      {groups.data?.groups.map((group) => (
+                        <FilterChip
+                          key={group.id}
+                          label={group.name}
+                          active={group.id === groupId}
+                          onPress={() => {
+                            setGroupId(group.id);
+                            setLimit(25);
+                          }}
+                        />
+                      ))}
+                      {canManageGroups && (
+                        <Action
+                          size="sm"
+                          variant="ghost"
+                          icon="plus"
+                          label="Novo grupo"
+                          onPress={() => {
+                            setGroupName("");
+                            setGroupColor("sage");
+                            setGroupDescription("");
+                            setGroupEditing("new");
+                          }}
+                        />
+                      )}
+                      {canManageGroups &&
+                      groupId &&
+                      groups.data?.groups.find((group) => group.id === groupId) ? (
+                        <Action
+                          size="sm"
+                          variant="secondary"
+                          label="Editar grupo"
+                          onPress={() => {
+                            const group = groups.data?.groups.find((g) => g.id === groupId);
+                            if (group) {
+                              setGroupName(group.name);
+                              setGroupColor(group.color);
+                              setGroupDescription(group.description);
+                              setGroupEditing(group);
+                            }
+                          }}
+                        />
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {(
+                    [
+                      ["birth", "Sem nascimento"],
+                      ["address", "Sem endereço"],
+                      ["phone", "Sem telefone"],
+                      ["email", "Sem e-mail"],
+                    ] as const
+                  ).map(([field, label]) => (
                     <FilterChip
-                      key={group.id}
-                      label={group.name}
-                      active={group.id === groupId}
+                      key={field}
+                      label={label}
+                      {...(counts ? { count: counts[field] } : {})}
+                      active={missing === field}
                       onPress={() => {
-                        setGroupId(group.id);
-                        setLimit(25);
-                      }}
-                    />
-                  ))}
-                  {canManageGroups && (
-                    <Action
-                      size="sm"
-                      variant="ghost"
-                      icon="plus"
-                      label="Novo grupo"
-                      onPress={() => {
-                        setGroupName("");
-                        setGroupColor("sage");
-                        setGroupDescription("");
-                        setGroupEditing("new");
-                      }}
-                    />
-                  )}
-                  {canManageGroups &&
-                  groupId &&
-                  groups.data?.groups.find((group) => group.id === groupId) ? (
-                    <Action
-                      size="sm"
-                      variant="secondary"
-                      label="Editar grupo"
-                      onPress={() => {
-                        const group = groups.data?.groups.find((g) => g.id === groupId);
-                        if (group) {
-                          setGroupName(group.name);
-                          setGroupColor(group.color);
-                          setGroupDescription(group.description);
-                          setGroupEditing(group);
+                        if (counts) {
+                          setMissing(missing === field ? undefined : field);
+                          setLimit(25);
                         }
                       }}
                     />
-                  ) : null}
+                  ))}
                 </View>
               </>
             ) : null}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {(
-                [
-                  ["birth", "Sem nascimento"],
-                  ["address", "Sem endereço"],
-                  ["phone", "Sem telefone"],
-                  ["email", "Sem e-mail"],
-                ] as const
-              ).map(([field, label]) => (
-                <FilterChip
-                  key={field}
-                  label={label}
-                  {...(counts ? { count: counts[field] } : {})}
-                  active={missing === field}
-                  onPress={() => {
-                    if (counts) {
-                      setMissing(missing === field ? undefined : field);
-                      setLimit(25);
-                    }
-                  }}
+            {canManageGroups && groupEditing && (
+              <Dialog
+                title={groupEditing === "new" ? "Novo grupo" : "Editar grupo"}
+                onClose={() => setGroupEditing(null)}
+              >
+                <Field
+                  label="Nome do grupo"
+                  value={groupName}
+                  onChangeText={setGroupName}
+                  maxLength={120}
                 />
-              ))}
-            </View>
-          </>
-        ) : null}
-        {canManageGroups && groupEditing && (
-          <Dialog
-            title={groupEditing === "new" ? "Novo grupo" : "Editar grupo"}
-            onClose={() => setGroupEditing(null)}
-          >
-            <Field
-              label="Nome do grupo"
-              value={groupName}
-              onChangeText={setGroupName}
-              maxLength={120}
-            />
 
-            <Field
-              label="Descrição"
-              value={groupDescription}
-              onChangeText={setGroupDescription}
-              maxLength={300}
-            />
+                <Field
+                  label="Descrição"
+                  value={groupDescription}
+                  onChangeText={setGroupDescription}
+                  maxLength={300}
+                />
 
-            <Action
-              label="Salvar grupo"
-              disabled={!groupName.trim() || addGroup.isPending}
-              loading={addGroup.isPending}
-              onPress={() => addGroup.mutate(undefined, { onSuccess: () => setGroupEditing(null) })}
-            />
-
-            {addGroup.error && <Message error>{addGroup.error.message}</Message>}
-            <Action label="Cancelar" secondary onPress={() => setGroupEditing(null)} />
-          </Dialog>
-        )}
-      </Section>
-      <Section title="Lista de pacientes">
-        <Load query={patients}>
-          {({ patients: rows, total: totalLocal }) => (
-            <>
-              {rows.length === 0 ? (
-                <EmptyState
-                  icon="users"
-                  title={hasFilters ? "Nenhum paciente encontrado" : "Nenhum paciente cadastrado"}
-                >
-                  {hasFilters
-                    ? "Revise os filtros ou cadastre um paciente."
-                    : "Cadastre o primeiro paciente para começar."}
-                </EmptyState>
-              ) : (
-                rows.map((patient, index) => (
-                  <Row
-                    key={patient.id}
-                    title={patient.fullName}
-                    avatar={patient.fullName}
-                    detail={
-                      patient.dateOfBirth
-                        ? `Nascimento: ${patient.dateOfBirth.split("-").toReversed().join("/")}`
-                        : "Nascimento não informado"
-                    }
-                    badge={
-                      <View style={{ gap: 4, alignItems: "flex-end" }}>
-                        {memberships.get(patient.id)?.map((g) => (
-                          <Badge key={g.id} tone="slate">
-                            {g.name}
-                          </Badge>
-                        ))}
-                      </View>
-                    }
-                    last={index === rows.length - 1}
-                    onPress={() => open({ name: "chart", patientId: patient.id })}
-                  />
-                ))
-              )}
-              {rows.length < totalLocal && (
                 <Action
-                  secondary
-                  label={`Mostrar mais pacientes (${rows.length} de ${totalLocal})`}
-                  onPress={() => setLimit(limit + 25)}
+                  label="Salvar grupo"
+                  disabled={!groupName.trim() || addGroup.isPending}
+                  loading={addGroup.isPending}
+                  onPress={() =>
+                    addGroup.mutate(undefined, { onSuccess: () => setGroupEditing(null) })
+                  }
                 />
-              )}
-            </>
+
+                {addGroup.error && <Message error>{addGroup.error.message}</Message>}
+                <Action label="Cancelar" secondary onPress={() => setGroupEditing(null)} />
+              </Dialog>
+            )}
+          </Section>
+        </>
+      }
+      listTitle="Lista de pacientes"
+      data={patients.isSuccess ? rows : []}
+      keyExtractor={(patient) => patient.id}
+      renderItem={({ item: patient, last }) => {
+        const patientGroups = memberships.get(patient.id);
+        return (
+          <Row
+            title={patient.fullName}
+            avatar={patient.fullName}
+            detail={
+              patient.dateOfBirth
+                ? `Nascimento: ${patient.dateOfBirth.split("-").toReversed().join("/")}`
+                : "Nascimento não informado"
+            }
+            badge={
+              patientGroups?.length ? (
+                <View style={{ gap: 4, alignItems: "flex-end" }}>
+                  {patientGroups.map((g) => (
+                    <Badge key={g.id} tone="slate">
+                      {g.name}
+                    </Badge>
+                  ))}
+                </View>
+              ) : undefined
+            }
+            last={last}
+            onPress={() => open({ name: "chart", patientId: patient.id })}
+          />
+        );
+      }}
+      listBody={
+        <Load query={patients}>
+          {() => (
+            <EmptyState
+              icon="users"
+              title={hasFilters ? "Nenhum paciente encontrado" : "Nenhum paciente cadastrado"}
+            >
+              {hasFilters
+                ? "Revise os filtros ou cadastre um paciente."
+                : "Cadastre o primeiro paciente para começar."}
+            </EmptyState>
           )}
         </Load>
-      </Section>
-    </Screen>
+      }
+      listFooter={
+        total !== undefined && rows.length < total ? (
+          <Action
+            secondary
+            label={`Mostrar mais pacientes (${rows.length} de ${total})`}
+            onPress={() => setLimit(limit + 25)}
+          />
+        ) : undefined
+      }
+    />
   );
 }

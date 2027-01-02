@@ -1,12 +1,11 @@
 import { localCalendarDay } from "@pluma/shared/agenda-calendar";
 import { useClinicalAlert } from "../clinical-alert";
 import { useEffect, useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { formatUserError } from "@pluma/shared/errors";
 import { formatDateTime } from "@pluma/shared/patient-display";
 import { Icon, type IconName } from "../icons";
-import { ScalePressable } from "../motion";
 import { useTheme } from "../theme";
 import { type ActivityKind } from "../activity";
 import { FeedbackSlot, useSuccessNotice } from "../feedback";
@@ -193,16 +192,7 @@ export function Choices<T extends string>({
   );
 }
 
-export function Row({
-  title,
-  detail,
-  avatar,
-  icon,
-  badge,
-  onPress,
-  accessibilityLabel,
-  last,
-}: {
+type RowProps = {
   title: string;
   detail?: string | undefined;
   avatar?: string | undefined;
@@ -211,10 +201,20 @@ export function Row({
   onPress?: (() => void) | undefined;
   accessibilityLabel?: string | undefined;
   last?: boolean | undefined;
-}) {
+};
+
+function RowLayout({
+  title,
+  detail,
+  avatar,
+  icon,
+  badge,
+  stackBadge,
+  onPress,
+  accessibilityLabel,
+  last,
+}: RowProps & { stackBadge: boolean }) {
   const { colors } = useTheme();
-  const { width } = useWindowDimensions();
-  const stackBadge = Boolean(badge) && width < 400;
   const body = (
     <View style={styles.rowInner}>
       {avatar ? (
@@ -237,8 +237,7 @@ export function Row({
     ? undefined
     : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border };
   return onPress ? (
-    <ScalePressable
-      scaleTo={0.985}
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
@@ -249,10 +248,22 @@ export function Row({
       ]}
     >
       {body}
-    </ScalePressable>
+    </Pressable>
   ) : (
     <View style={[styles.row, borderStyle]}>{body}</View>
   );
+}
+
+function RowWithBadge(props: RowProps) {
+  const { width } = useWindowDimensions();
+  return <RowLayout {...props} stackBadge={width < 400} />;
+}
+
+export function Row(props: RowProps) {
+  if (props.badge !== undefined && props.badge !== null) {
+    return <RowWithBadge {...props} />;
+  }
+  return <RowLayout {...props} stackBadge={false} />;
 }
 
 /** Live search with a short debounce, shared by MedCalc, library and assistant. */
