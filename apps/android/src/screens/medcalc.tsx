@@ -259,6 +259,7 @@ export function CalculatorHub({ hub, open }: Pick<ScreenProps, "hub" | "open">) 
           : undefined
       }
       data={catalog.isSuccess ? visible : []}
+      extraData={favoriteSet}
       keyExtractor={(entry) => entry.descriptor.id}
       renderItem={({ item: { descriptor }, last }) => (
         <Row

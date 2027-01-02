@@ -280,7 +280,14 @@ function MenuMatches({
 const changedQueries: Partial<
   Record<Extract<PlumaServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
 > = {
-  patient: ["dashboard", "patients", "match", "menu-patients", "waiting-patient"],
+  patient: [
+    "dashboard",
+    "patients",
+    "match",
+    "menu-patients",
+    "waiting-patient",
+    "active-encounter",
+  ],
   patientExtended: ["patients", "pending", "trash"],
   patientGroup: ["patient-groups", "patients"],
   appointment: ["agenda", "dashboard", "schedule-slots"],

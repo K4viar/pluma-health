@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useContext,
   useId,
   useEffect,
@@ -339,6 +340,7 @@ export function ListScreen<T>({
   listDescription,
   listIcon,
   data,
+  extraData,
   keyExtractor,
   renderItem,
   listBody,
@@ -358,6 +360,7 @@ export function ListScreen<T>({
   listDescription?: string | undefined;
   listIcon?: IconName | undefined;
   data: readonly T[];
+  extraData?: unknown;
   keyExtractor: (item: T, index: number) => string;
   renderItem: (info: { item: T; index: number; last: boolean }) => ReactNode;
   listBody?: ReactNode;
@@ -368,6 +371,19 @@ export function ListScreen<T>({
 }) {
   const { colors } = useTheme();
   const hasItems = data.length > 0;
+  const renderListRow = useCallback(
+    ({ item, index }: { item: T; index: number }) => (
+      <View
+        style={[
+          styles.listCardRow,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        {renderItem({ item, index, last: index === data.length - 1 })}
+      </View>
+    ),
+    [colors.border, colors.surface, data.length, renderItem],
+  );
   const listHeader = (
     <View style={styles.listScreenHeader}>
       {!hideHeader ? (
@@ -422,17 +438,9 @@ export function ListScreen<T>({
   return (
     <FlatList
       data={data}
+      extraData={extraData}
       keyExtractor={keyExtractor}
-      renderItem={({ item, index }) => (
-        <View
-          style={[
-            styles.listCardRow,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          {renderItem({ item, index, last: index === data.length - 1 })}
-        </View>
-      )}
+      renderItem={renderListRow}
       ListHeaderComponent={listHeader}
       ListFooterComponent={listBottom}
       contentInsetAdjustmentBehavior="automatic"

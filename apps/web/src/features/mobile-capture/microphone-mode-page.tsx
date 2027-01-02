@@ -1,8 +1,7 @@
 import type { EncounterConnectionState, TranscriptFeed } from "@pluma/client-runtime/realtime";
 import { consultationAllowsAi } from "@pluma/contracts/clinical/encounter";
 import { roleHasPermission } from "@pluma/contracts/permissions";
-import type { ActiveEncounterSummary } from "@pluma/contracts/realtime/encounter-api";
-import { formatCpf, formatDate } from "@pluma/shared/patient-display";
+import { formatEncounterIdentity } from "@pluma/shared/patient-display";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -30,15 +29,6 @@ import { getSession, queryKeys } from "../../lib/api";
 import { useMicrophoneMode } from "../../lib/microphone-session";
 import { RecordingNavigation } from "./recording-navigation";
 import { TranscriptionSettingsLink, useNeedsTranscription } from "./transcription-setup";
-
-function encounterIdentityLine(
-  item: Pick<ActiveEncounterSummary, "patientBirthDate" | "patientDocumentId">,
-): string {
-  const parts: string[] = [];
-  if (item.patientBirthDate) parts.push(`Nasc. ${formatDate(item.patientBirthDate)}`);
-  if (item.patientDocumentId) parts.push(`CPF ${formatCpf(item.patientDocumentId)}`);
-  return parts.join(" · ");
-}
 
 function connectionBadge(connection: EncounterConnectionState) {
   if (connection === "connected") return { tone: "green" as const, label: "Sincronizado" };
@@ -184,6 +174,9 @@ export function MicrophoneModePage() {
             <p className="font-semibold">
               Outra consulta foi aberta: {mic.pendingSwitch.patientName}
             </p>
+            {formatEncounterIdentity(mic.pendingSwitch) ? (
+              <p className="text-xs opacity-90">{formatEncounterIdentity(mic.pendingSwitch)}</p>
+            ) : null}
             <p className="text-xs opacity-90">
               A gravação atual continua vinculada com segurança a {boundEncounter?.patientName}.
               Pare a gravação para trocar.
@@ -229,7 +222,7 @@ export function MicrophoneModePage() {
                   </h2>
                   <span className="truncate text-xs text-clinical-muted">
                     {[
-                      encounterIdentityLine(boundEncounter),
+                      formatEncounterIdentity(boundEncounter),
                       boundEncounter.encounterTitle || "Atendimento em andamento",
                     ]
                       .filter(Boolean)
@@ -520,7 +513,7 @@ export function MicrophoneModePage() {
                     </div>
                     <p className="text-xs text-clinical-muted">
                       {[
-                        encounterIdentityLine(item),
+                        formatEncounterIdentity(item),
                         item.encounterTitle || "Atendimento em andamento",
                         !consultationAllowsAi(item.aiPreference) ? "Sem IA" : "",
                       ]

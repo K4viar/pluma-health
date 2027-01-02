@@ -117,6 +117,7 @@ type HttpOptions = {
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
+  disconnectOnTimeout?: boolean;
 };
 
 const newRequestId = () => platform.newRequestId();
@@ -281,7 +282,7 @@ export function makeHub(
           }
         },
         { signal: options.signal, timeoutMs: options.timeoutMs ?? 15_000 },
-        http.run,
+        options.disconnectOnTimeout === false ? runtime.http.run : http.run,
       );
     } catch (error) {
       if (options.signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");

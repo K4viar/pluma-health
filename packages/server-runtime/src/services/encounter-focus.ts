@@ -1,3 +1,4 @@
+import { consultationAllowsAi } from "@pluma/contracts/clinical/encounter";
 import type { NativeActor } from "@pluma/contracts/native-patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { EncounterId } from "@pluma/contracts/primitives/ids";
@@ -48,49 +49,59 @@ function readInProgress(repo: NativeClinicalRepository): {
   readonly vaultId: string;
   readonly inProgress: ActiveEncounterSummary[];
 } {
-  const patientIdentity = new Map<
+  const patients = new Map<
     string,
-    { readonly birthDate: string | null; readonly documentId: string | null }
+    {
+      readonly fullName: string;
+      readonly birthDate: string | null;
+      readonly documentId: string | null;
+    } | null
   >();
-  const readPatientIdentity = (patientId: string) => {
-    const cached = patientIdentity.get(patientId);
-    if (cached) return cached;
+  const readPatient = (patientId: string) => {
+    const cached = patients.get(patientId);
+    if (cached !== undefined) return cached;
     try {
       const patient = repo.context.patient(patientId);
       const next = {
+        fullName: patient.fullName,
         birthDate: patient.dateOfBirth ?? null,
         documentId: patient.documentId ?? null,
       };
-      patientIdentity.set(patientId, next);
+      patients.set(patientId, next);
       return next;
-    } catch {
-      const empty = { birthDate: null, documentId: null };
-      patientIdentity.set(patientId, empty);
-      return empty;
+    } catch (error) {
+      if (!(error instanceof AppError) || error.status !== 404) throw error;
+      patients.set(patientId, null);
+      return null;
     }
   };
-  const encounters = repo.encounterDocuments
-    .listGlobalEncounters({ status: "in_progress", sort: "recent" })
+  const encounters = repo.context
+    .list("consultation")
+    .map(({ entity }) => entity)
+    .filter((encounter) => encounter.status === "in_progress")
     .toSorted(
       (first, second) =>
         second.updatedAt.localeCompare(first.updatedAt) ||
         second.startedAt.localeCompare(first.startedAt) ||
         first.id.localeCompare(second.id),
     )
-    .map((encounter): ActiveEncounterSummary => {
-      const identity = readPatientIdentity(encounter.patientId);
-      return {
-        encounterId: UuidString.make(encounter.id),
-        patientId: UuidString.make(encounter.patientId),
-        patientName: encounter.patientName,
-        patientBirthDate: identity.birthDate,
-        patientDocumentId: identity.documentId,
-        ...(encounter.aiPreference ? { aiPreference: encounter.aiPreference } : {}),
-        encounterTitle: encounter.title,
-        modality: encounter.modality ?? "in_person",
-        startedAt: DateTimeString.make(encounter.startedAt),
-        updatedAt: DateTimeString.make(encounter.updatedAt),
-      };
+    .flatMap((encounter): ActiveEncounterSummary[] => {
+      const patient = readPatient(encounter.patientId);
+      if (!patient) return [];
+      return [
+        {
+          encounterId: UuidString.make(encounter.id),
+          patientId: UuidString.make(encounter.patientId),
+          patientName: patient.fullName,
+          patientBirthDate: patient.birthDate,
+          patientDocumentId: patient.documentId,
+          ...(encounter.aiPreference ? { aiPreference: encounter.aiPreference } : {}),
+          encounterTitle: encounter.title,
+          modality: encounter.modality ?? "in_person",
+          startedAt: DateTimeString.make(encounter.startedAt),
+          updatedAt: DateTimeString.make(encounter.updatedAt),
+        },
+      ];
     });
   return { vaultId: vaultAccessId(repo.context.vault), inProgress: encounters };
 }
@@ -131,7 +142,7 @@ function buildMicrophoneSummary(
         recorderDevice: recorder.deviceKind,
       };
     }
-    if (connectedMicrophones > 0) {
+    if (connectedMicrophones > 0 && consultationAllowsAi(encounter.aiPreference)) {
       const candidate: ActiveMicrophoneSummary = {
         encounterId: encounter.encounterId,
         patientId: encounter.patientId,

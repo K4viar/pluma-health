@@ -424,3 +424,36 @@ test("active encounter focus, presence, and remote mic commands sync across plat
     return state.focused === null;
   }, true);
 }, 20_000);
+
+test("active encounter microphone summary ignores non-recording microphone peers on manual or unconsented encounters", async () => {
+  const api = await createNativeHttpFixture();
+  fixtures.push(api);
+
+  const patient = await api.patient("52998224725");
+  const manualRes = await api.send("/api/consultations/start", "POST", {
+    patientId: patient.id,
+    appointmentId: null,
+    title: "Atendimento sem IA",
+    aiPreference: "manual",
+  });
+  expect(manualRes.status).toBe(201);
+  const { consultation: manualEncounter } = Schema.decodeUnknownSync(consultationOutputSchema)(
+    await manualRes.json(),
+  );
+
+  const micSocket = await openEncounterSocket(api.origin, api.cookie, manualEncounter.id);
+  micSocket.send("join", {
+    clientId: 6006,
+    deviceKind: "mobile",
+    clientRole: "microphone",
+  });
+  await reaches(() => micSocket.binary.some((frame) => frame[0] === 2), true);
+
+  const stateRes = await api.send("/api/encounters/active", "GET");
+  expect(stateRes.status).toBe(200);
+  const state = Schema.decodeUnknownSync(ActiveEncounterState)(await stateRes.json());
+  expect(
+    state.inProgress.find((item) => item.encounterId === manualEncounter.id)?.aiPreference,
+  ).toBe("manual");
+  expect(state.microphone).toBeNull();
+}, 15_000);

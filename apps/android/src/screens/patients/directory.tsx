@@ -441,6 +441,7 @@ export function PatientDirectory({
       }
       listTitle="Lista de pacientes"
       data={patients.isSuccess ? rows : []}
+      extraData={memberships}
       keyExtractor={(patient) => patient.id}
       renderItem={({ item: patient, last }) => {
         const patientGroups = memberships.get(patient.id);

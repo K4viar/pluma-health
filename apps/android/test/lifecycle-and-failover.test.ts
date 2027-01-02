@@ -303,6 +303,14 @@ test("Android silent HTTP timeouts trigger transport disconnect with Portuguese 
     await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
     expect(losses).toEqual([]);
 
+    const aiTimedOut = hub.request("/api/assistant/patients/1/overview-summary", Schema.Unknown, {
+      method: "POST",
+      timeoutMs: 30,
+      disconnectOnTimeout: false,
+    });
+    await expect(aiTimedOut).rejects.toBeInstanceOf(TransportError);
+    expect(losses).toEqual([]);
+
     const timedOut = hub.request("/api/patient-groups", Schema.Unknown, {
       timeoutMs: 30,
     });

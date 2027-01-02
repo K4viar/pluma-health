@@ -84,6 +84,7 @@ class QrScanner(private val context: ReactApplicationContext) : ReactContextBase
 }
 
 class QrScannerActivity : AppCompatActivity() {
+    private val recentsPrivacyCover by lazy { RecentsPrivacyCover(this) }
     private val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
     )
@@ -93,6 +94,7 @@ class QrScannerActivity : AppCompatActivity() {
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        recentsPrivacyCover.configure()
         super.onCreate(savedInstanceState)
         val dark = isPlumaDarkTheme(this)
         val bgColor = Color.parseColor(if (dark) "#0f1a15" else "#f6f3ea")
@@ -193,6 +195,21 @@ class QrScannerActivity : AppCompatActivity() {
     private fun fail(message: String) {
         setResult(RESULT_CANCELED, Intent().putExtra(scanError, message))
         finish()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        recentsPrivacyCover.hide()
+    }
+
+    override fun onUserLeaveHint() {
+        recentsPrivacyCover.show()
+        super.onUserLeaveHint()
+    }
+
+    override fun onPause() {
+        recentsPrivacyCover.show()
+        super.onPause()
     }
 
     override fun onDestroy() {

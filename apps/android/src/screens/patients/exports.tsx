@@ -95,6 +95,8 @@ export function PatientExportDialog({
           {
             method: "POST",
             body: { confirmation: confirmationText },
+            timeoutMs: 135_000,
+            disconnectOnTimeout: false,
           },
         );
         return savePatientFile(

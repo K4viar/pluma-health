@@ -85,6 +85,7 @@ class HubPlatform(private val context: ReactApplicationContext) :
     private val extraWindows = LinkedHashMap<Window, ViewTreeObserver.OnPreDrawListener>()
     @Volatile private var systemBarsDark: Boolean? = null
     @Volatile private var systemBarsBackground: String? = null
+    @Volatile private var systemBarsColor: Int? = null
 
     private val listener = object : BaseActivityEventListener() {
         override fun onNewIntent(intent: Intent) {
@@ -98,31 +99,51 @@ class HubPlatform(private val context: ReactApplicationContext) :
     override fun invalidate() {
         context.removeActivityEventListener(listener)
         context.removeExtraWindowEventListener(this)
-        for ((window, preDraw) in extraWindows) {
-            val observer = window.decorView.viewTreeObserver
-            if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
+        context.runOnUiQueueThread {
+            for ((window, preDraw) in extraWindows) {
+                val observer = window.decorView.viewTreeObserver
+                if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
+            }
+            extraWindows.clear()
         }
-        extraWindows.clear()
         super.invalidate()
     }
 
     @Suppress("DEPRECATION")
     override fun onExtraWindowCreate(window: Window) {
-        val applyNow = {
-            val dark = systemBarsDark ?: isPlumaDarkTheme(context)
-            applyPlumaSystemBarsToWindow(window, dark, systemBarsBackground, paintDecor = false)
+        val existing = extraWindows.remove(window)
+        if (existing != null) {
+            val observer = window.decorView.viewTreeObserver
+            if (observer.isAlive) observer.removeOnPreDrawListener(existing)
         }
-        applyNow()
+        val darkNow = systemBarsDark ?: isPlumaDarkTheme(context)
+        val parsedNow = systemBarsColor ?: parsePlumaBarColor(darkNow, systemBarsBackground)
+        applyPlumaSystemBarsToWindow(
+            window,
+            darkNow,
+            systemBarsBackground,
+            paintDecor = false,
+            parsedColor = parsedNow,
+        )
         // ReactModalHostView.updateProperties() re-runs Window.enableEdgeToEdge() on
         // subsequent prop updates, resetting navigationBarColor to transparent with a
         // light contrast scrim when the OS is in Light Mode while Pluma is in Dark Mode.
         val preDraw = ViewTreeObserver.OnPreDrawListener {
             val dark = systemBarsDark ?: isPlumaDarkTheme(context)
-            val expectedColor = parsePlumaBarColor(dark, systemBarsBackground)
+            val parsedColor = systemBarsColor ?: parsePlumaBarColor(dark, systemBarsBackground)
+            val expectedNavColor = expectedPlumaNavBarColor(dark, parsedColor)
+            val colorMismatch =
+                Build.VERSION.SDK_INT < 35 && window.navigationBarColor != expectedNavColor
             val contrastForced =
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && window.isNavigationBarContrastEnforced
-            if (window.navigationBarColor != expectedColor || contrastForced) {
-                applyPlumaSystemBarsToWindow(window, dark, systemBarsBackground, paintDecor = false)
+            if (colorMismatch || contrastForced) {
+                applyPlumaSystemBarsToWindow(
+                    window,
+                    dark,
+                    systemBarsBackground,
+                    paintDecor = false,
+                    parsedColor = parsedColor,
+                )
             }
             true
         }
@@ -162,13 +183,21 @@ class HubPlatform(private val context: ReactApplicationContext) :
 
     @ReactMethod
     fun setSystemBars(dark: Boolean, backgroundColor: String) {
+        val parsedColor = parsePlumaBarColor(dark, backgroundColor)
         systemBarsDark = dark
         systemBarsBackground = backgroundColor
+        systemBarsColor = parsedColor
         val activity = context.currentActivity ?: return
         activity.runOnUiThread {
-            applyPlumaSystemBars(activity, dark, backgroundColor)
+            applyPlumaSystemBars(activity, dark, backgroundColor, parsedColor = parsedColor)
             for (window in extraWindows.keys) {
-                applyPlumaSystemBarsToWindow(window, dark, backgroundColor, paintDecor = false)
+                applyPlumaSystemBarsToWindow(
+                    window,
+                    dark,
+                    backgroundColor,
+                    paintDecor = false,
+                    parsedColor = parsedColor,
+                )
             }
         }
     }

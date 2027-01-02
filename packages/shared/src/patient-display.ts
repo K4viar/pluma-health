@@ -22,6 +22,16 @@ export function formatCpf(value: string): string {
     .replace(/^(\d{3})\.(\d{3})\.(\d{3})(\d)/u, "$1.$2.$3-$4");
 }
 
+export function formatEncounterIdentity(item: {
+  readonly patientBirthDate?: string | null | undefined;
+  readonly patientDocumentId?: string | null | undefined;
+}): string {
+  const parts: string[] = [];
+  if (item.patientBirthDate) parts.push(`Nasc. ${formatDate(item.patientBirthDate)}`);
+  if (item.patientDocumentId) parts.push(`CPF ${formatCpf(item.patientDocumentId)}`);
+  return parts.join(" · ");
+}
+
 export function formatAge(dateOfBirth: string): number {
   const birth = new Date(`${dateOfBirth}T00:00:00`);
   const today = new Date();

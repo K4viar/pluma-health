@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -390,7 +390,10 @@ export function Audit({ hub, user }: ScreenProps) {
     },
   });
 
-  const auditEvents = list.data?.pages.flatMap((page) => page.auditEvents) ?? [];
+  const auditEvents = useMemo(
+    () => list.data?.pages.flatMap((page) => page.auditEvents) ?? [],
+    [list.data],
+  );
 
   if (!allowed) {
     return (
@@ -462,6 +465,7 @@ export function Audit({ hub, user }: ScreenProps) {
       listDescription={`${auditEvents.length} ${auditEvents.length === 1 ? "registro carregado" : "registros carregados"}`}
       listIcon="file-clock"
       data={auditEvents}
+      extraData={expandedId}
       keyExtractor={(e) => e.id}
       initialNumToRender={14}
       maxToRenderPerBatch={12}
@@ -524,13 +528,28 @@ export function Audit({ hub, user }: ScreenProps) {
         )
       }
       listFooter={
-        list.hasNextPage ? (
-          <Action
-            variant="secondary"
-            label={list.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
-            disabled={list.isFetchingNextPage}
-            onPress={() => void list.fetchNextPage()}
-          />
+        list.isError || list.hasNextPage ? (
+          <View style={{ gap: 8 }}>
+            {list.isError ? (
+              <>
+                <Message error>{list.error.message}</Message>
+                <Action
+                  size="sm"
+                  variant="secondary"
+                  label="Tentar novamente"
+                  onPress={() => void (list.hasNextPage ? list.fetchNextPage() : list.refetch())}
+                />
+              </>
+            ) : null}
+            {list.hasNextPage ? (
+              <Action
+                variant="secondary"
+                label={list.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
+                disabled={list.isFetchingNextPage}
+                onPress={() => void list.fetchNextPage()}
+              />
+            ) : null}
+          </View>
         ) : undefined
       }
     />
