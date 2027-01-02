@@ -7,6 +7,12 @@ import {
   formatLabValue as formatStructuredLabValue,
   labAnalyteLabel,
 } from "@pluma/contracts/clinical/lab-measurement";
+import {
+  formatScoreClinicalReviewSnapshot,
+  formatScoreSelectorOrigin,
+  formatScoreUnitLabel,
+  resolveScoreTraceView,
+} from "@pluma/contracts/medcalc/score-trace";
 import { stripDiacritics } from "@pluma/shared/text";
 import { renderRichTextToHtml } from "./payload";
 
@@ -325,10 +331,53 @@ export function renderReadableChartHtml(chart: ChartExport): string {
   const scoresSection = `<section><h2>Escores clínicos aceitos (${chart.acceptedScores.length})</h2>${
     chart.acceptedScores.length > 0
       ? chart.acceptedScores
-          .map(
-            (score) =>
-              `<article class="card"><h3>${escapeHtml(score.calculatorName)} <span class="muted">v${escapeHtml(score.calculatorVersion)}</span></h3><p><strong>${escapeHtml(score.scoreDisplay)}</strong> — ${escapeHtml(score.category)} (${escapeHtml(scoreSeverityLabels[score.severity] ?? score.severity)})</p><p>${escapeHtml(score.interpretation)}</p><p class="meta">Aceito em ${escapeHtml(formatDatePt(score.acceptedAt))}</p></article>`,
-          )
+          .map((score) => {
+            const view = resolveScoreTraceView(score);
+            const traceHtml =
+              view.kind === "recorded"
+                ? `<dl class="grid">${[
+                    fieldRow(
+                      "Variante / instrumento",
+                      `${view.trace.variantLabel} (${view.trace.variantId}) · ${view.trace.calculatorName}`,
+                    ),
+                    fieldRow(
+                      "Motor e versões",
+                      `${score.engineStamp.engine} v${view.trace.engineVersion} · instrumento v${view.trace.clinicalVersion}`,
+                    ),
+                    fieldRow("Unidade do resultado", formatScoreUnitLabel(view.trace.result.unit)),
+                    fieldRow("Método", view.trace.method),
+                    fieldRow("População", view.trace.population),
+                    fieldRow("Variante / escopo", view.trace.variantDescription),
+                    ...(view.trace.selectors.length > 0
+                      ? [
+                          fieldRow(
+                            "Seletores",
+                            view.trace.selectors
+                              .map(
+                                (selector) =>
+                                  `${selector.key}=${selector.value} (${formatScoreSelectorOrigin(selector.origin)})`,
+                              )
+                              .join("; "),
+                          ),
+                        ]
+                      : []),
+                    fieldRow(
+                      "Entradas efetivamente utilizadas",
+                      view.trace.effectiveInputs
+                        .map(
+                          (entry) =>
+                            `${entry.field}=${JSON.stringify(entry.value)} [${entry.origin === "default" ? "padrão" : "explícito"}; ${formatScoreUnitLabel(entry.unit)}${entry.source ? `; fonte: ${entry.source.sourceKind}${entry.source.sourceId ? `:${entry.source.sourceId}` : ""}` : ""}]`,
+                        )
+                        .join("; "),
+                    ),
+                    fieldRow(
+                      "Revisão clínica à época",
+                      formatScoreClinicalReviewSnapshot(view.trace.clinicalReview),
+                    ),
+                  ].join("")}</dl>`
+                : `<p class="meta">Registro histórico sem traço estruturado de rastreabilidade (variante, método, população, unidades e aprovação clínica à época não registrados).</p>`;
+            return `<article class="card"><h3>${escapeHtml(score.calculatorName)} <span class="muted">v${escapeHtml(score.calculatorVersion)}</span></h3><p><strong>${escapeHtml(score.scoreDisplay)}</strong> — ${escapeHtml(score.category)} (${escapeHtml(scoreSeverityLabels[score.severity] ?? score.severity)})</p><p>${escapeHtml(score.interpretation)}</p>${traceHtml}<p class="meta">Aceito em ${escapeHtml(formatDatePt(score.acceptedAt))}</p></article>`;
+          })
           .join("")
       : '<p class="empty">Nenhum escore clínico aceito.</p>'
   }</section>`;
