@@ -11,6 +11,7 @@ import {
   clinicTimeZone,
   localCalendarDay,
   parseClinicDateTime,
+  shiftCalendarDays,
 } from "@pluma/shared/agenda-calendar";
 import { formatUserError } from "@pluma/shared/errors";
 import { formatDate, formatDateTime } from "@pluma/shared/patient-display";
@@ -47,9 +48,7 @@ const statusMeta: Record<ReturnRequestStatus, { label: string; tone: BadgeTone }
 };
 
 function nextDefaultReturnDay() {
-  const target = new Date();
-  target.setDate(target.getDate() + 30);
-  return localCalendarDay(target);
+  return shiftCalendarDays(localCalendarDay(new Date()), 30);
 }
 
 export function ReturnRequestsSection({
@@ -234,12 +233,14 @@ export function ReturnRequestsSection({
                         label="Revisar"
                         onPress={() => setEditing(item)}
                       />
-                      <Action
-                        size="sm"
-                        variant="ghost"
-                        label="Cancelar"
-                        onPress={() => setCancelling(item)}
-                      />
+                      {item.appointmentLinkState !== "in_progress" ? (
+                        <Action
+                          size="sm"
+                          variant="ghost"
+                          label="Cancelar"
+                          onPress={() => setCancelling(item)}
+                        />
+                      ) : null}
                     </>
                   ) : null}
                 </ActionRow>
@@ -250,7 +251,7 @@ export function ReturnRequestsSection({
       )}
 
       {canWrite && creating && patientId ? (
-        <CreateReturnDialog
+        <ReturnRequestFormDialog
           key={`create:${patientId}:${consultationId ?? ""}`}
           hub={hub}
           patientId={patientId}
@@ -267,7 +268,7 @@ export function ReturnRequestsSection({
       ) : null}
 
       {canWrite && editing ? (
-        <EditReturnDialog
+        <ReturnRequestFormDialog
           key={`edit:${editing.id}:${editing.updatedAt}`}
           hub={hub}
           item={editing}
@@ -327,8 +328,9 @@ export function ReturnRequestsSection({
   );
 }
 
-function CreateReturnDialog({
+function ReturnRequestFormDialog({
   hub,
+  item,
   patientId,
   patientName,
   consultationId,
@@ -338,19 +340,20 @@ function CreateReturnDialog({
   onSaved,
 }: {
   hub: Hub;
-  patientId: string;
-  patientName: string;
-  consultationId: string | null;
+  item?: ReturnRequestView;
+  patientId?: string;
+  patientName?: string;
+  consultationId?: string | null;
   scopeKey: string;
   isCurrent: (epoch: number | null, expectedScope: string) => boolean;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [reason, setReason] = useState("");
-  const [targetDate, setTargetDate] = useState("");
-  const [windowDays, setWindowDays] = useState("");
-  const [notes, setNotes] = useState("");
-  const [requestId] = useState(() => hub.newRequestId());
+  const [reason, setReason] = useState(item?.reason ?? "");
+  const [targetDate, setTargetDate] = useState(item?.targetDate ?? "");
+  const [windowDays, setWindowDays] = useState(item?.windowDays ? String(item.windowDays) : "");
+  const [notes, setNotes] = useState(item?.notes ?? "");
+  const requestIdRef = useRef<{ key: string; id: string } | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -359,92 +362,39 @@ function CreateReturnDialog({
         throw new Error("O contexto do prontuário mudou.");
       }
       const parsedDays = windowDays.trim() ? Number(windowDays.trim()) : null;
-      await hub.agenda.createReturnRequest({
-        requestId,
-        patientId,
-        consultationId,
+      const body = {
         reason: reason.trim(),
         notes: notes.trim(),
         targetDate: targetDate.trim() || null,
         windowDays: parsedDays,
-      });
-      return { stale: !isCurrent(epoch, scopeKey) };
-    },
-    onSuccess: async ({ stale }) => {
-      if (stale) return;
-      await onSaved();
-    },
-  });
-
-  const parsedDays = windowDays.trim() ? Number(windowDays.trim()) : null;
-  const daysValid =
-    parsedDays === null || (Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 730);
-
-  return (
-    <Dialog title="Solicitar retorno clínico" subtitle={patientName} onClose={onClose}>
-      <Field label="Motivo clínico" value={reason} onChangeText={setReason} />
-      <DateField label="Data-alvo (opcional)" value={targetDate} onChangeText={setTargetDate} />
-      <Field
-        label="Prazo em dias (opcional)"
-        value={windowDays}
-        keyboardType="number-pad"
-        onChangeText={setWindowDays}
-      />
-      <Field label="Orientações (opcional)" value={notes} onChangeText={setNotes} multiline />
-      {mutation.error ? <Message error>{formatUserError(mutation.error)}</Message> : null}
-      <ActionRow>
-        <Action
-          label={mutation.isPending ? "Salvando…" : "Registrar solicitação"}
-          loading={mutation.isPending}
-          disabled={mutation.isPending || reason.trim().length < 3 || !daysValid}
-          onPress={() => mutation.mutate()}
-        />
-        <Action label="Cancelar" secondary disabled={mutation.isPending} onPress={onClose} />
-      </ActionRow>
-    </Dialog>
-  );
-}
-
-function EditReturnDialog({
-  hub,
-  item,
-  scopeKey,
-  isCurrent,
-  onClose,
-  onSaved,
-}: {
-  hub: Hub;
-  item: ReturnRequestView;
-  scopeKey: string;
-  isCurrent: (epoch: number | null, expectedScope: string) => boolean;
-  onClose: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const [reason, setReason] = useState(item.reason);
-  const [targetDate, setTargetDate] = useState(item.targetDate ?? "");
-  const [windowDays, setWindowDays] = useState(item.windowDays ? String(item.windowDays) : "");
-  const [notes, setNotes] = useState(item.notes);
-  const [requestId] = useState(() => hub.newRequestId());
-
-  const mutation = useMutation({
-    mutationFn: async () => {
-      const epoch = hub.http.accessEpoch();
-      if (!isCurrent(epoch, scopeKey)) {
-        throw new Error("O contexto do prontuário mudou.");
+      };
+      const intentKey = JSON.stringify(
+        item
+          ? { op: "update", id: item.id, expectedUpdatedAt: item.updatedAt, ...body }
+          : { op: "create", patientId, consultationId: consultationId ?? null, ...body },
+      );
+      const requestId =
+        requestIdRef.current?.key === intentKey ? requestIdRef.current.id : hub.newRequestId();
+      requestIdRef.current = { key: intentKey, id: requestId };
+      if (item) {
+        await hub.agenda.updateReturnRequest(item.id, {
+          requestId,
+          expectedUpdatedAt: item.updatedAt,
+          ...body,
+        });
+      } else {
+        await hub.agenda.createReturnRequest({
+          requestId,
+          patientId: patientId!,
+          consultationId: consultationId ?? null,
+          ...body,
+        });
       }
-      const parsedDays = windowDays.trim() ? Number(windowDays.trim()) : null;
-      await hub.agenda.updateReturnRequest(item.id, {
-        requestId,
-        expectedUpdatedAt: item.updatedAt,
-        reason: reason.trim(),
-        notes: notes.trim(),
-        targetDate: targetDate.trim() || null,
-        windowDays: parsedDays,
-      });
       return { stale: !isCurrent(epoch, scopeKey) };
     },
     onSuccess: async ({ stale }) => {
       if (stale) return;
+      requestIdRef.current = null;
       await onSaved();
     },
   });
@@ -455,8 +405,10 @@ function EditReturnDialog({
 
   return (
     <Dialog
-      title="Revisar solicitação de retorno"
-      subtitle={`${item.patientName} · CPF ${item.patientCpfMasked}`}
+      title={item ? "Revisar solicitação de retorno" : "Solicitar retorno clínico"}
+      subtitle={
+        item ? `${item.patientName} · CPF ${item.patientCpfMasked}` : (patientName ?? "Paciente")
+      }
       onClose={onClose}
     >
       <Field label="Motivo clínico" value={reason} onChangeText={setReason} />
@@ -471,7 +423,9 @@ function EditReturnDialog({
       {mutation.error ? <Message error>{formatUserError(mutation.error)}</Message> : null}
       <ActionRow>
         <Action
-          label={mutation.isPending ? "Salvando…" : "Salvar revisão"}
+          label={
+            mutation.isPending ? "Salvando…" : item ? "Salvar revisão" : "Registrar solicitação"
+          }
           loading={mutation.isPending}
           disabled={mutation.isPending || reason.trim().length < 3 || !daysValid}
           onPress={() => mutation.mutate()}
@@ -506,7 +460,7 @@ function ScheduleReturnDialog({
   const [time, setTime] = useState("09:00");
   const [duration, setDuration] = useState("30");
   const [overlapReason, setOverlapReason] = useState("");
-  const [requestId] = useState(() => hub.newRequestId());
+  const requestIdRef = useRef<{ key: string; id: string } | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -552,10 +506,22 @@ function ScheduleReturnDialog({
         }
         conflictReview = { reviewKey: check.reviewKey, reason: overlapReason.trim() };
       }
+      const startsAtIso = start.toISOString();
+      const intentKey = JSON.stringify({
+        id: item.id,
+        expectedUpdatedAt: item.updatedAt,
+        startsAt: startsAtIso,
+        durationMinutes: mins,
+        clinicianUserId: item.clinicianUserId ?? null,
+        conflictReview: conflictReview ?? null,
+      });
+      const requestId =
+        requestIdRef.current?.key === intentKey ? requestIdRef.current.id : hub.newRequestId();
+      requestIdRef.current = { key: intentKey, id: requestId };
       await hub.agenda.scheduleReturnRequest(item.id, {
         requestId,
         expectedUpdatedAt: item.updatedAt,
-        startsAt: start.toISOString(),
+        startsAt: startsAtIso,
         durationMinutes: mins,
         ...(item.clinicianUserId ? { clinicianUserId: item.clinicianUserId } : {}),
         ...(conflictReview ? { conflictReview } : {}),
@@ -564,6 +530,7 @@ function ScheduleReturnDialog({
     },
     onSuccess: async ({ stale }) => {
       if (stale) return;
+      requestIdRef.current = null;
       await onSaved();
     },
   });
@@ -625,7 +592,7 @@ function CancelReturnDialog({
   onSaved: () => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
-  const [requestId] = useState(() => hub.newRequestId());
+  const requestIdRef = useRef<{ key: string; id: string } | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -633,15 +600,25 @@ function CancelReturnDialog({
       if (!isCurrent(epoch, scopeKey)) {
         throw new Error("O contexto do prontuário mudou.");
       }
+      const trimmedReason = reason.trim();
+      const intentKey = JSON.stringify({
+        id: item.id,
+        expectedUpdatedAt: item.updatedAt,
+        reason: trimmedReason,
+      });
+      const requestId =
+        requestIdRef.current?.key === intentKey ? requestIdRef.current.id : hub.newRequestId();
+      requestIdRef.current = { key: intentKey, id: requestId };
       await hub.agenda.cancelReturnRequest(item.id, {
         requestId,
         expectedUpdatedAt: item.updatedAt,
-        reason: reason.trim(),
+        reason: trimmedReason,
       });
       return { stale: !isCurrent(epoch, scopeKey) };
     },
     onSuccess: async ({ stale }) => {
       if (stale) return;
+      requestIdRef.current = null;
       await onSaved();
     },
   });
@@ -652,6 +629,12 @@ function CancelReturnDialog({
       subtitle={`${item.patientName} · CPF ${item.patientCpfMasked}`}
       onClose={onClose}
     >
+      {item.appointmentLinkState === "scheduled" ? (
+        <Message muted>
+          O agendamento vinculado na agenda também será cancelado e o histórico clínico será
+          preservado.
+        </Message>
+      ) : null}
       <Field
         label="Motivo do cancelamento"
         placeholder="Mínimo 3 caracteres"

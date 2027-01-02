@@ -8,6 +8,7 @@ import {
   loadReviewedRecord,
 } from "./document-output";
 import { requirePrescriptionDelivery } from "../services/prescription-delivery";
+import { requirePrescriptionClinicalOutput } from "../services/prescription-output-safety";
 import { clinicDate, clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
 import { Context, Effect, Schema } from "effect";
 import { prescriptionPreviewInputSchema } from "@pluma/contracts/prescription";
@@ -60,7 +61,6 @@ function deliveryKey(
 }
 
 function isDeliverableIssuedRecord(
-  context: ClinicalContext,
   record: ClinicalRecord<DeliverableDocumentType>,
   archivedPatients: ReadonlySet<string>,
   activeConsultationIds: ReadonlySet<string>,
@@ -71,16 +71,12 @@ function isDeliverableIssuedRecord(
     if (!entity.certification || !activeConsultationIds.has(entity.consultationId)) return false;
   }
   const issue = entity.issue;
-  if (
-    !issue ||
-    issue.kind !== record.kind ||
-    issue.mode === "clinical_record" ||
-    issue.identity.kind !== "complete"
-  ) {
-    return false;
-  }
-  if (context.vault.readStreamConflict(record.streamId)) return true;
-  return true;
+  return Boolean(
+    issue &&
+    issue.kind === record.kind &&
+    issue.mode !== "clinical_record" &&
+    issue.identity.kind === "complete",
+  );
 }
 
 export function countUndeliveredDocuments(
@@ -105,7 +101,7 @@ export function countUndeliveredDocuments(
   ];
   for (const kind of kinds) {
     for (const record of context.list(kind)) {
-      if (!isDeliverableIssuedRecord(context, record, archivedPatients, activeConsultationIds)) {
+      if (!isDeliverableIssuedRecord(record, archivedPatients, activeConsultationIds)) {
         continue;
       }
       const sourceHead = context.clinicalSourceHead(record);
@@ -282,8 +278,16 @@ export class NativeDocuments {
   certificate(id: string) {
     return documentView(this.context.require("medicalCertificate", id));
   }
-  private deliveryView(entity: DocumentDeliveryRecord): DocumentDeliveryView {
-    const target = this.context.find(entity.documentType, entity.documentId);
+  private deliveryView(
+    entity: DocumentDeliveryRecord,
+    targetCache?: Map<string, ClinicalRecord<DeliverableDocumentType> | null>,
+  ): DocumentDeliveryView {
+    const cacheKey = `${entity.documentType}:${entity.documentId}`;
+    let target = targetCache?.get(cacheKey);
+    if (target === undefined) {
+      target = this.context.find(entity.documentType, entity.documentId);
+      targetCache?.set(cacheKey, target);
+    }
     const currentRevision = Boolean(
       target &&
       !target.deleted &&
@@ -298,6 +302,7 @@ export class NativeDocuments {
   listDeliveries(rawQuery: unknown): DocumentDeliveryView[] {
     const query = Schema.decodeUnknownSync(documentDeliveryListQuerySchema)(rawQuery);
     this.context.patient(query.patientId);
+    const targetCache = new Map<string, ClinicalRecord<DeliverableDocumentType> | null>();
     return this.context
       .list("documentDelivery", query.patientId)
       .map(({ entity }) => entity)
@@ -307,7 +312,7 @@ export class NativeDocuments {
           (!query.documentId || entity.documentId === query.documentId),
       )
       .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
-      .map((entity) => this.deliveryView(entity));
+      .map((entity) => this.deliveryView(entity, targetCache));
   }
   recordDelivery(input: unknown): RecordDocumentDeliveryOutput {
     const data = Schema.decodeUnknownSync(recordDocumentDeliveryInputSchema, {
@@ -405,8 +410,9 @@ export class NativeDocuments {
       requirePrescriptionDelivery(
         record.entity,
         issue.mode === "paper" ? "paper" : "electronic",
-        issue.issuedAt,
+        new Date().toISOString(),
       );
+      requirePrescriptionClinicalOutput(this.context, record.entity);
     }
 
     if (issue.mode === "paper") {

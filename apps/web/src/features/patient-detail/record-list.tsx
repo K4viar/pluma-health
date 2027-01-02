@@ -50,8 +50,8 @@ export function DocumentDeliveryToggle({
   const [withdrawReason, setWithdrawReason] = useState("");
   const [confirmNote, setConfirmNote] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const confirmRequestIdRef = useRef<string | null>(null);
-  const withdrawRequestIdRef = useRef<string | null>(null);
+  const confirmRequestIdRef = useRef<{ key: string; id: string } | null>(null);
+  const withdrawRequestIdRef = useRef<{ key: string; id: string } | null>(null);
   const scopeKey = `${patientId}:${documentType}:${documentId}:${sourceHead ?? ""}`;
   const scopeRef = useRef(scopeKey);
   useLayoutEffect(() => {
@@ -198,8 +198,24 @@ export function DocumentDeliveryToggle({
   const submitConfirm = () => {
     if (!sourceHead || !issue) return;
     if (needsSignedOriginal && !verifiedSignedOriginal?.signedPdf) return;
-    const requestId = confirmRequestIdRef.current ?? crypto.randomUUID();
-    confirmRequestIdRef.current = requestId;
+    const trimmedNote = confirmNote.trim();
+    const intentKey = JSON.stringify({
+      patientId,
+      documentType,
+      documentId,
+      expectedSourceHead: sourceHead,
+      channel: issue.mode === "paper" ? "paper_handover" : "electronic_signed_original",
+      signedOriginalId: verifiedSignedOriginal?.id ?? null,
+      signedOriginalSha256: verifiedSignedOriginal?.signedPdf?.sha256 ?? null,
+      detachedId: verifiedSignedOriginal?.signedPdf?.detachedSignature?.id ?? null,
+      detachedSha256: verifiedSignedOriginal?.signedPdf?.detachedSignature?.sha256 ?? null,
+      note: trimmedNote,
+    });
+    const requestId =
+      confirmRequestIdRef.current?.key === intentKey
+        ? confirmRequestIdRef.current.id
+        : crypto.randomUUID();
+    confirmRequestIdRef.current = { key: intentKey, id: requestId };
     const payload: RecordDocumentDeliveryInput =
       issue.mode === "paper"
         ? {
@@ -210,7 +226,7 @@ export function DocumentDeliveryToggle({
             documentId,
             expectedSourceHead: sourceHead,
             channel: "paper_handover",
-            ...(confirmNote.trim() ? { note: confirmNote.trim() } : {}),
+            ...(trimmedNote ? { note: trimmedNote } : {}),
           }
         : {
             action: "confirm",
@@ -232,7 +248,7 @@ export function DocumentDeliveryToggle({
                   }
                 : {}),
             },
-            ...(confirmNote.trim() ? { note: confirmNote.trim() } : {}),
+            ...(trimmedNote ? { note: trimmedNote } : {}),
           };
     mutation.mutate({
       payload,
@@ -242,9 +258,21 @@ export function DocumentDeliveryToggle({
   };
 
   const submitWithdraw = () => {
-    if (!currentConfirmed || withdrawReason.trim().length < 3) return;
-    const requestId = withdrawRequestIdRef.current ?? crypto.randomUUID();
-    withdrawRequestIdRef.current = requestId;
+    const trimmedReason = withdrawReason.trim();
+    if (!currentConfirmed || trimmedReason.length < 3) return;
+    const intentKey = JSON.stringify({
+      patientId,
+      documentType,
+      documentId,
+      deliveryId: currentConfirmed.id,
+      expectedUpdatedAt: currentConfirmed.updatedAt,
+      reason: trimmedReason,
+    });
+    const requestId =
+      withdrawRequestIdRef.current?.key === intentKey
+        ? withdrawRequestIdRef.current.id
+        : crypto.randomUUID();
+    withdrawRequestIdRef.current = { key: intentKey, id: requestId };
     mutation.mutate({
       payload: {
         action: "withdraw",
@@ -254,7 +282,7 @@ export function DocumentDeliveryToggle({
         documentId,
         deliveryId: currentConfirmed.id,
         expectedUpdatedAt: currentConfirmed.updatedAt,
-        reason: withdrawReason.trim(),
+        reason: trimmedReason,
       },
       epoch: clientRuntime.http.accessEpoch(),
       expectedScope: scopeKey,

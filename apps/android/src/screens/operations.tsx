@@ -146,6 +146,7 @@ export function Pending({
   const canWrite = roleHasPermission(user.role, "clinical:write");
   const list = useQuery({
     queryKey: ["pending", scope, status, search.search],
+    enabled: section === "pending",
     queryFn: () =>
       hub.request(
         "/api/pending-items?" + new URLSearchParams({ scope, status, search: search.search }),

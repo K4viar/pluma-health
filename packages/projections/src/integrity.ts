@@ -19,7 +19,7 @@ import { validateDocumentPayload } from "@pluma/clinical-domain/payload";
 
 import { verifyAssistantAppendBlob } from "./assistant-history";
 
-export const nativeGraphPolicy = "pluma/native-graph/v8";
+export const nativeGraphPolicy = "pluma/native-graph/v9";
 
 export function validateNativeVaultOnOpen(vault: Vault, forceFull = false) {
   return vault.validateOnOpen(
@@ -114,7 +114,13 @@ function invalidExamRef(): never {
 function historicalClinicalSource(
   vault: Vault,
   patientId: string,
-  sourceKind: "prescription" | "examRequest" | "patientDocument" | "labResult",
+  sourceKind:
+    | "prescription"
+    | "examRequest"
+    | "medicalCertificate"
+    | "encounterDocument"
+    | "patientDocument"
+    | "labResult",
   id: string,
   head: string,
 ) {
@@ -383,6 +389,96 @@ function referenceValidator(vault: Vault) {
       if (consultation.appointmentId) {
         if (owner("appointment", consultation.appointmentId) !== consultation.patientId)
           throw new AppError("Agendamento inválido no arquivo.", 400);
+      }
+    }
+    if (kind === "returnRequest") {
+      const ret = Schema.decodeUnknownSync(clinicalRecordDefinitions.returnRequest.schema)(entity);
+      if (ret.appointmentId && owner("appointment", ret.appointmentId) !== ret.patientId) {
+        throw new AppError("Agendamento vinculado ao retorno é inválido no arquivo.", 400);
+      }
+      if (ret.consultationSourceHead) {
+        if (!ret.consultationId) {
+          throw new AppError("Revisão de consulta órfã na solicitação de retorno.", 400);
+        }
+        const visit = getClinicalRecord(vault, "consultation", ret.consultationId);
+        if (!visit || visit.entity.patientId !== ret.patientId) {
+          throw new AppError("Consulta vinculada ao retorno é inválida no arquivo.", 400);
+        }
+        let heads = encounterHeads.get(ret.consultationId);
+        if (!heads) {
+          heads = new Set(vault.readStream(visit.streamId).map((f) => f.contentHash));
+          encounterHeads.set(ret.consultationId, heads);
+        }
+        if (!heads.has(ret.consultationSourceHead)) {
+          throw new AppError(
+            "A revisão do atendimento vinculada ao retorno não consta no histórico.",
+            400,
+          );
+        }
+      }
+    }
+    if (kind === "documentDelivery") {
+      const delivery = Schema.decodeUnknownSync(clinicalRecordDefinitions.documentDelivery.schema)(
+        entity,
+      );
+      const source = historicalClinicalSource(
+        vault,
+        delivery.patientId,
+        delivery.documentType,
+        delivery.documentId,
+        delivery.sourceHead,
+      );
+      if (
+        !source ||
+        !("issue" in source) ||
+        !source.issue ||
+        source.issue.mode !== delivery.issueMode ||
+        source.issue.reviewDigest !== delivery.issueReviewDigest
+      ) {
+        throw new AppError(
+          "A revisão documental do recibo de entrega é inválida ou não corresponde ao histórico.",
+          400,
+        );
+      }
+      if (delivery.signedOriginal) {
+        const archived = getClinicalRecord(
+          vault,
+          "patientDocument",
+          delivery.signedOriginal.documentId,
+        );
+        const signed = archived?.entity.signedPdf;
+        if (
+          !archived ||
+          archived.deleted ||
+          archived.entity.patientId !== delivery.patientId ||
+          !signed ||
+          signed.sha256 !== delivery.signedOriginal.sha256 ||
+          signed.sourceKind !== delivery.documentType ||
+          signed.sourceId !== delivery.documentId ||
+          signed.sourceHead !== delivery.sourceHead ||
+          signed.issueReviewDigest !== delivery.issueReviewDigest
+        ) {
+          throw new AppError("Original assinado vinculado ao recibo de entrega é inválido.", 400);
+        }
+        if (delivery.signedOriginal.detachedSignatureDocumentId) {
+          const detached = getClinicalRecord(
+            vault,
+            "patientDocument",
+            delivery.signedOriginal.detachedSignatureDocumentId,
+          );
+          if (
+            !detached ||
+            detached.deleted ||
+            detached.entity.patientId !== delivery.patientId ||
+            signed.detachedSignatureDocumentId !== detached.entity.id ||
+            signed.detachedSignature?.sha256 !== delivery.signedOriginal.detachedSignatureSha256
+          ) {
+            throw new AppError(
+              "Assinatura destacada vinculada ao recibo de entrega é inválida.",
+              400,
+            );
+          }
+        }
       }
     }
     if (kind === "patientDocument") {

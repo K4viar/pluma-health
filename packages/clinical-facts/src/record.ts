@@ -184,7 +184,6 @@ export const clinicalRecordDefinitions = {
       "EncounterDocumentUpdated.v1",
       "EncounterDocumentCertified.v1",
       "EncounterDocumentAmended.v1",
-      "EncounterDocumentDeliveryUpdated.v1",
       "EncounterDocumentTrashed.v1",
       "EncounterDocumentRestored.v1",
     ],
@@ -348,7 +347,6 @@ export const clinicalRecordDefinitions = {
     "PrescriptionCreated.v1",
     "PrescriptionUpdated.v1",
     "PrescriptionReviewed.v1",
-    "PrescriptionDeliveryUpdated.v1",
   ]),
   examOrderItem: recordDefinition(
     examOrderItemSchema,
@@ -374,7 +372,6 @@ export const clinicalRecordDefinitions = {
     "ExamRequestCreated.v1",
     "ExamRequestUpdated.v1",
     "ExamRequestReviewed.v1",
-    "ExamRequestDeliveryUpdated.v1",
   ]),
   patientDocument: recordDefinition(patientDocumentSchema, [
     "PatientDocumentArchived.v1",
@@ -386,7 +383,6 @@ export const clinicalRecordDefinitions = {
     "MedicalCertificateCreated.v1",
     "MedicalCertificateUpdated.v1",
     "MedicalCertificateReviewed.v1",
-    "MedicalCertificateDeliveryUpdated.v1",
   ]),
   settings: recordDefinition(appSettingsSchema, ["SettingsUpdated.v1"], {
     permission: "settings:manage",
@@ -670,49 +666,7 @@ export function readClinicalRecordPayload(value: unknown) {
   return { ...payload, entity: parseClinicalEntity(payload.kind, payload.entity) };
 }
 
-type DeliveryValidator = (priorValue: unknown, nextValue: unknown) => boolean;
 const equivalentEncounterDocument = Schema.toEquivalence(encounterDocumentSchema);
-function deliveryValidator<
-  A extends { deliveredAt?: string | null | undefined; certification?: unknown },
->(
-  schema: Schema.Decoder<A> & Schema.Top,
-  requireCertification = false,
-  equivalent = Schema.toEquivalence(schema),
-): DeliveryValidator {
-  return (priorValue, nextValue) => {
-    const prior = Schema.decodeUnknownSync(schema)(priorValue);
-    const next = Schema.decodeUnknownSync(schema)(nextValue);
-    if (requireCertification && !prior.certification) return false;
-    const expected = { ...prior };
-    if (next.deliveredAt === undefined) Reflect.deleteProperty(expected, "deliveredAt");
-    else expected.deliveredAt = next.deliveredAt;
-    return equivalent(expected, next);
-  };
-}
-const deliveryValidators: Readonly<Record<string, DeliveryValidator>> = {
-  "PrescriptionDeliveryUpdated.v1": deliveryValidator(prescriptionSchema),
-  "ExamRequestDeliveryUpdated.v1": deliveryValidator(examRequestSchema),
-  "MedicalCertificateDeliveryUpdated.v1": deliveryValidator(medicalCertificateSchema),
-  "EncounterDocumentDeliveryUpdated.v1": deliveryValidator(
-    encounterDocumentSchema,
-    true,
-    equivalentEncounterDocument,
-  ),
-};
-function validateDeliveryUpdate(
-  entity: ClinicalEntity,
-  previous: ClinicalRecord | null,
-  type: string,
-  tombstone: boolean,
-): boolean {
-  const validate = deliveryValidators[type];
-  if (!validate) return false;
-  if (!previous || previous.deleted || tombstone) throw new ClinicalFactError("invalid-fact");
-  if ("sourceHead" in entity && entity.sourceHead !== undefined)
-    throw new ClinicalFactError("invalid-fact");
-  if (!validate(previous.entity, entity)) throw new ClinicalFactError("invalid-fact");
-  return true;
-}
 
 function validateDocumentApproval(
   kind: ClinicalRecordKind,
@@ -724,7 +678,6 @@ function validateDocumentApproval(
   tombstone: boolean,
 ): void {
   if (kind === "documentDelivery") return;
-  if (validateDeliveryUpdate(entity, previous, type, tombstone)) return;
   if ("sourceHead" in entity && entity.sourceHead !== undefined)
     throw new ClinicalFactError("invalid-fact");
   if ("issue" in entity && entity.issue) {
@@ -1200,6 +1153,7 @@ function validateDocumentDelivery(
       entity.status !== "confirmed" ||
       entity.withdrawal !== null ||
       entity.confirmedByUserId !== actor.id ||
+      entity.confirmedByName !== actor.name ||
       entity.confirmedAt !== entity.createdAt ||
       entity.confirmedAt !== entity.updatedAt
     )
@@ -1216,6 +1170,7 @@ function validateDocumentDelivery(
     entity.status !== "withdrawn" ||
     entity.withdrawal === null ||
     entity.withdrawal.withdrawnByUserId !== actor.id ||
+    entity.withdrawal.withdrawnByName !== actor.name ||
     entity.withdrawal.withdrawnAt !== entity.updatedAt ||
     Date.parse(entity.updatedAt) <= Date.parse(prior.updatedAt) ||
     !equivalentDeliveryRecord(

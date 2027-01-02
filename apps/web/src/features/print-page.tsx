@@ -258,25 +258,29 @@ function FormalPrintPage({ kind, id, epoch }: { kind: FormalKind; id: string; ep
               {print.error && <p role="alert">{print.error.message}</p>}
             </Panel>
           )}
-          {ready && source && source.issue && source.issue.mode !== "clinical_record" && (
-            <Panel className="grid gap-2">
-              <h2 className="font-semibold">Entrega ao paciente</h2>
-              <p className="text-xs text-clinical-muted">
-                Imprimir, baixar ou copiar o documento não registra entrega. Confirme abaixo apenas
-                após entregar efetivamente ao paciente.
-              </p>
-              <DocumentDeliveryToggle
-                documentType={sourceKind}
-                documentId={source.id}
-                patientId={source.patientId}
-                sourceHead={source.sourceHead}
-                issue={source.issue}
-                deliveredAt={source.deliveredAt}
-                canWrite={canWrite}
-                onUpdated={() => sourceQuery.refetch()}
-              />
-            </Panel>
-          )}
+          {ready &&
+            selected?.status !== "blocked" &&
+            source &&
+            source.issue &&
+            source.issue.mode !== "clinical_record" && (
+              <Panel className="grid gap-2">
+                <h2 className="font-semibold">Entrega ao paciente</h2>
+                <p className="text-xs text-clinical-muted">
+                  Imprimir, baixar ou copiar o documento não registra entrega. Confirme abaixo
+                  apenas após entregar efetivamente ao paciente.
+                </p>
+                <DocumentDeliveryToggle
+                  documentType={sourceKind}
+                  documentId={source.id}
+                  patientId={source.patientId}
+                  sourceHead={source.sourceHead}
+                  issue={source.issue}
+                  deliveredAt={source.deliveredAt}
+                  canWrite={canWrite}
+                  onUpdated={() => sourceQuery.refetch()}
+                />
+              </Panel>
+            )}
           {!archives.isError &&
             selected?.status === "electronic_candidate" &&
             selected.signingEligible &&

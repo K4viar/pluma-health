@@ -64,31 +64,35 @@ export function PendingPage({
   // Counts for every scope load once (and on invalidation/focus), but only
   // the visible list polls: three overlapping scope polls plus the filtered
   // query re-downloaded the same items every refresh cycle.
-  const polling = status === "open" && !term;
+  const isPendingTab = section === "pending";
+  const polling = isPendingTab && status === "open" && !term;
   const mine = useQuery({
     queryKey: workspaceKey("pending", "mine", "open", patientId ?? null),
     queryFn: ({ signal }) =>
       workspaceApi.listPending({ scope: "mine", status: "open", ...patientFilter }, signal),
+    enabled: isPendingTab,
     refetchInterval: polling && scope === "mine" ? workspaceRefresh : false,
   });
   const area = useQuery({
     queryKey: workspaceKey("pending", "area", "open", patientId ?? null),
     queryFn: ({ signal }) =>
       workspaceApi.listPending({ scope: "area", status: "open", ...patientFilter }, signal),
+    enabled: isPendingTab,
     refetchInterval: polling && scope === "area" ? workspaceRefresh : false,
   });
   const all = useQuery({
     queryKey: workspaceKey("pending", "all", "open", patientId ?? null),
     queryFn: ({ signal }) =>
       workspaceApi.listPending({ scope: "all", status: "open", ...patientFilter }, signal),
+    enabled: isPendingTab,
     refetchInterval: polling && scope === "all" ? workspaceRefresh : false,
   });
   const filtered = useQuery({
     queryKey: workspaceKey("pending", scope, status, term, patientId ?? null),
     queryFn: ({ signal }) =>
       workspaceApi.listPending({ scope, status, search: term, ...patientFilter }, signal),
-    enabled: status === "done" || Boolean(term),
-    refetchInterval: workspaceRefresh,
+    enabled: isPendingTab && (status === "done" || Boolean(term)),
+    refetchInterval: isPendingTab ? workspaceRefresh : false,
     // Keep previous cards while searching/filtering; never across epoch,
     // scope, status or patient (key: private, epoch, workspace, pending,
     // scope, status, term, patientId).

@@ -20,6 +20,7 @@ import { useChartCommitGuard } from "./chart-commit-guard";
 import { CanonicalDocumentReview, DocumentReviewOptions } from "./document-review-ui";
 import { RichPurposeFields } from "./document-purpose-fields";
 import { EmissionReviewDialog } from "./emission-review-dialog";
+import { DocumentDeliveryToggle } from "./record-list";
 import { usePurposeReview } from "./use-purpose-review";
 import type { Patient } from "./types";
 
@@ -348,6 +349,23 @@ export function TypedAdditionalDocument({
             sourceHead={snapshot.sourceHead}
             updatedAt={snapshot.updatedAt}
             patientId={snapshot.patientId}
+          />
+        )}
+      {!dirty &&
+        !editing &&
+        snapshot.certification &&
+        snapshot.issue &&
+        snapshot.issue.mode !== "clinical_record" &&
+        snapshot.updatedAt === document.updatedAt && (
+          <DocumentDeliveryToggle
+            documentType="encounterDocument"
+            documentId={snapshot.id}
+            patientId={snapshot.patientId}
+            sourceHead={snapshot.sourceHead}
+            issue={snapshot.issue}
+            deliveredAt={snapshot.deliveredAt}
+            canWrite={canWrite}
+            onUpdated={onSaved}
           />
         )}
       <SelectedDocumentRevisionHistory

@@ -235,7 +235,12 @@ export class NativeAdministration {
     const pendingExams = examTrackingPending(this.context).filter(
       (item) => item.status === "open" && isActivePatient(item.patientId),
     ).length;
-    const pendingReturns = countPendingReturnRequests(this.context, archivedPatients);
+    const appointmentsById = new Map(allAppointments.map((item) => [item.id, item]));
+    const pendingReturns = countPendingReturnRequests(
+      this.context,
+      archivedPatients,
+      appointmentsById,
+    );
     const worklist = {
       openEncounters,
       undeliveredDocuments,

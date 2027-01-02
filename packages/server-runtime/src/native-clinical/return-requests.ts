@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import type { ClinicalRecord } from "@pluma/clinical-facts/record";
 import { maskCpf } from "@pluma/clinical-domain/patient-import";
+import type { Appointment } from "@pluma/contracts/appointment";
 import {
   cancelReturnRequestInputSchema,
   createReturnRequestInputSchema,
@@ -13,6 +14,7 @@ import {
   type ReturnRequestStatus,
   type ReturnRequestView,
 } from "@pluma/contracts/clinical/return-request";
+import type { Patient } from "@pluma/contracts/patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import { readNativePatient } from "@pluma/projections/patient";
 import { AppError } from "@pluma/shared/errors";
@@ -21,24 +23,22 @@ import type { NativeAgenda } from "./agenda";
 import type { ClinicalContext } from "./context";
 import { NativeScheduleConfig } from "./schedule-config";
 
+const CLINIC_RETURN_LIST_LIMIT = 200;
+
 function assertUnconflicted(context: ClinicalContext, streamId: string) {
   if (context.vault.readStreamConflict(streamId)) {
     throw new AppError("Conflito pendente de revisão neste registro.", 409);
   }
 }
 
-function resolveReturnRequestView(
-  context: ClinicalContext,
-  record: ClinicalRecord<"returnRequest">,
-): ReturnRequestView {
-  const entity = record.entity;
-  const patient = readNativePatient(context.vault, entity.patientId);
-  if (!patient) throw new AppError("Paciente da solicitação de retorno não encontrado.", 409);
-
-  const appointmentRecord = entity.appointmentId
-    ? context.find("appointment", entity.appointmentId)
-    : null;
-
+function resolveEffectiveReturnStatus(
+  entity: ReturnRequest,
+  appointmentRecord: ClinicalRecord<"appointment"> | Appointment | null | undefined,
+): {
+  effectiveStatus: ReturnRequestStatus;
+  appointmentLinkState: ReturnAppointmentLinkState;
+  appointmentSummary: ReturnRequestView["appointment"];
+} {
   let appointmentLinkState: ReturnAppointmentLinkState = "none";
   let appointmentSummary: ReturnRequestView["appointment"] = null;
   let effectiveStatus: ReturnRequestStatus = entity.status;
@@ -46,18 +46,22 @@ function resolveReturnRequestView(
   if (entity.appointmentId) {
     if (!appointmentRecord) {
       appointmentLinkState = "missing";
-    } else if (appointmentRecord.deleted) {
+    } else if ("deleted" in appointmentRecord && appointmentRecord.deleted) {
       appointmentLinkState = "trashed";
     } else {
-      const appt = appointmentRecord.entity;
-      appointmentLinkState = appt.status;
-      appointmentSummary = {
-        id: appt.id,
-        startsAt: appt.startsAt,
-        durationMinutes: appt.durationMinutes,
-        status: appt.status,
-        clinicianUserId: appt.clinicianUserId ?? null,
-      };
+      const appt = "entity" in appointmentRecord ? appointmentRecord.entity : appointmentRecord;
+      if (appt.patientId !== entity.patientId) {
+        appointmentLinkState = "missing";
+      } else {
+        appointmentLinkState = appt.status;
+        appointmentSummary = {
+          id: appt.id,
+          startsAt: appt.startsAt,
+          durationMinutes: appt.durationMinutes,
+          status: appt.status,
+          clinicianUserId: appt.clinicianUserId ?? null,
+        };
+      }
     }
 
     if (entity.status === "scheduled") {
@@ -66,11 +70,34 @@ function resolveReturnRequestView(
       } else if (appointmentLinkState === "scheduled" || appointmentLinkState === "in_progress") {
         effectiveStatus = "scheduled";
       } else {
-        // A cancelled, missed, or trashed appointment leaves the clinical return unscheduled again.
+        // A cancelled, missed, trashed, or reassigned appointment leaves the clinical return unscheduled again.
         effectiveStatus = "requested";
       }
     }
   }
+
+  return { effectiveStatus, appointmentLinkState, appointmentSummary };
+}
+
+function resolveReturnRequestView(
+  context: ClinicalContext,
+  record: { readonly entity: ReturnRequest },
+  patientCache?: Map<string, Patient>,
+): ReturnRequestView {
+  const entity = record.entity;
+  let patient = patientCache?.get(entity.patientId);
+  if (!patient) {
+    const loaded = readNativePatient(context.vault, entity.patientId);
+    if (!loaded) throw new AppError("Paciente da solicitação de retorno não encontrado.", 409);
+    patient = loaded;
+    patientCache?.set(entity.patientId, loaded);
+  }
+
+  const appointmentRecord = entity.appointmentId
+    ? context.find("appointment", entity.appointmentId)
+    : null;
+  const { effectiveStatus, appointmentLinkState, appointmentSummary } =
+    resolveEffectiveReturnStatus(entity, appointmentRecord);
 
   return Schema.decodeUnknownSync(returnRequestViewSchema)({
     ...entity,
@@ -86,12 +113,19 @@ function resolveReturnRequestView(
 export function countPendingReturnRequests(
   context: ClinicalContext,
   archivedPatients: ReadonlySet<string>,
+  appointmentsById?: ReadonlyMap<string, Appointment>,
 ): number {
   let count = 0;
   for (const record of context.list("returnRequest")) {
-    if (archivedPatients.has(record.entity.patientId)) continue;
-    const view = resolveReturnRequestView(context, record);
-    if (view.effectiveStatus === "requested") count++;
+    const entity = record.entity;
+    if (archivedPatients.has(entity.patientId)) continue;
+    if (entity.status === "cancelled" || entity.status === "completed") continue;
+    const appointment = entity.appointmentId
+      ? appointmentsById
+        ? (appointmentsById.get(entity.appointmentId) ?? null)
+        : context.find("appointment", entity.appointmentId)
+      : null;
+    if (resolveEffectiveReturnStatus(entity, appointment).effectiveStatus === "requested") count++;
   }
   return count;
 }
@@ -135,15 +169,18 @@ export class NativeReturnRequests {
             .map(({ entity }) => entity.patientId),
         );
     const records = this.context.list("returnRequest", query.patientId);
+    const patientCache = new Map<string, Patient>();
     const views: ReturnRequestView[] = [];
     for (const record of records) {
       if (archivedPatients?.has(record.entity.patientId)) continue;
       if (query.consultationId && record.entity.consultationId !== query.consultationId) continue;
-      const view = resolveReturnRequestView(this.context, record);
+      if (query.status === "requested" && record.entity.status === "cancelled") continue;
+      const view = resolveReturnRequestView(this.context, record, patientCache);
       if (query.status && view.effectiveStatus !== query.status) continue;
       views.push(view);
     }
-    return views.toSorted(compareReturnViews);
+    const sorted = views.toSorted(compareReturnViews);
+    return query.patientId ? sorted : sorted.slice(0, CLINIC_RETURN_LIST_LIMIT);
   }
 
   create(rawInput: unknown): ReturnRequestView {
@@ -252,15 +289,15 @@ export class NativeReturnRequests {
     const intent = { action: "schedule", id, ...data };
     const replay = this.context.replay("returnRequest", data.requestId, intent);
     if (replay) {
-      const replayedView = resolveReturnRequestView(
-        this.context,
-        this.context.require("returnRequest", id),
-      );
-      if (!replayedView.appointmentId) {
+      const replayedView = resolveReturnRequestView(this.context, replay);
+      const appointmentId = replay.entity.appointmentId;
+      const appointmentRecord = appointmentId
+        ? this.context.find("appointment", appointmentId)
+        : null;
+      if (!appointmentRecord || appointmentRecord.deleted) {
         throw new AppError("Agendamento vinculado à solicitação de retorno indisponível.", 409);
       }
-      const appointment = this.context.require("appointment", replayedView.appointmentId).entity;
-      return { returnRequest: replayedView, appointment };
+      return { returnRequest: replayedView, appointment: appointmentRecord.entity };
     }
     const record = this.context.require("returnRequest", id);
     assertUnconflicted(this.context, record.streamId);
@@ -275,13 +312,14 @@ export class NativeReturnRequests {
       data.clinicianUserId === undefined
         ? (record.entity.clinicianUserId ?? this.context.actor.id)
         : data.clinicianUserId;
+    // Never copy clinical return reason/notes into the calendar Appointment, which reception reads.
     const appointment = this.agenda.create({
       patientId: patient.id,
       patientName: patient.fullName,
       startsAt: data.startsAt,
       durationMinutes: data.durationMinutes,
-      reason: `Retorno: ${record.entity.reason}`.slice(0, 300),
-      notes: data.notes ?? record.entity.notes,
+      reason: "Retorno",
+      notes: data.notes ?? "",
       ...(clinicianUserId ? { clinicianUserId } : {}),
       ...(data.serviceId !== undefined ? { serviceId: data.serviceId } : {}),
       ...(data.locationId !== undefined ? { locationId: data.locationId } : {}),
@@ -326,6 +364,26 @@ export class NativeReturnRequests {
     this.context.expected(record.entity.updatedAt, data.expectedUpdatedAt);
     if (view.effectiveStatus === "cancelled" || view.effectiveStatus === "completed") {
       throw new AppError("Esta solicitação de retorno já foi concluída ou cancelada.", 409);
+    }
+    if (view.appointmentLinkState === "in_progress") {
+      throw new AppError(
+        "Não é possível cancelar uma solicitação de retorno com atendimento em andamento.",
+        409,
+      );
+    }
+    if (view.appointmentLinkState === "scheduled" && record.entity.appointmentId) {
+      const linkedAppointment = this.context.find("appointment", record.entity.appointmentId);
+      if (
+        linkedAppointment &&
+        !linkedAppointment.deleted &&
+        linkedAppointment.entity.patientId === record.entity.patientId &&
+        linkedAppointment.entity.status === "scheduled"
+      ) {
+        this.agenda.update(linkedAppointment.entity.id, {
+          status: "cancelled",
+          statusReason: "Retorno cancelado pela equipe clínica",
+        });
+      }
     }
     const now = this.context.now(record.entity.updatedAt);
     const updated: ReturnRequest = {

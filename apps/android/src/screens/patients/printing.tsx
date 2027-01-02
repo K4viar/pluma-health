@@ -20,6 +20,7 @@ import type {
   DeliverableDocumentType,
   RecordDocumentDeliveryInput,
 } from "@pluma/contracts/clinical/document-delivery";
+import type { DocumentIssueSnapshot } from "@pluma/contracts/clinical/document-issue";
 import type { Hub } from "../../hub";
 import type { Route, ScreenProps } from "../../navigation";
 import { Action, ActionRow, Badge, Field, Message, Screen, Section } from "../../ui";
@@ -279,25 +280,29 @@ function FormalPrintScreen({
           A emissão eletrônica precisa ser assinada pelo autor autorizado desta revisão.
         </Message>
       )}
-      {ready && source && source.issue && source.issue.mode !== "clinical_record" && (
-        <DocumentDeliverySection
-          hub={hub}
-          epoch={epoch}
-          canWrite={roleHasPermission(user.role, "clinical:write")}
-          patientId={patientId}
-          documentType={sourceKind}
-          documentId={id}
-          sourceHead={source.sourceHead}
-          issue={source.issue}
-          signedOriginal={current}
-          legacyDeliveredAt={source.deliveredAt}
-        />
-      )}
+      {ready &&
+        selected?.status !== "blocked" &&
+        source &&
+        source.issue &&
+        source.issue.mode !== "clinical_record" && (
+          <DocumentDeliverySection
+            hub={hub}
+            epoch={epoch}
+            canWrite={roleHasPermission(user.role, "clinical:write")}
+            patientId={patientId}
+            documentType={sourceKind}
+            documentId={id}
+            sourceHead={source.sourceHead}
+            issue={source.issue}
+            signedOriginal={current}
+            legacyDeliveredAt={source.deliveredAt}
+          />
+        )}
     </Screen>
   );
 }
 
-function DocumentDeliverySection({
+export function DocumentDeliverySection({
   hub,
   epoch,
   canWrite,
@@ -316,14 +321,14 @@ function DocumentDeliverySection({
   documentType: DeliverableDocumentType;
   documentId: string;
   sourceHead?: string | undefined;
-  issue: NonNullable<Awaited<ReturnType<typeof readSource>>["issue"]>;
+  issue: DocumentIssueSnapshot;
   signedOriginal?: PatientDocument | undefined;
   legacyDeliveredAt?: string | null | undefined;
 }) {
   const queryClient = useQueryClient();
   const mounted = useRef(false);
-  const confirmRequestIdRef = useRef<string | null>(null);
-  const withdrawRequestIdRef = useRef<string | null>(null);
+  const confirmRequestIdRef = useRef<{ key: string; id: string } | null>(null);
+  const withdrawRequestIdRef = useRef<{ key: string; id: string } | null>(null);
   const [note, setNote] = useState("");
   const [withdrawReason, setWithdrawReason] = useState("");
   const [withdrawing, setWithdrawing] = useState(false);
@@ -455,8 +460,20 @@ function DocumentDeliverySection({
                   loading={mutation.isPending}
                   disabled={mutation.isPending || withdrawReason.trim().length < 3}
                   onPress={() => {
-                    const requestId = withdrawRequestIdRef.current ?? hub.newRequestId();
-                    withdrawRequestIdRef.current = requestId;
+                    const trimmedReason = withdrawReason.trim();
+                    const intentKey = JSON.stringify({
+                      patientId,
+                      documentType,
+                      documentId,
+                      deliveryId: currentConfirmed.id,
+                      expectedUpdatedAt: currentConfirmed.updatedAt,
+                      reason: trimmedReason,
+                    });
+                    const requestId =
+                      withdrawRequestIdRef.current?.key === intentKey
+                        ? withdrawRequestIdRef.current.id
+                        : hub.newRequestId();
+                    withdrawRequestIdRef.current = { key: intentKey, id: requestId };
                     mutation.mutate({
                       action: "withdraw",
                       requestId,
@@ -465,7 +482,7 @@ function DocumentDeliverySection({
                       documentId,
                       deliveryId: currentConfirmed.id,
                       expectedUpdatedAt: currentConfirmed.updatedAt,
-                      reason: withdrawReason.trim(),
+                      reason: trimmedReason,
                     });
                   }}
                 />
@@ -503,8 +520,24 @@ function DocumentDeliverySection({
             loading={mutation.isPending}
             disabled={mutation.isPending}
             onPress={() => {
-              const requestId = confirmRequestIdRef.current ?? hub.newRequestId();
-              confirmRequestIdRef.current = requestId;
+              const trimmedNote = note.trim();
+              const intentKey = JSON.stringify({
+                patientId,
+                documentType,
+                documentId,
+                expectedSourceHead: sourceHead,
+                channel: issue.mode === "paper" ? "paper_handover" : "electronic_signed_original",
+                signedOriginalId: verifiedSigned?.id ?? null,
+                signedOriginalSha256: verifiedSigned?.signedPdf?.sha256 ?? null,
+                detachedId: verifiedSigned?.signedPdf?.detachedSignature?.id ?? null,
+                detachedSha256: verifiedSigned?.signedPdf?.detachedSignature?.sha256 ?? null,
+                note: trimmedNote,
+              });
+              const requestId =
+                confirmRequestIdRef.current?.key === intentKey
+                  ? confirmRequestIdRef.current.id
+                  : hub.newRequestId();
+              confirmRequestIdRef.current = { key: intentKey, id: requestId };
               const payload: RecordDocumentDeliveryInput =
                 issue.mode === "paper"
                   ? {
@@ -515,7 +548,7 @@ function DocumentDeliverySection({
                       documentId,
                       expectedSourceHead: sourceHead,
                       channel: "paper_handover",
-                      ...(note.trim() ? { note: note.trim() } : {}),
+                      ...(trimmedNote ? { note: trimmedNote } : {}),
                     }
                   : {
                       action: "confirm",
@@ -537,7 +570,7 @@ function DocumentDeliverySection({
                             }
                           : {}),
                       },
-                      ...(note.trim() ? { note: note.trim() } : {}),
+                      ...(trimmedNote ? { note: trimmedNote } : {}),
                     };
               mutation.mutate(payload);
             }}

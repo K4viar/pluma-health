@@ -253,15 +253,17 @@ export function ReturnRequestsPanel({
                           <FilePenLine size={14} aria-hidden="true" />
                           Revisar
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setCancelling(item)}
-                        >
-                          <XCircle size={14} aria-hidden="true" />
-                          Cancelar
-                        </Button>
+                        {item.appointmentLinkState !== "in_progress" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setCancelling(item)}
+                          >
+                            <XCircle size={14} aria-hidden="true" />
+                            Cancelar
+                          </Button>
+                        ) : null}
                       </>
                     ) : null}
                   </div>
@@ -273,7 +275,7 @@ export function ReturnRequestsPanel({
       ) : null}
 
       {canWrite && creating && patientId ? (
-        <CreateReturnRequestDialog
+        <ReturnRequestFormDialog
           key={`create:${patientId}:${consultationId ?? ""}`}
           patientId={patientId}
           patientName={patientName ?? "Paciente"}
@@ -290,7 +292,7 @@ export function ReturnRequestsPanel({
       ) : null}
 
       {canWrite && editing ? (
-        <EditReturnRequestDialog
+        <ReturnRequestFormDialog
           key={`edit:${editing.id}:${editing.updatedAt}`}
           item={editing}
           scopeKey={scopeKey}
@@ -337,7 +339,8 @@ export function ReturnRequestsPanel({
   );
 }
 
-function CreateReturnRequestDialog({
+function ReturnRequestFormDialog({
+  item,
   patientId,
   patientName,
   consultationId,
@@ -346,40 +349,63 @@ function CreateReturnRequestDialog({
   onClose,
   onSaved,
 }: {
-  patientId: string;
-  patientName: string;
-  consultationId: string | null;
+  item?: ReturnRequestView;
+  patientId?: string;
+  patientName?: string;
+  consultationId?: string | null;
   scopeKey: string;
   isContextCurrent: (epoch: number | null, expectedScope: string) => boolean;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [reason, setReason] = useState("");
-  const [targetDate, setTargetDate] = useState("");
-  const [windowDays, setWindowDays] = useState("");
-  const [notes, setNotes] = useState("");
-  const [requestId] = useState(() => crypto.randomUUID());
+  const [reason, setReason] = useState(item?.reason ?? "");
+  const [targetDate, setTargetDate] = useState(item?.targetDate ?? "");
+  const [windowDays, setWindowDays] = useState(item?.windowDays ? String(item.windowDays) : "");
+  const [notes, setNotes] = useState(item?.notes ?? "");
+  const requestIdRef = useRef<{ key: string; id: string } | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
       const epoch = clientRuntime.http.accessEpoch();
       if (!isContextCurrent(epoch, scopeKey)) {
-        throw new Error("O contexto do prontuário mudou. Reabra o formulário.");
+        throw new Error(
+          item
+            ? "O contexto do prontuário mudou. Atualize antes de salvar."
+            : "O contexto do prontuário mudou. Reabra o formulário.",
+        );
       }
       const parsedDays = windowDays.trim() ? Number(windowDays.trim()) : null;
-      const result = await createReturnRequest({
-        requestId,
-        patientId,
-        consultationId,
+      const body = {
         reason: reason.trim(),
         notes: notes.trim(),
         targetDate: targetDate.trim() || null,
         windowDays: parsedDays,
-      });
+      };
+      const intentKey = JSON.stringify(
+        item
+          ? { op: "update", id: item.id, expectedUpdatedAt: item.updatedAt, ...body }
+          : { op: "create", patientId, consultationId: consultationId ?? null, ...body },
+      );
+      const requestId =
+        requestIdRef.current?.key === intentKey ? requestIdRef.current.id : crypto.randomUUID();
+      requestIdRef.current = { key: intentKey, id: requestId };
+      const result = item
+        ? await updateReturnRequest(item.id, {
+            requestId,
+            expectedUpdatedAt: item.updatedAt,
+            ...body,
+          })
+        : await createReturnRequest({
+            requestId,
+            patientId: patientId!,
+            consultationId: consultationId ?? null,
+            ...body,
+          });
       return { result, stale: !isContextCurrent(epoch, scopeKey) };
     },
     onSuccess: async ({ stale }) => {
       if (stale) return;
+      requestIdRef.current = null;
       await onSaved();
     },
   });
@@ -392,8 +418,12 @@ function CreateReturnRequestDialog({
   return (
     <Dialog
       open
-      title="Solicitar retorno clínico"
-      description={patientName}
+      title={item ? "Revisar solicitação de retorno" : "Solicitar retorno clínico"}
+      description={
+        item
+          ? `${item.patientName} · Nasc. ${formatDate(item.patientDateOfBirth)} · CPF ${item.patientCpfMasked}`
+          : (patientName ?? "Paciente")
+      }
       onClose={() => {
         if (!mutation.isPending) onClose();
       }}
@@ -449,119 +479,7 @@ function CreateReturnRequestDialog({
             disabled={!valid || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
-            {mutation.isPending ? "Salvando…" : "Registrar solicitação"}
-          </Button>
-        </div>
-      </fieldset>
-    </Dialog>
-  );
-}
-
-function EditReturnRequestDialog({
-  item,
-  scopeKey,
-  isContextCurrent,
-  onClose,
-  onSaved,
-}: {
-  item: ReturnRequestView;
-  scopeKey: string;
-  isContextCurrent: (epoch: number | null, expectedScope: string) => boolean;
-  onClose: () => void;
-  onSaved: () => Promise<void>;
-}) {
-  const [reason, setReason] = useState(item.reason);
-  const [targetDate, setTargetDate] = useState(item.targetDate ?? "");
-  const [windowDays, setWindowDays] = useState(item.windowDays ? String(item.windowDays) : "");
-  const [notes, setNotes] = useState(item.notes);
-  const [requestId] = useState(() => crypto.randomUUID());
-
-  const mutation = useMutation({
-    mutationFn: async () => {
-      const epoch = clientRuntime.http.accessEpoch();
-      if (!isContextCurrent(epoch, scopeKey)) {
-        throw new Error("O contexto do prontuário mudou. Atualize antes de salvar.");
-      }
-      const parsedDays = windowDays.trim() ? Number(windowDays.trim()) : null;
-      const result = await updateReturnRequest(item.id, {
-        requestId,
-        expectedUpdatedAt: item.updatedAt,
-        reason: reason.trim(),
-        notes: notes.trim(),
-        targetDate: targetDate.trim() || null,
-        windowDays: parsedDays,
-      });
-      return { result, stale: !isContextCurrent(epoch, scopeKey) };
-    },
-    onSuccess: async ({ stale }) => {
-      if (stale) return;
-      await onSaved();
-    },
-  });
-
-  const parsedDays = windowDays.trim() ? Number(windowDays.trim()) : null;
-  const daysValid =
-    parsedDays === null || (Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 730);
-  const valid = reason.trim().length >= 3 && daysValid;
-
-  return (
-    <Dialog
-      open
-      title="Revisar solicitação de retorno"
-      description={`${item.patientName} · Nasc. ${formatDate(item.patientDateOfBirth)} · CPF ${item.patientCpfMasked}`}
-      onClose={() => {
-        if (!mutation.isPending) onClose();
-      }}
-    >
-      <fieldset className="grid gap-3 p-5" disabled={mutation.isPending}>
-        <Field label="Motivo clínico do retorno">
-          <Input
-            data-dialog-initial-focus
-            value={reason}
-            maxLength={500}
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Data-alvo (opcional)">
-            <Input
-              type="date"
-              value={targetDate}
-              onChange={(event) => setTargetDate(event.target.value)}
-            />
-          </Field>
-          <Field label="Prazo em dias (opcional)">
-            <Input
-              type="number"
-              min={1}
-              max={730}
-              value={windowDays}
-              onChange={(event) => setWindowDays(event.target.value)}
-            />
-          </Field>
-        </div>
-        <Field label="Orientações operacionais (opcional)">
-          <Textarea
-            value={notes}
-            maxLength={1000}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </Field>
-        {mutation.error ? (
-          <p role="alert" className="text-sm text-clinical-danger-ink">
-            {mutation.error.message}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button
-            type="button"
-            disabled={!valid || mutation.isPending}
-            onClick={() => mutation.mutate()}
-          >
-            {mutation.isPending ? "Salvando…" : "Salvar revisão"}
+            {mutation.isPending ? "Salvando…" : item ? "Salvar revisão" : "Registrar solicitação"}
           </Button>
         </div>
       </fieldset>
@@ -586,7 +504,7 @@ function ScheduleReturnDialog({
     item.targetDate ? `${item.targetDate}T09:00` : localDateTimeInput(nextReturnStartAt()),
   );
   const [duration, setDuration] = useState(30);
-  const [requestId] = useState(() => crypto.randomUUID());
+  const requestIdRef = useRef<{ key: string; id: string } | null>(null);
   const parsedStart = parseAppointmentStart(startsAt);
   const review = useScheduleReview(
     {
@@ -594,7 +512,7 @@ function ScheduleReturnDialog({
       durationMinutes: duration,
       ...(item.clinicianUserId ? { clinicianUserId: item.clinicianUserId } : {}),
     },
-    Boolean(parsedStart && duration >= 10 && duration <= 240),
+    Boolean(parsedStart && duration >= 5 && duration <= 480),
   );
 
   const mutation = useMutation({
@@ -603,10 +521,22 @@ function ScheduleReturnDialog({
       if (!isContextCurrent(epoch, scopeKey)) {
         throw new Error("O contexto do prontuário mudou. Atualize antes de agendar.");
       }
+      const startsAtIso = input.startsAt.toISOString();
+      const intentKey = JSON.stringify({
+        id: item.id,
+        expectedUpdatedAt: item.updatedAt,
+        startsAt: startsAtIso,
+        durationMinutes: duration,
+        clinicianUserId: item.clinicianUserId ?? null,
+        conflictReview: input.conflictReview ?? null,
+      });
+      const requestId =
+        requestIdRef.current?.key === intentKey ? requestIdRef.current.id : crypto.randomUUID();
+      requestIdRef.current = { key: intentKey, id: requestId };
       const result = await scheduleReturnRequest(item.id, {
         requestId,
         expectedUpdatedAt: item.updatedAt,
-        startsAt: input.startsAt.toISOString(),
+        startsAt: startsAtIso,
         durationMinutes: duration,
         ...(item.clinicianUserId ? { clinicianUserId: item.clinicianUserId } : {}),
         ...(input.conflictReview ? { conflictReview: input.conflictReview } : {}),
@@ -615,6 +545,7 @@ function ScheduleReturnDialog({
     },
     onSuccess: async ({ stale }) => {
       if (stale) return;
+      requestIdRef.current = null;
       await onSaved();
     },
   });
@@ -637,8 +568,8 @@ function ScheduleReturnDialog({
           <Field label="Duração em minutos">
             <Input
               type="number"
-              min={10}
-              max={240}
+              min={5}
+              max={480}
               step={5}
               value={duration}
               onChange={(event) => setDuration(Number(event.target.value))}
@@ -662,7 +593,7 @@ function ScheduleReturnDialog({
           <Button
             type="button"
             disabled={
-              !parsedStart || duration < 10 || duration > 240 || !review.ready || mutation.isPending
+              !parsedStart || duration < 5 || duration > 480 || !review.ready || mutation.isPending
             }
             onClick={() => {
               if (parsedStart) {
@@ -695,7 +626,7 @@ function CancelReturnRequestDialog({
   onSaved: () => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
-  const [requestId] = useState(() => crypto.randomUUID());
+  const requestIdRef = useRef<{ key: string; id: string } | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -703,15 +634,25 @@ function CancelReturnRequestDialog({
       if (!isContextCurrent(epoch, scopeKey)) {
         throw new Error("O contexto do prontuário mudou. Atualize antes de cancelar.");
       }
+      const trimmedReason = reason.trim();
+      const intentKey = JSON.stringify({
+        id: item.id,
+        expectedUpdatedAt: item.updatedAt,
+        reason: trimmedReason,
+      });
+      const requestId =
+        requestIdRef.current?.key === intentKey ? requestIdRef.current.id : crypto.randomUUID();
+      requestIdRef.current = { key: intentKey, id: requestId };
       const result = await cancelReturnRequest(item.id, {
         requestId,
         expectedUpdatedAt: item.updatedAt,
-        reason: reason.trim(),
+        reason: trimmedReason,
       });
       return { result, stale: !isContextCurrent(epoch, scopeKey) };
     },
     onSuccess: async ({ stale }) => {
       if (stale) return;
+      requestIdRef.current = null;
       await onSaved();
     },
   });
@@ -727,7 +668,9 @@ function CancelReturnRequestDialog({
     >
       <fieldset className="grid gap-3 p-5" disabled={mutation.isPending}>
         <p className="text-sm text-clinical-muted">
-          O registro anterior é preservado no histórico clínico.
+          {item.appointmentLinkState === "scheduled"
+            ? "O registro anterior é preservado no histórico clínico e o agendamento vinculado na agenda também será cancelado."
+            : "O registro anterior é preservado no histórico clínico."}
         </p>
         <Field label="Motivo do cancelamento">
           <Input

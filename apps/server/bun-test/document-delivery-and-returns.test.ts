@@ -23,10 +23,19 @@ import { clinicalSigningCompleted } from "@pluma/contracts/patient-document";
 import { serverWebSocketMessageSchema } from "@pluma/contracts/ws";
 import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
 import { prepareClinicalRecord } from "@pluma/clinical-facts/record";
+import { getClinicalRecord } from "@pluma/projections/record";
+import { validateNativeVaultOnOpen } from "@pluma/projections/integrity";
 import { nativeVaultReducer } from "@pluma/projections/system-audit";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { syntheticSerproCms } from "../../../packages/vault-crypto/bun-test/fixtures/serpro-detached";
 import { WebSocket } from "ws";
+import {
+  attestSyntheticPatient,
+  confirmWithWarnings,
+  prepareSyntheticDocument,
+  requireReviewableDocument,
+  syntheticPrescriptionContent,
+} from "../../../quality/fixtures/document-review";
 import { createNativeHttpFixture, issueWebSocketProtocol, readJson } from "./native-http-helpers";
 import {
   configureSigningProfessional,
@@ -1127,4 +1136,525 @@ test("structured return requests stay independent from narrative plan, handle sc
       (m.event.entityType === "returnRequest" || m.event.entityType === "documentDelivery"),
   );
   expect(leakedToReception).toEqual([]);
+});
+
+test("return requests prevent PHI leakage to reception, enforce role boundaries, guard appointment reassignment/lifecycle, and block delivery of safety-blocked prescriptions or tampered graph facts", async () => {
+  const api = await createNativeHttpFixture();
+  fixtures.push(api);
+  const clinician = await api.createUserSession("clinician", {
+    name: "Dra. Segurança Retorno",
+    email: "clinica-seg@example.invalid",
+    password: "SYNTHETIC_CLINICIAN_PASSWORD_S1",
+  });
+  const reception = await api.createUserSession("reception", {
+    name: "Recepção Segurança",
+    email: "recepcao-seg@example.invalid",
+    password: "SYNTHETIC_RECEPTION_PASSWORD_S1",
+  });
+  const viewer = await api.createUserSession("viewer", {
+    name: "Leitor Segurança",
+    email: "leitor-seg@example.invalid",
+    password: "SYNTHETIC_VIEWER_PASSWORD_S1",
+  });
+
+  const patientA = (
+    await api.read(
+      Schema.Struct({ patient: NativePatientSchema }),
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Principal Sintético",
+          dateOfBirth: "1982-04-10",
+          sexGender: "female",
+          documentId: syntheticCpf(90),
+          phone: "(11) 94444-1234",
+          email: "principal@example.invalid",
+          address: "Rua A, 100",
+          notes: "",
+        },
+      },
+      clinician.cookie,
+    )
+  ).patient;
+  const patientB = (
+    await api.read(
+      Schema.Struct({ patient: NativePatientSchema }),
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Secundário Sintético",
+          dateOfBirth: "1988-05-12",
+          sexGender: "male",
+          documentId: syntheticCpf(91),
+          phone: "(11) 95555-1234",
+          email: "sec@example.invalid",
+          address: "Rua B, 50",
+          notes: "",
+        },
+      },
+      clinician.cookie,
+    )
+  ).patient;
+
+  // 1. Schedule a return with sensitive clinical reason + notes; reception MUST NOT see them
+  const sensitiveReason = "Suspeita de neoplasia mamária BIRADS 4B";
+  const sensitiveNotes = "Trazer biópsia core e HIV sorologia";
+  const ret1 = (
+    await api.read(
+      returnRequestOutputSchema,
+      201,
+      "/api/return-requests",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        patientId: patientA.id,
+        reason: sensitiveReason,
+        notes: sensitiveNotes,
+      },
+      clinician.cookie,
+    )
+  ).returnRequest;
+
+  // Role gates: reception cannot read/write return requests or deliveries; viewer can read, cannot write
+  await api.expectStatus(403, "/api/return-requests", "GET", undefined, reception.cookie);
+  await api.expectStatus(
+    403,
+    "/api/return-requests",
+    "POST",
+    { patientId: patientA.id, reason: "Teste recepção" },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/return-requests/${ret1.id}`,
+    "PATCH",
+    { expectedUpdatedAt: ret1.updatedAt, reason: "Edição recepção" },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/return-requests/${ret1.id}/schedule`,
+    "POST",
+    {
+      expectedUpdatedAt: ret1.updatedAt,
+      startsAt: new Date(Date.now() + 8 * 24 * 3600_000).toISOString(),
+      durationMinutes: 30,
+    },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/return-requests/${ret1.id}/cancel`,
+    "POST",
+    { expectedUpdatedAt: ret1.updatedAt, reason: "Cancelamento recepção" },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/document-delivery?patientId=${patientA.id}`,
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  await api.expectStatus(200, "/api/return-requests", "GET", undefined, viewer.cookie);
+  await api.expectStatus(
+    403,
+    `/api/return-requests/${ret1.id}/cancel`,
+    "POST",
+    { expectedUpdatedAt: ret1.updatedAt, reason: "Cancelamento leitor" },
+    viewer.cookie,
+  );
+
+  const scheduleReqId = crypto.randomUUID();
+  const scheduleBody = {
+    requestId: scheduleReqId,
+    expectedUpdatedAt: ret1.updatedAt,
+    startsAt: new Date(Date.now() + 14 * 24 * 3600_000).toISOString(),
+    durationMinutes: 30,
+  };
+  const scheduled1 = await api.read(
+    scheduleReturnRequestOutputSchema,
+    200,
+    `/api/return-requests/${ret1.id}/schedule`,
+    "POST",
+    scheduleBody,
+    clinician.cookie,
+  );
+  expect(scheduled1.appointment.reason).toBe("Retorno");
+  expect(scheduled1.appointment.notes).toBe("");
+
+  const receptionAppointmentsText = await (
+    await api.send("/api/appointments", "GET", undefined, reception.cookie)
+  ).text();
+  expect(receptionAppointmentsText).not.toContain("BIRADS");
+  expect(receptionAppointmentsText).not.toContain("neoplasia");
+  expect(receptionAppointmentsText).not.toContain("biópsia");
+  expect(receptionAppointmentsText).not.toContain("HIV");
+
+  const receptionQueueText = await (
+    await api.send("/api/dashboard?view=queue", "GET", undefined, reception.cookie)
+  ).text();
+  expect(receptionQueueText).not.toContain("BIRADS");
+  expect(receptionQueueText).not.toContain("neoplasia");
+
+  // 2. Reassigning linked appointment to another patient is blocked with neutral message
+  const reassignRes = await api.send(
+    `/api/appointments/${scheduled1.appointment.id}`,
+    "PATCH",
+    { patientId: patientB.id, patientName: patientB.fullName },
+    reception.cookie,
+  );
+  expect(reassignRes.status).toBe(409);
+  const reassignBody = await reassignRes.text();
+  expect(reassignBody).not.toContain("BIRADS");
+  expect(reassignBody).not.toContain("neoplasia");
+
+  // 3. Appointment no_show, trash + replay (409, not 404), and restore
+  await api.expectStatus(
+    200,
+    `/api/appointments/${scheduled1.appointment.id}`,
+    "PATCH",
+    { status: "no_show", statusReason: "Paciente faltou" },
+    reception.cookie,
+  );
+  const afterNoShow = (
+    await api.read(
+      returnRequestListOutputSchema,
+      200,
+      `/api/return-requests?patientId=${patientA.id}`,
+      "GET",
+      undefined,
+      clinician.cookie,
+    )
+  ).returnRequests.find((r) => r.id === ret1.id)!;
+  expect(afterNoShow.effectiveStatus).toBe("requested");
+  expect(afterNoShow.appointmentLinkState).toBe("no_show");
+
+  // Restore status to scheduled, then trash the appointment
+  await api.expectStatus(
+    200,
+    `/api/appointments/${scheduled1.appointment.id}`,
+    "PATCH",
+    { status: "scheduled" },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    200,
+    `/api/appointments/${scheduled1.appointment.id}`,
+    "DELETE",
+    { reason: "Teste lixeira de agendamento" },
+    clinician.cookie,
+  );
+  const afterTrash = (
+    await api.read(
+      returnRequestListOutputSchema,
+      200,
+      `/api/return-requests?patientId=${patientA.id}`,
+      "GET",
+      undefined,
+      clinician.cookie,
+    )
+  ).returnRequests.find((r) => r.id === ret1.id)!;
+  expect(afterTrash.effectiveStatus).toBe("requested");
+  expect(afterTrash.appointmentLinkState).toBe("trashed");
+
+  // Replaying schedule requestId while linked appointment is trashed returns 409 (not 404)
+  await api.expectStatus(
+    409,
+    `/api/return-requests/${ret1.id}/schedule`,
+    "POST",
+    scheduleBody,
+    clinician.cookie,
+  );
+
+  // Restoring trashed appointment restores scheduled state
+  await api.expectStatus(
+    200,
+    "/api/trash/restore",
+    "POST",
+    { entityType: "appointment", entityId: scheduled1.appointment.id },
+    clinician.cookie,
+  );
+  const afterRestore = (
+    await api.read(
+      returnRequestListOutputSchema,
+      200,
+      `/api/return-requests?patientId=${patientA.id}`,
+      "GET",
+      undefined,
+      clinician.cookie,
+    )
+  ).returnRequests.find((r) => r.id === ret1.id)!;
+  expect(afterRestore.effectiveStatus).toBe("scheduled");
+  expect(afterRestore.appointmentLinkState).toBe("scheduled");
+
+  // 4. Cancelling a scheduled return request cancels its linked scheduled appointment too
+  await api.read(
+    returnRequestOutputSchema,
+    200,
+    `/api/return-requests/${ret1.id}/cancel`,
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: scheduled1.returnRequest.updatedAt,
+      reason: "Conduta encerrada na clínica",
+    },
+    clinician.cookie,
+  );
+  const apptsAfterCancel = await api.read(
+    Schema.Struct({
+      appointments: Schema.Array(
+        Schema.Struct({ id: Schema.String, status: Schema.String, statusReason: Schema.String }),
+      ),
+    }),
+    200,
+    "/api/appointments",
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  const cancelledLinkedAppt = apptsAfterCancel.appointments.find(
+    (a) => a.id === scheduled1.appointment.id,
+  );
+  expect(cancelledLinkedAppt?.status).toBe("cancelled");
+  expect(cancelledLinkedAppt?.statusReason).toBe("Retorno cancelado pela equipe clínica");
+
+  // 5. Cancelling a return request whose linked appointment is in_progress is rejected (409)
+  const retInProgress = (
+    await api.read(
+      returnRequestOutputSchema,
+      201,
+      "/api/return-requests",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        patientId: patientA.id,
+        reason: "Retorno em curso",
+      },
+      clinician.cookie,
+    )
+  ).returnRequest;
+  const scheduledInProgress = await api.read(
+    scheduleReturnRequestOutputSchema,
+    200,
+    `/api/return-requests/${retInProgress.id}/schedule`,
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: retInProgress.updatedAt,
+      startsAt: new Date(Date.now() + 2 * 3600_000).toISOString(),
+      durationMinutes: 30,
+    },
+    clinician.cookie,
+  );
+  const enc = await api.startConsultation(
+    { patientId: patientA.id, appointmentId: scheduledInProgress.appointment.id },
+    clinician.cookie,
+  );
+  await api.expectStatus(
+    409,
+    `/api/return-requests/${retInProgress.id}/cancel`,
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      expectedUpdatedAt: scheduledInProgress.returnRequest.updatedAt,
+      reason: "Tentativa durante consulta em andamento",
+    },
+    clinician.cookie,
+  );
+
+  // 6. Prescription blocked by newly added allergy cannot be confirmed delivered (409)
+  await configureSigningProfessional(api.send);
+  const rxReview = requireReviewableDocument(
+    await prepareSyntheticDocument(api.send, {
+      target: { operation: "create" },
+      editorScope: {
+        kind: "active",
+        patientId: patientA.id,
+        consultationId: enc.id,
+        expectedEncounterUpdatedAt: enc.updatedAt,
+        expectedDraftRevision: null,
+      },
+      mode: "paper",
+      identityCheck: await attestSyntheticPatient(api.send, patientA.id),
+      content: syntheticPrescriptionContent({
+        medications: [
+          {
+            medicationName: "Paracetamol",
+            dosage: "500 mg",
+            route: "oral",
+            frequency: "6/6h",
+            duration: "3 dias",
+            quantity: "1 caixa",
+          },
+        ],
+      }),
+    }),
+  );
+  const rxConfirmed = await confirmWithWarnings(api.send, rxReview, "Revisão sintética conferida");
+
+  // Add active allergy to Paracetamol -> deterministic Rx clinical safety gate now blocks delivery
+  await api.expectStatus(201, "/api/patient-safety", "POST", {
+    patientId: patientA.id,
+    category: "allergy",
+    label: "Paracetamol",
+  });
+  await api.expectStatus(409, "/api/document-delivery", "POST", {
+    action: "confirm",
+    requestId: crypto.randomUUID(),
+    patientId: patientA.id,
+    documentType: "prescription",
+    documentId: rxConfirmed.entity.id,
+    expectedSourceHead: rxConfirmed.sourceHead,
+    channel: "paper_handover",
+  });
+
+  // 7. Fact validator rejects forged actor name; vault graph integrity check rejects tampered documentDelivery & returnRequest
+  const clinicianActor = Schema.decodeUnknownSync(NativeActorSchema)(clinician.user);
+  const badDeliveryId = crypto.randomUUID();
+  const badNow = new Date().toISOString();
+  expect(() =>
+    prepareClinicalRecord(clinicianActor, {
+      kind: "documentDelivery",
+      entityId: badDeliveryId,
+      entity: {
+        id: badDeliveryId,
+        patientId: patientA.id,
+        patientDemographicsHead: patientA.revision.head,
+        documentType: "prescription",
+        documentId: rxConfirmed.entity.id,
+        sourceHead: rxConfirmed.sourceHead,
+        issueReviewDigest: "Y".repeat(43),
+        issueMode: "paper",
+        channel: "paper_handover",
+        status: "confirmed",
+        confirmedAt: badNow,
+        confirmedByUserId: clinicianActor.id,
+        confirmedByName: "Outro Médico Forjado",
+        signedOriginal: null,
+        note: "",
+        withdrawal: null,
+        createdAt: badNow,
+        updatedAt: badNow,
+      },
+      requestId: crypto.randomUUID(),
+      previous: null,
+      reason: "Teste nome forjado",
+      intent: null,
+      type: "DocumentDeliveryConfirmed.v1",
+    }),
+  ).toThrow();
+  await api.runtime.runPromise(
+    Effect.flatMap(VaultLifecycleService, (lifecycle) =>
+      lifecycle.withVault((vault) =>
+        Effect.sync(() => {
+          const rollbackSentinel = new Error("ROLLBACK_TAMPER_PROBE");
+          // 7a. Tampered documentDelivery (bogus sourceHead) rejected by vault graph validator
+          expect(() =>
+            vault.transaction(() => {
+              const cmd = prepareClinicalRecord(clinicianActor, {
+                kind: "documentDelivery",
+                entityId: badDeliveryId,
+                entity: {
+                  id: badDeliveryId,
+                  patientId: patientA.id,
+                  patientDemographicsHead: patientA.revision.head,
+                  documentType: "prescription",
+                  documentId: rxConfirmed.entity.id,
+                  sourceHead: "Z".repeat(43),
+                  issueReviewDigest: "Y".repeat(43),
+                  issueMode: "paper",
+                  channel: "paper_handover",
+                  status: "confirmed",
+                  confirmedAt: badNow,
+                  confirmedByUserId: clinicianActor.id,
+                  confirmedByName: clinicianActor.name,
+                  signedOriginal: null,
+                  note: "",
+                  withdrawal: null,
+                  createdAt: badNow,
+                  updatedAt: badNow,
+                },
+                requestId: crypto.randomUUID(),
+                previous: null,
+                reason: "Teste integridade entrega",
+                intent: null,
+                type: "DocumentDeliveryConfirmed.v1",
+              });
+              vault.append(cmd, nativeVaultReducer);
+              expect(() => validateNativeVaultOnOpen(vault)).toThrow(
+                /revisão documental do recibo de entrega/i,
+              );
+              throw rollbackSentinel;
+            }),
+          ).toThrow(rollbackSentinel);
+
+          // 7b. Tampered returnRequest pointing to another patient's appointment rejected by vault graph validator
+          const badReturnId = crypto.randomUUID();
+          expect(() =>
+            vault.transaction(() => {
+              const createdEntity = {
+                id: badReturnId,
+                patientId: patientB.id,
+                consultationId: null,
+                consultationSourceHead: null,
+                reason: "Retorno adulterado",
+                notes: "",
+                targetDate: null,
+                windowDays: null,
+                clinicianUserId: clinicianActor.id,
+                status: "requested" as const,
+                appointmentId: null,
+                cancelledAt: null,
+                cancelledByUserId: null,
+                cancellationReason: null,
+                createdByUserId: clinicianActor.id,
+                createdAt: badNow,
+                updatedAt: badNow,
+              };
+              const createdCmd = prepareClinicalRecord(clinicianActor, {
+                kind: "returnRequest",
+                entityId: badReturnId,
+                entity: createdEntity,
+                requestId: crypto.randomUUID(),
+                previous: null,
+                reason: "Teste integridade retorno (criação)",
+                intent: null,
+                type: "ReturnRequestCreated.v1",
+              });
+              vault.append(createdCmd, nativeVaultReducer);
+              const createdRecord = getClinicalRecord(vault, "returnRequest", badReturnId)!;
+              const nextNow = new Date(Date.parse(badNow) + 1000).toISOString();
+              const scheduledCmd = prepareClinicalRecord(clinicianActor, {
+                kind: "returnRequest",
+                entityId: badReturnId,
+                entity: {
+                  ...createdEntity,
+                  status: "scheduled",
+                  appointmentId: scheduledInProgress.appointment.id,
+                  updatedAt: nextNow,
+                },
+                requestId: crypto.randomUUID(),
+                previous: createdRecord,
+                reason: "Teste integridade retorno (agendamento cruzado)",
+                intent: null,
+                type: "ReturnRequestScheduled.v1",
+              });
+              vault.append(scheduledCmd, nativeVaultReducer);
+              expect(() => validateNativeVaultOnOpen(vault)).toThrow(
+                /Agendamento vinculado ao retorno é inválido/i,
+              );
+              throw rollbackSentinel;
+            }),
+          ).toThrow(rollbackSentinel);
+        }),
+      ),
+    ),
+  );
 });
