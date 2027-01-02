@@ -4,6 +4,7 @@ import {
   evaluateLeanEnvelope,
   type ClinicalEngineAdapter,
   type ClinicalEngineRuntime,
+  type ClinicalVerificationReport,
 } from "./lean/index";
 import type { LocalMedCalcMcpClient } from "./mcp/client";
 import { getCalculator, isEngineCalculatorId } from "./registry";
@@ -19,6 +20,7 @@ export interface CalculatorEvaluation {
   readonly calculatorId: string;
   readonly value: unknown;
   readonly engineRuntime: ClinicalEngineRuntime;
+  readonly verification: ClinicalVerificationReport;
   /** The chart writer supplies computedAt when it stamps the persisted result. */
   readonly engineStamp: Omit<EngineStamp, "computedAt">;
 }
@@ -95,6 +97,7 @@ export function calculateEffect(
       calculatorId: envelope.calculatorId,
       value: envelope.value,
       engineRuntime: envelope.engineRuntime,
+      verification: envelope.verification,
       engineStamp: {
         engine: "medcalc-lean",
         engineVersion: envelope.engineVersion,

@@ -1,5 +1,6 @@
 import type { PartialScoreCard } from "@pluma/contracts/medcalc/extraction";
 import { MedCalcCalculator } from "@pluma/contracts/medcalc/http";
+import { extractCanonicalEngineResult } from "@pluma/contracts/medcalc/score-trace";
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import { reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -13,11 +14,6 @@ import { calculatorEngine } from "../medcalc/engine";
 import { buildInput, compileScoreForm, removeBranch, type Draft } from "../medcalc/form";
 
 const readAnswers = Schema.decodeUnknownSync(Schema.Record(Schema.String, jsonValueSchema));
-const readResult = Schema.decodeUnknownSync(
-  Schema.Struct({
-    interpretation: Schema.Struct({ summary: Schema.NonEmptyString }),
-  }),
-);
 
 export function ScoreCompletion({
   card,
@@ -78,19 +74,16 @@ export function ScoreCompletion({
       if (!result.ok) throw new Error(result.reason);
       if (result.clinicalVersion !== card.calculatorVersion)
         throw new Error("A calculadora mudou. Gere uma nova proposta.");
-      const display = [result.value.score, result.value.totalScore, result.value.value].find(
-        (value): value is number | string => typeof value === "number" || typeof value === "string",
-      );
+      const canonical = extractCanonicalEngineResult(card.calculatorId, result.value);
+      if (!canonical)
+        throw new Error("O resultado retornado pelo motor clínico é inválido ou incompleto.");
+      const variantLabel = canonical.mode ?? canonical.protocol ?? canonical.variant;
       return {
-        display:
-          display === undefined
-            ? undefined
-            : [String(display), typeof result.value.unit === "string" ? result.value.unit : ""]
-                .filter(Boolean)
-                .join(" "),
+        display: canonical.display,
+        variantLabel,
         draft,
         fields: review.fields,
-        summary: readResult(result.value).interpretation.summary,
+        summary: canonical.interpretation,
       };
     },
   });
@@ -145,7 +138,10 @@ export function ScoreCompletion({
       )}
       {reviewed ? (
         <>
-          {reviewed.display && <Message>{reviewed.display}</Message>}
+          <Message strong>{reviewed.display}</Message>
+          {reviewed.variantLabel ? (
+            <Message muted>Variante: {reviewed.variantLabel}</Message>
+          ) : null}
           <Message>{reviewed.summary}</Message>
           <Action
             label="Confirmar aprovação do escore"
