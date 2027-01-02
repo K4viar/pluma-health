@@ -7,8 +7,12 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.PersistableBundle
 import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
@@ -42,10 +46,20 @@ object HubCookies : CookieJarContainer {
         val atStart = generation()
         val expected = request.header(header)
         if (expected != null && expected != atStart.toString()) throw IOException("Sessão encerrada.")
-        val capture = request.header("Sec-WebSocket-Protocol")?.startsWith("pluma-capture.") == true
+        val omitCookies = request.header("X-Pluma-Android-Omit-Cookies") == "1"
+        val capture =
+            omitCookies ||
+                request.header("Sec-WebSocket-Protocol")?.startsWith("pluma-capture.") == true
         requestGeneration.set(if (capture) -1L else atStart)
         return try {
-            chain.proceed(request.newBuilder().removeHeader(header).apply { if (capture) removeHeader("Cookie") }.build())
+            chain.proceed(
+                request
+                    .newBuilder()
+                    .removeHeader(header)
+                    .removeHeader("X-Pluma-Android-Omit-Cookies")
+                    .apply { if (capture) removeHeader("Cookie") }
+                    .build(),
+            )
         } finally {
             requestGeneration.remove()
         }
@@ -76,14 +90,101 @@ object CaptureLinks {
     @Synchronized fun take(): String? = pending.also { pending = null }
 }
 
-class HubPlatform(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+class HubPlatform(private val context: ReactApplicationContext) :
+    ReactContextBaseJavaModule(context), LifecycleEventListener {
     private val listener = object : BaseActivityEventListener() {
         override fun onNewIntent(intent: Intent) {
             if (context.hasActiveReactInstance()) context.emitDeviceEvent("plumaCaptureLink", null)
         }
     }
-    init { context.addActivityEventListener(listener) }
+    private val networkLock = Any()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val networkTracker = NetworkChangeTracker<Network>()
+
+    init {
+        context.addActivityEventListener(listener)
+        context.addLifecycleEventListener(this)
+    }
+
+    private fun transportsMask(caps: NetworkCapabilities): Int {
+        var mask = 0
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or 1
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or 2
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or 4
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or 8
+        return mask
+    }
+
+    private fun emitNetworkChanged() {
+        if (context.hasActiveReactInstance()) {
+            context.emitDeviceEvent("plumaNetworkChanged", null)
+        }
+    }
+
+    private fun startNetworkObserver() {
+        synchronized(networkLock) {
+            if (networkCallback != null) return
+            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
+            val initialNetwork = manager.activeNetwork
+            val initialTransports =
+                initialNetwork?.let(manager::getNetworkCapabilities)?.let(::transportsMask) ?: 0
+            networkTracker.reset(initialNetwork, initialTransports)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val transports = transportsMask(capabilities)
+                    val changed = synchronized(networkLock) {
+                        networkCallback === this &&
+                            networkTracker.onCapabilitiesChanged(network, transports)
+                    }
+                    if (changed) emitNetworkChanged()
+                }
+
+                override fun onLost(network: Network) {
+                    val changed = synchronized(networkLock) {
+                        networkCallback === this && networkTracker.onLost(network)
+                    }
+                    if (changed) emitNetworkChanged()
+                }
+            }
+            try {
+                manager.registerDefaultNetworkCallback(callback)
+                networkCallback = callback
+            } catch (_: Exception) {
+                networkCallback = null
+                networkTracker.reset()
+            }
+        }
+    }
+
+    private fun stopNetworkObserver() {
+        val callback = synchronized(networkLock) {
+            val current = networkCallback
+            networkCallback = null
+            networkTracker.reset()
+            current
+        } ?: return
+        try {
+            context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+        } catch (_: Exception) {
+            // Already unregistered or ConnectivityManager unavailable during teardown.
+        }
+    }
+
+    override fun onHostResume() {
+        startNetworkObserver()
+    }
+
+    override fun onHostPause() {
+        stopNetworkObserver()
+    }
+
+    override fun onHostDestroy() {
+        stopNetworkObserver()
+    }
+
     override fun invalidate() {
+        stopNetworkObserver()
+        context.removeLifecycleEventListener(this)
         context.removeActivityEventListener(listener)
         super.invalidate()
     }
@@ -97,9 +198,17 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getOrigin(): String = preferences.getString("origin", "") ?: ""
 
-    @ReactMethod
-    fun setConnection(origin: String, routesJson: String) {
-        preferences.edit().putString("origin", origin).putString("savedRoutes", routesJson).apply()
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getEnvironmentId(): String = preferences.getString("environmentId", "") ?: ""
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun setConnection(origin: String, routesJson: String, environmentId: String): Boolean {
+        preferences.edit()
+            .putString("origin", origin)
+            .putString("savedRoutes", routesJson)
+            .putString("environmentId", environmentId)
+            .apply()
+        return true
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)

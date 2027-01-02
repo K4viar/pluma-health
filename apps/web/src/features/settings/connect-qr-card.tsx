@@ -29,6 +29,7 @@ function buildConnectQr(input: {
   token: string | undefined;
   endpoints: readonly ConnectRoute[];
   label: string;
+  environmentId: string | undefined;
   preference: RouteOrderPreference;
 }) {
   let link = "";
@@ -38,6 +39,7 @@ function buildConnectQr(input: {
         token: input.token,
         endpoints: input.endpoints,
         label: input.label,
+        environmentId: input.environmentId,
       },
       input.preference,
     );
@@ -105,6 +107,7 @@ export function ConnectDeviceQrCard({
 
   const localOnly = environmentQuery.isSuccess && !envRoutes.length;
   const serverLabel = environmentQuery.data?.environment.label ?? "Pluma Health";
+  const environmentId = environmentQuery.data?.environment.environmentId;
 
   const qrResult = useMemo(() => {
     if (!envRoutes.length) return null;
@@ -113,9 +116,10 @@ export function ConnectDeviceQrCard({
       token: minted?.token,
       endpoints: envRoutes,
       label: serverLabel,
+      environmentId,
       preference,
     });
-  }, [canMintToken, envRoutes, serverLabel, minted, preference]);
+  }, [canMintToken, envRoutes, serverLabel, environmentId, minted, preference]);
 
   const copyLink = useMutation({
     mutationFn: async (payload: { kind: "link" | "token"; text: string }) => {

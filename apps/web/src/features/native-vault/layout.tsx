@@ -47,7 +47,7 @@ export function NativeVaultLayout() {
   );
   const opening = useIsMutating({ mutationKey: nativeKeys.unlock }) > 0;
   const status = useQuery({
-    enabled: !opening,
+    enabled: online && !opening,
     queryKey: nativeKeys.status,
     queryFn: ({ signal }) => nativeVault.status(signal),
     retry: false,

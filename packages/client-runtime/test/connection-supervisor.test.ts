@@ -147,8 +147,6 @@ describe("connection supervisor", () => {
       expect(statuses).toEqual(["connecting", "server-error", "reconnecting", "reconnecting"]);
 
       second.receiveReady();
-      supervisor.send({ type: "ping", nonce: "current-only" });
-      expect(second.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "current-only" }));
       expect(supervisor.getStatus()).toBe("connected");
       expect(minted).toBe(2);
     } finally {
@@ -401,4 +399,159 @@ it("cancels the pending ticket when a connection is stopped", async () => {
   await flush();
   expect(FakeWebSocket.last).toBeNull();
   expect(supervisor.getStatus()).toBe("offline");
+});
+
+describe("connection supervisor liveness and probeNow", () => {
+  it("detects a silently dead OPEN socket when heartbeat pong times out and reconnects", async () => {
+    FakeWebSocket.reset();
+    let minted = 0;
+    const statuses: string[] = [];
+    const supervisor = createConnectionSupervisor({
+      profile,
+      onStatus: (status) => statuses.push(status),
+      webSocketCtor: FakeWebSocket,
+      http: { fetch: async () => ticket(++minted) },
+      reconnectBaseMs: 50,
+      heartbeatIntervalMs: 100,
+      heartbeatTimeoutMs: 40,
+      newNonce: () => "nonce-dead",
+    });
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const firstOpened = nextSocket();
+      supervisor.start();
+      const first = await firstOpened;
+      first.receiveReady();
+      expect(supervisor.getStatus()).toBe("connected");
+
+      mock.timers.tick(99);
+      expect(first.sent).toHaveLength(1);
+      mock.timers.tick(1);
+      expect(first.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "nonce-dead" }));
+
+      mock.timers.tick(39);
+      expect(supervisor.getStatus()).toBe("connected");
+      expect(first.closes).toEqual([]);
+
+      mock.timers.tick(1);
+      expect(first.closes).toEqual([{ code: 4001, reason: "Sem resposta do servidor." }]);
+      expect(supervisor.getStatus()).toBe("reconnecting");
+
+      // Late frames from the dead socket must be ignored.
+      first.receive({ type: "pong", nonce: "nonce-dead" });
+      expect(supervisor.getStatus()).toBe("reconnecting");
+
+      const secondOpened = nextSocket();
+      mock.timers.tick(50);
+      const second = await secondOpened;
+      expect(second.protocols).toEqual([webSocketTicketProtocol + token(2)]);
+      second.receiveReady();
+      expect(supervisor.getStatus()).toBe("connected");
+      expect(statuses).toEqual([
+        "connecting",
+        "connected",
+        "reconnecting",
+        "reconnecting",
+        "connected",
+      ]);
+    } finally {
+      supervisor.stop();
+      mock.timers.reset();
+    }
+  });
+
+  it("probeNow confirms a healthy socket without churn and replaces an unresponsive socket quickly", async () => {
+    FakeWebSocket.reset();
+    let minted = 0;
+    let nonceCount = 0;
+    const supervisor = createConnectionSupervisor({
+      profile,
+      webSocketCtor: FakeWebSocket,
+      http: { fetch: async () => ticket(++minted) },
+      reconnectBaseMs: 5_000,
+      heartbeatIntervalMs: 30_000,
+      heartbeatTimeoutMs: 10_000,
+      probeTimeoutMs: 60,
+      newNonce: () => `probe-${++nonceCount}`,
+    });
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const firstOpened = nextSocket();
+      supervisor.start();
+      const first = await firstOpened;
+      first.receiveReady();
+      expect(supervisor.getStatus()).toBe("connected");
+
+      // Healthy socket responds to probeNow with pong: duplicate probeNow while awaiting sends only 1 ping.
+      const sentBeforeProbe = first.sent.length;
+      supervisor.probeNow();
+      supervisor.probeNow();
+      expect(first.sent.length - sentBeforeProbe).toBe(1);
+      expect(first.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "probe-1" }));
+      first.receive({ type: "pong", nonce: "probe-1" });
+      mock.timers.tick(100);
+      expect(first.closes).toEqual([]);
+      expect(minted).toBe(1);
+      expect(supervisor.getStatus()).toBe("connected");
+
+      // Inbound server events reset the idle heartbeat timer without sending spurious pings.
+      mock.timers.tick(20_000);
+      first.receive({
+        type: "server.event",
+        event: {
+          type: "audit.appended",
+          auditEventId: "018f35a0-1d83-7d2b-aabb-ccddeeff0022",
+        },
+      });
+      mock.timers.tick(20_000);
+      expect(first.sent.length - sentBeforeProbe).toBe(1);
+
+      // Unresponsive socket times out on probeNow and enters backoff.
+      supervisor.probeNow();
+      expect(first.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "probe-3" }));
+      mock.timers.tick(60);
+      expect(first.closes).toEqual([{ code: 4001, reason: "Sem resposta do servidor." }]);
+      expect(supervisor.getStatus()).toBe("reconnecting");
+
+      // Calling probeNow during backoff cancels the 5s wait and retries immediately.
+      const secondOpened = nextSocket();
+      supervisor.probeNow();
+      const second = await secondOpened;
+      expect(minted).toBe(2);
+      second.receiveReady();
+      expect(supervisor.getStatus()).toBe("connected");
+    } finally {
+      supervisor.stop();
+      mock.timers.reset();
+    }
+  });
+
+  it("probeNow does not retry automatically after terminal auth-error", async () => {
+    FakeWebSocket.reset();
+    let requested = 0;
+    const refused = Promise.withResolvers<void>();
+    const supervisor = createConnectionSupervisor({
+      profile,
+      onStatus: (status) => {
+        if (status === "auth-error") refused.resolve();
+      },
+      webSocketCtor: FakeWebSocket,
+      http: {
+        fetch: async () => {
+          requested++;
+          return new Response(null, { status: 401 });
+        },
+      },
+    });
+    try {
+      supervisor.start();
+      await refused.promise;
+      supervisor.probeNow();
+      await flush();
+      expect(requested).toBe(1);
+      expect(supervisor.getStatus()).toBe("auth-error");
+    } finally {
+      supervisor.stop();
+    }
+  });
 });

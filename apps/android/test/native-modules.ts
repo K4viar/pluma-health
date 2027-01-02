@@ -97,6 +97,10 @@ void mock.module("react-native", () => ({
       cancel: () => undefined,
     },
     PlumaHubPlatform: {
+      getOrigin: () => "",
+      getEnvironmentId: () => "",
+      getSavedRoutes: () => "",
+      setConnection: () => true,
       cookieEpoch: () => 0,
       newRequestId: () => crypto.randomUUID(),
     },

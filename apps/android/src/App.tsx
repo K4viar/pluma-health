@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   AppState,
   BackHandler,
@@ -24,6 +24,7 @@ import {
   resolveConnectionProfile,
   serializeSavedRoutes,
   type CaptureLink,
+  type ConnectionSupervisor,
   type RouteOrderPreference,
 } from "@pluma/client-runtime/connection";
 import { inactivityLockPhase } from "@pluma/client-runtime/session-lock";
@@ -60,7 +61,34 @@ async function revokeHubAccess(hub: Hub, scope: "session" | "vault") {
   }
 }
 
-async function readGate(hub: Hub): Promise<Gate> {
+const IDENTITY_MISMATCH_MESSAGE =
+  "Outro servidor Pluma Health respondeu neste endereço. Reconecte pelo QR Code da sua clínica.";
+
+async function readGate(hub: Hub, expectedEnvironmentId: string): Promise<Gate> {
+  const probed = await probeConnectRoutes(
+    [{ url: hub.origin, provider: classifyOriginProvider(hub.origin) }],
+    {
+      fetch,
+      requireHttps: true,
+      expectedEnvironmentId: expectedEnvironmentId || undefined,
+    },
+  );
+  if (!probed.active) {
+    const mismatched =
+      Boolean(expectedEnvironmentId) &&
+      probed.results.some(
+        (result) => result.environmentId && result.environmentId !== expectedEnvironmentId,
+      );
+    return {
+      kind: "offline",
+      message: mismatched
+        ? IDENTITY_MISMATCH_MESSAGE
+        : "O servidor não respondeu neste endereço. Verifique a conexão ou tente uma rota alternativa.",
+    };
+  }
+  if (!expectedEnvironmentId && probed.environmentId) {
+    saveConnection(hub.origin, loadSavedRoutes(), probed.environmentId);
+  }
   const status = await hub.vault.status();
   if (status.managed && status.state !== "unlocked")
     return {
@@ -96,13 +124,81 @@ function loadSavedRoutes(): ConnectRoute[] {
   return parseSavedRoutes(platform.getSavedRoutes?.());
 }
 
-function saveConnection(origin: string, routes: readonly ConnectRoute[]) {
-  savePlatformConnection(origin, serializeSavedRoutes(routes));
+function loadEnvironmentId(): string {
+  return platform.getEnvironmentId?.().trim() ?? "";
+}
+
+function saveConnection(origin: string, routes: readonly ConnectRoute[], environmentId: string) {
+  savePlatformConnection(origin, serializeSavedRoutes(routes), environmentId.trim());
 }
 
 function loadRoutePreference(): RouteOrderPreference {
   const raw = platform.getRoutePreference?.();
   return raw === "lan-first" || raw === "tailscale-first" ? raw : "auto";
+}
+
+async function probeVerifiedFallback(
+  candidates: readonly ConnectRoute[],
+  preference: RouteOrderPreference,
+  expectedEnvironmentId: string,
+): Promise<ConnectRoute | null> {
+  try {
+    const probed = await probeConnectRoutes(candidates, {
+      fetch,
+      requireHttps: true,
+      preference,
+      expectedEnvironmentId,
+    });
+    return probed.active;
+  } catch {
+    return null;
+  }
+}
+
+function hasEnvironmentMismatch(
+  results: readonly { readonly environmentId?: string | undefined }[],
+  expectedEnvironmentId: string | undefined,
+): boolean {
+  return (
+    Boolean(expectedEnvironmentId) &&
+    results.some((result) => result.environmentId && result.environmentId !== expectedEnvironmentId)
+  );
+}
+
+async function probeAndConsumeBundle(url: string, token?: string): Promise<void> {
+  // Probe status and consume the pairing token with credentials omitted so cookies
+  // from a previous clinic are never sent before switching hubs (and stay intact on failure).
+  const probeHub = makeHub(url, true);
+  try {
+    await probeHub.vault.status();
+    if (token) {
+      await probeHub.pairing.consumePairingToken({
+        token,
+        deviceName: "Pluma Health Android",
+      });
+    }
+  } finally {
+    probeHub.dispose();
+  }
+}
+
+async function connectVerifiedHub(address: string): Promise<{ hub: Hub; environmentId: string }> {
+  const probeHub = makeHub(address, true);
+  try {
+    const probed = await probeConnectRoutes(
+      [{ url: probeHub.origin, provider: classifyOriginProvider(probeHub.origin) }],
+      { fetch, requireHttps: true },
+    );
+    if (!probed.active || !probed.environmentId) {
+      throw new Error(
+        "Não foi possível confirmar a identidade do servidor Pluma Health neste endereço.",
+      );
+    }
+    await probeHub.vault.status();
+    return { hub: makeHub(probeHub.origin), environmentId: probed.environmentId };
+  } finally {
+    probeHub.dispose();
+  }
 }
 
 function Access({
@@ -114,7 +210,7 @@ function Access({
 }: {
   hub: Hub;
   disconnect: () => void;
-  switchOrigin: (nextOrigin: string) => void;
+  switchOrigin: (nextOrigin: string, nextEnvironmentId?: string) => void;
   openCapture: () => void;
   lastActiveRef: React.RefObject<number>;
 }) {
@@ -129,13 +225,17 @@ function Access({
   const getCapturing = useCallback(() => hub.isCapturing(), [hub]);
   const capturing = useSyncExternalStore(subscribeCapturing, getCapturing, getCapturing);
   const [lockWarning, setLockWarning] = useState(false);
+  const [failoverGeneration, setFailoverGeneration] = useState(0);
   const latest = useRef(0);
   const current = useRef(gate);
+  const supervisorRef = useRef<ConnectionSupervisor | null>(null);
+  const lastFailoverGenerationRef = useRef(-1);
   const refresh = useCallback(async () => {
     const sequence = ++latest.current;
     let next: Gate;
     try {
-      next = await readGate(hub);
+      const expectedEnvironmentId = loadEnvironmentId();
+      next = await readGate(hub, expectedEnvironmentId);
       if (sequence !== latest.current) return;
       if (hub.isCapturing()) {
         lastActiveRef.current = Date.now();
@@ -145,7 +245,7 @@ function Access({
         current.current = { kind: "checking" };
         setGate(current.current);
         await revokeHubAccess(hub, "session");
-        next = await readGate(hub);
+        next = await readGate(hub, expectedEnvironmentId);
       }
     } catch (error) {
       const unreachable =
@@ -178,6 +278,7 @@ function Access({
         : 0,
     );
     current.current = next;
+    if (next.kind === "ready") setFailoverGeneration((generation) => generation + 1);
     setLockWarning(
       next.kind === "ready" &&
         inactivityLockPhase({
@@ -254,6 +355,9 @@ function Access({
         setVisible(true);
         return;
       }
+      if (value.kind === "offline") {
+        setFailoverGeneration((generation) => generation + 1);
+      }
       void refresh();
     });
     return () => subscription.remove();
@@ -326,6 +430,11 @@ function Access({
     void (async () => {
       const environment = await hub.request("/api/environment", PlumaEnvironmentResponseSchema);
       if (cancelled) return;
+      const expectedEnvironmentId = loadEnvironmentId();
+      const verifiedEnvironmentId = environment.environment.environmentId;
+      if (expectedEnvironmentId && verifiedEnvironmentId !== expectedEnvironmentId) {
+        throw new Error(IDENTITY_MISMATCH_MESSAGE);
+      }
       const httpsRoutes = mobileConnectRoutes(
         environment.endpoints.map((endpoint) => ({
           url: endpoint.httpBaseUrl,
@@ -337,7 +446,13 @@ function Access({
         const existing = loadSavedRoutes().filter((route) =>
           httpsRoutes.some((endpoint) => endpoint.url === route.url),
         );
-        saveConnection(hub.origin, [...existing, ...httpsRoutes]);
+        saveConnection(
+          hub.origin,
+          [...existing, ...httpsRoutes],
+          expectedEnvironmentId || verifiedEnvironmentId,
+        );
+      } else if (!expectedEnvironmentId) {
+        saveConnection(hub.origin, loadSavedRoutes(), verifiedEnvironmentId);
       }
       const profile = resolveConnectionProfile({
         environment: environment.environment,
@@ -378,7 +493,11 @@ function Access({
           access.connectionChanged(status);
         },
       });
-      stop = () => supervisor.stop();
+      supervisorRef.current = supervisor;
+      stop = () => {
+        if (supervisorRef.current === supervisor) supervisorRef.current = null;
+        supervisor.stop();
+      };
       supervisor.start();
     })().catch((error) => {
       if (cancelled) return;
@@ -394,6 +513,18 @@ function Access({
       stop?.();
     };
   }, [identity, keepConnected, hub, refresh]);
+  useEffect(() => {
+    if (!keepConnected) return undefined;
+    const subscription = DeviceEventEmitter.addListener("plumaNetworkChanged", () => {
+      if (current.current.kind === "ready") {
+        supervisorRef.current?.probeNow();
+      } else if (current.current.kind === "offline") {
+        setFailoverGeneration((generation) => generation + 1);
+        void refresh();
+      }
+    });
+    return () => subscription.remove();
+  }, [keepConnected, refresh]);
   const leave = () => {
     ++latest.current;
     hub.invalidate();
@@ -406,9 +537,34 @@ function Access({
   };
   const failover = useSubmit();
   const savedRoutesRaw = useSavedRoutesRaw();
-  const fallbackRoutes = parseSavedRoutes(savedRoutesRaw).filter(
-    (route) => route.url !== hub.origin && route.url.startsWith("https://"),
+  const fallbackRoutes = useMemo(
+    () =>
+      parseSavedRoutes(savedRoutesRaw).filter(
+        (route) => route.url !== hub.origin && route.url.startsWith("https://"),
+      ),
+    [savedRoutesRaw, hub.origin],
   );
+  useEffect(() => {
+    if (!visible || gate.kind !== "offline") return undefined;
+    if (lastFailoverGenerationRef.current === failoverGeneration) return undefined;
+    const expectedEnvironmentId = loadEnvironmentId();
+    if (!expectedEnvironmentId || !fallbackRoutes.length) return undefined;
+    lastFailoverGenerationRef.current = failoverGeneration;
+    let cancelled = false;
+    void (async () => {
+      const nextRoute = await probeVerifiedFallback(
+        fallbackRoutes,
+        loadRoutePreference(),
+        expectedEnvironmentId,
+      );
+      if (!cancelled && current.current.kind === "offline" && nextRoute) {
+        switchOrigin(nextRoute.url, expectedEnvironmentId);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, gate.kind, failoverGeneration, fallbackRoutes, switchOrigin]);
   const props = { hub, refresh, disconnect: leave };
   let content;
   switch (gate.kind) {
@@ -475,17 +631,24 @@ function Access({
               activity="ping"
               onPress={() =>
                 void failover.run(async () => {
+                  const expectedEnvironmentId = loadEnvironmentId();
                   const probed = await probeConnectRoutes(fallbackRoutes, {
                     fetch,
                     requireHttps: true,
                     preference: loadRoutePreference(),
+                    expectedEnvironmentId: expectedEnvironmentId || undefined,
                   });
                   if (!probed.active) {
                     throw new Error(
-                      "Nenhuma rota alternativa respondeu. Confira o Wi-Fi da clínica ou o Tailscale.",
+                      hasEnvironmentMismatch(probed.results, expectedEnvironmentId || undefined)
+                        ? IDENTITY_MISMATCH_MESSAGE
+                        : "Nenhuma rota alternativa respondeu. Confira o Wi-Fi da clínica ou o Tailscale.",
                     );
                   }
-                  switchOrigin(probed.active.url);
+                  switchOrigin(
+                    probed.active.url,
+                    expectedEnvironmentId || probed.environmentId || undefined,
+                  );
                 })
               }
             />
@@ -571,33 +734,39 @@ function HubEntry() {
 
   const connectWithBundle = useCallback(
     async (bundle: ConnectBundle) => {
-      const { active } = await probeConnectRoutes(bundle.endpoints, { fetch, requireHttps: true });
-      if (!active)
+      const probed = await probeConnectRoutes(bundle.endpoints, {
+        fetch,
+        requireHttps: true,
+        expectedEnvironmentId: bundle.environmentId,
+      });
+      if (!probed.active || !probed.environmentId) {
         throw new Error(
-          "Nenhum endereço do QR respondeu. Confira o Wi-Fi da clínica ou a conexão com o Tailscale.",
+          hasEnvironmentMismatch(probed.results, bundle.environmentId)
+            ? "Outro servidor Pluma Health respondeu no endereço do QR Code. Gere um novo QR no servidor da sua clínica."
+            : "Nenhum endereço do QR respondeu. Confira o Wi-Fi da clínica ou a conexão com o Tailscale.",
         );
-      const next = makeHub(active.url);
-      try {
-        await next.vault.status();
-        if (bundle.token) {
-          await next.pairing.consumePairingToken({
-            token: bundle.token,
-            deviceName: "Pluma Health Android",
-          });
-        }
-      } catch (error) {
-        next.dispose();
-        throw error;
       }
+      await probeAndConsumeBundle(probed.active.url, bundle.token);
       hub?.dispose();
       platform.clearCookies();
-      saveConnection(next.origin, bundle.endpoints);
+      const next = makeHub(probed.active.url);
+      saveConnection(next.origin, bundle.endpoints, probed.environmentId);
       setPendingConnect(null);
       setAddress(next.origin);
       setHub(next);
     },
     [hub],
   );
+
+  const switchOrigin = useCallback((nextOrigin: string, nextEnvironmentId?: string) => {
+    const next = makeHub(nextOrigin);
+    setHub((previous) => {
+      previous?.dispose();
+      return next;
+    });
+    saveConnection(next.origin, loadSavedRoutes(), nextEnvironmentId ?? loadEnvironmentId());
+    setAddress(next.origin);
+  }, []);
 
   const stageLink = useCallback(
     (text: string, captureOnly = false) => {
@@ -717,13 +886,7 @@ function HubEntry() {
       <Access
         hub={hub}
         lastActiveRef={lastActiveRef}
-        switchOrigin={(nextOrigin) => {
-          const next = makeHub(nextOrigin);
-          hub.dispose();
-          saveConnection(next.origin, loadSavedRoutes());
-          setAddress(next.origin);
-          setHub(next);
-        }}
+        switchOrigin={switchOrigin}
         openCapture={() => {
           hub.invalidate();
           setAddress("");
@@ -733,7 +896,7 @@ function HubEntry() {
         disconnect={() => {
           hub.dispose();
           platform.clearCookies();
-          saveConnection("", []);
+          saveConnection("", [], "");
           setAddress("");
           setHub(null);
         }}
@@ -800,16 +963,12 @@ function HubEntry() {
           void submit.run(async () => {
             if (stageLink(address, captureEntry)) return;
             if (captureEntry) throw new Error("Cole o link HTTPS de captura gerado na consulta.");
-            const next = makeHub(address);
-            try {
-              await next.vault.status();
-            } catch (error) {
-              next.dispose();
-              throw error;
-            }
-            saveConnection(next.origin, [
-              { url: next.origin, provider: classifyOriginProvider(next.origin) },
-            ]);
+            const { hub: next, environmentId } = await connectVerifiedHub(address);
+            saveConnection(
+              next.origin,
+              [{ url: next.origin, provider: classifyOriginProvider(next.origin) }],
+              environmentId,
+            );
             setHub(next);
           })
         }

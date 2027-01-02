@@ -40,7 +40,8 @@ import {
 
 export const platform: {
   getOrigin(): string;
-  setConnection(origin: string, routesJson: string): void;
+  getEnvironmentId?(): string;
+  setConnection(origin: string, routesJson: string, environmentId: string): boolean | void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
   getSavedRoutes?(): string;
@@ -55,8 +56,8 @@ export const platform: {
 
 const connectionListeners = new Set<() => void>();
 
-export function savePlatformConnection(origin: string, routesJson: string) {
-  platform.setConnection(origin, routesJson);
+export function savePlatformConnection(origin: string, routesJson: string, environmentId: string) {
+  platform.setConnection(origin, routesJson, environmentId);
   for (const listener of connectionListeners) listener();
 }
 
@@ -155,6 +156,7 @@ export function makeHub(
     const headers = new Headers(init?.headers);
     headers.set("Origin", origin);
     headers.set("X-Pluma-Android-Cookie-Epoch", String(platform.cookieEpoch()));
+    if (captureOnly) headers.set("X-Pluma-Android-Omit-Cookies", "1");
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const upstream = init?.signal;

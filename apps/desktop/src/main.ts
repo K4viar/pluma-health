@@ -32,8 +32,10 @@ import {
 import { DesktopServerManager } from "./server-manager";
 import {
   fetchDesktopShutdownImpact,
-  formatHostCloseWarning,
-  shouldWarnOnHostClose,
+  formatUnknownHostCloseWarning,
+  resolveHostCloseWarning,
+  shouldGuardVoluntaryQuit,
+  type HostCloseWarning,
 } from "./shutdown-impact";
 import { downloadVerifiedInstaller, vidaasConnectInstaller } from "./vidaas-connect";
 import {
@@ -55,7 +57,10 @@ let remoteExecution: ReturnType<typeof registerDeviceExecution> | undefined;
 let mainWindow: BrowserWindow | null = null;
 let serverManager: DesktopServerManager | null = null;
 let serverOrigin = "";
+let isRemoteHost = false;
 let isQuitting = false;
+let closeConfirmed = false;
+let closingCheckInFlight = false;
 let relaunchRequested = false;
 let cleanupPromptOpen = false;
 let stopPromise: Promise<void> | null = null;
@@ -153,6 +158,7 @@ async function relaunchForCleanup(): Promise<void> {
       cancelId: 0,
     });
     if (response !== 1 || isQuitting) return;
+    closeConfirmed = true;
     app.relaunch({ args: ["--pluma-uninstall-cleanup"] });
     app.quit();
   } finally {
@@ -325,6 +331,26 @@ function loadMainWindow(window: BrowserWindow, targetUrl: string, trustedOrigin:
 function orderedDisplays() {
   const primary = screen.getPrimaryDisplay();
   return [primary, ...screen.getAllDisplays().filter(({ id }) => id !== primary.id)];
+}
+
+async function confirmHostCloseWarning(
+  window: BrowserWindow,
+  warning: HostCloseWarning,
+): Promise<boolean> {
+  if (window.isMinimized()) window.restore();
+  const options: MessageBoxOptions = {
+    type: "warning",
+    title: warning.title,
+    message: warning.message,
+    detail: warning.detail,
+    buttons: [warning.cancelLabel, warning.confirmLabel],
+    defaultId: 0,
+    cancelId: 0,
+  };
+  const { response } = window.isVisible()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
+  return response === 1 && !window.isDestroyed() && !isQuitting;
 }
 
 function createMainWindow(
@@ -506,8 +532,8 @@ function createMainWindow(
   window.on("moved", scheduleSave);
   window.on("maximize", scheduleSave);
   window.on("unmaximize", scheduleSave);
-  let closeConfirmed = false;
-  let closingCheckInFlight = false;
+  closeConfirmed = false;
+  closingCheckInFlight = false;
   window.on("close", (event) => {
     if (remote || !serverOrigin || isQuitting || closeConfirmed) {
       saveBounds();
@@ -518,31 +544,21 @@ function createMainWindow(
     closingCheckInFlight = true;
     void (async () => {
       try {
-        const impact = await fetchDesktopShutdownImpact(serverOrigin);
-        if (window.isDestroyed() || isQuitting) return;
-        if (impact && shouldWarnOnHostClose(impact)) {
-          const warning = formatHostCloseWarning(impact);
-          const { response } = await dialog.showMessageBox(window, {
-            type: "warning",
-            title: warning.title,
-            message: warning.message,
-            detail: warning.detail,
-            buttons: [warning.cancelLabel, warning.confirmLabel],
-            defaultId: 0,
-            cancelId: 0,
-          });
-          if (response !== 1 || window.isDestroyed() || isQuitting) return;
+        let warning: HostCloseWarning | null;
+        try {
+          const impact = await fetchDesktopShutdownImpact(serverOrigin);
+          warning = resolveHostCloseWarning(impact);
+        } catch (error) {
+          process.stderr.write(`Pluma Health: ${String(error)}\n`);
+          warning = formatUnknownHostCloseWarning();
         }
+        if (window.isDestroyed() || isQuitting) return;
+        if (warning && !(await confirmHostCloseWarning(window, warning))) return;
         closeConfirmed = true;
         saveBounds();
         window.close();
-      } catch (error) {
-        process.stderr.write(`Pluma Health: ${String(error)}\n`);
-        if (!window.isDestroyed() && !isQuitting) {
-          closeConfirmed = true;
-          saveBounds();
-          window.close();
-        }
+      } catch (dialogError) {
+        process.stderr.write(`Pluma Health: ${String(dialogError)}\n`);
       } finally {
         closingCheckInFlight = false;
       }
@@ -672,6 +688,7 @@ async function bootstrap(prepared: PreparedBootstrap): Promise<void> {
   Menu.setApplicationMenu(null);
   const { devWebUrl, userData } = prepared;
   if (prepared.remoteUrl) {
+    isRemoteHost = true;
     serverOrigin = prepared.remoteUrl;
     mainWindow = createMainWindow(
       serverOrigin,
@@ -685,6 +702,7 @@ async function bootstrap(prepared: PreparedBootstrap): Promise<void> {
   if (!prepared.serverReady) throw new Error("Servidor local não foi iniciado.");
   const ready = await prepared.serverReady;
   if (isQuitting) return;
+  isRemoteHost = false;
   serverOrigin = ready.origin;
 
   ipcMain.handle("pluma:get-host-info", () => ({
@@ -798,6 +816,19 @@ if (cleanupMode && customProfile) {
 
   app.on("before-quit", (event) => {
     if (stopCompleted) return;
+    if (
+      shouldGuardVoluntaryQuit({
+        isQuitting,
+        remote: isRemoteHost,
+        hasServerOrigin: Boolean(serverOrigin),
+        hasActiveWindow: Boolean(mainWindow && !mainWindow.isDestroyed()),
+        closeConfirmed,
+      })
+    ) {
+      event.preventDefault();
+      mainWindow?.close();
+      return;
+    }
     isQuitting = true;
     event.preventDefault();
     void stopEmbeddedServer().finally(() => {

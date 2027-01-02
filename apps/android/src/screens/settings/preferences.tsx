@@ -258,7 +258,13 @@ export function Pairing({ hub }: ScreenProps) {
         savedRoutes.length
           ? savedRoutes
           : [{ url: hub.origin, provider: "manual", label: "Servidor atual" }],
-        { fetch, requireHttps: true, preference, probeAll: true },
+        {
+          fetch,
+          requireHttps: true,
+          preference,
+          probeAll: true,
+          expectedEnvironmentId: platform.getEnvironmentId?.() || undefined,
+        },
       ),
     onSuccess: (result) => setProbeResults(result.results),
   });
@@ -332,10 +338,16 @@ export function Pairing({ hub }: ScreenProps) {
             const routes = r.connectRoutes?.length
               ? r.connectRoutes
               : [{ url: hub.origin, provider: "manual" as const }];
+            const environmentId = r.environmentId ?? (platform.getEnvironmentId?.() || undefined);
             try {
               setConnectLink(
                 encodeConnectLink(
-                  { token: r.token, endpoints: routes, label: "Pluma Health" },
+                  {
+                    token: r.token,
+                    endpoints: routes,
+                    label: "Pluma Health",
+                    environmentId,
+                  },
                   preference,
                 ),
               );

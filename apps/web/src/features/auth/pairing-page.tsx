@@ -1,12 +1,13 @@
 import { encodeConnectLink, parseConnectLink } from "@pluma/client-runtime/connection";
 import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CheckCircle2, KeyRound, Mic, Wifi } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SlidingIndicator } from "@pluma/ui";
 import { ActivityIcon, Button, Field, Input } from "../../components/ui/primitives";
 import { consumePairingToken } from "../../lib/api";
+import { getEnvironment } from "../../lib/api/settings";
 import { androidAppLink } from "../../lib/android-app-link";
 import { loadSavedRoutes, saveConnectRoutes } from "../../lib/saved-routes";
 import { AuthFrame } from "./auth-frame";
@@ -36,7 +37,21 @@ export function PairingPage() {
   const [linkError, setLinkError] = useState(() =>
     window.location.hash && !bundle ? "Gere um novo QR Code no servidor da clínica." : "",
   );
-  const routeOnlyConnected = Boolean(bundle && !bundle.token);
+  const environmentQuery = useQuery({
+    queryKey: ["pairing-environment", bundle?.environmentId ?? ""],
+    queryFn: () => getEnvironment(),
+    enabled: Boolean(bundle?.environmentId),
+    retry: false,
+  });
+  const environmentPending = Boolean(bundle?.environmentId && environmentQuery.isPending);
+  const environmentError = Boolean(bundle?.environmentId && environmentQuery.isError);
+  const environmentMismatch = Boolean(
+    bundle?.environmentId &&
+    environmentQuery.data &&
+    environmentQuery.data.environment.environmentId !== bundle.environmentId,
+  );
+  const identityBlocked = environmentPending || environmentError || environmentMismatch;
+  const routeOnlyConnected = Boolean(bundle && !bundle.token && !identityBlocked);
 
   useEffect(() => {
     if (window.location.hash || window.location.search) {
@@ -45,17 +60,26 @@ export function PairingPage() {
   }, []);
 
   const pairingMutation = useMutation({
-    mutationFn: () =>
-      consumePairingToken({
+    mutationFn: async () => {
+      if (bundle?.environmentId) {
+        const current = await getEnvironment();
+        if (current.environment.environmentId !== bundle.environmentId) {
+          throw new Error(
+            "Outro servidor Pluma Health respondeu neste endereço. Gere um novo QR Code no servidor da sua clínica.",
+          );
+        }
+      }
+      return consumePairingToken({
         token: token.trim(),
         deviceName: deviceName.trim() || undefined,
-      }),
+      });
+    },
     onSuccess: () => {
       if (bundle) setSavedRoutes(saveConnectRoutes(bundle.endpoints));
     },
   });
 
-  const isLinked = routeOnlyConnected || Boolean(pairingMutation.data);
+  const isLinked = !identityBlocked && (routeOnlyConnected || Boolean(pairingMutation.data));
 
   function applyPastedLink() {
     const parsed = parseConnectLink(linkPaste);
@@ -79,6 +103,37 @@ export function PairingPage() {
       title={isLinked ? "Servidor conectado" : "Conectar ao servidor"}
     >
       <div className="grid gap-4" data-testid="pairing-page">
+        {environmentMismatch ? (
+          <div
+            role="alert"
+            className="grid gap-2 rounded-md border border-clinical-danger/40 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+          >
+            <p className="font-medium">Outro servidor Pluma Health respondeu neste endereço.</p>
+            <p className="text-xs">
+              O QR Code pertence a outra instalação da clínica. Gere um novo QR Code no servidor
+              correto antes de vincular este dispositivo.
+            </p>
+          </div>
+        ) : environmentError ? (
+          <div
+            role="alert"
+            className="grid gap-2 rounded-md border border-clinical-danger/40 bg-clinical-danger-surface p-3 text-sm text-clinical-danger-ink"
+          >
+            <p>Não foi possível confirmar a identidade deste servidor antes de vincular.</p>
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => void environmentQuery.refetch()}
+              >
+                Tentar novamente
+              </Button>
+            </div>
+          </div>
+        ) : environmentPending ? (
+          <p className="text-xs text-clinical-muted">Confirmando identidade do servidor…</p>
+        ) : null}
         {bundle && /Android/iu.test(navigator.userAgent) && !pairingMutation.data ? (
           <a
             className="btn-primary inline-flex w-fit items-center rounded-md px-3 py-2"
@@ -234,7 +289,9 @@ export function PairingPage() {
                 ) : null}
                 <Button
                   type="submit"
-                  disabled={token.trim().length < 24 || pairingMutation.isPending}
+                  disabled={
+                    identityBlocked || token.trim().length < 24 || pairingMutation.isPending
+                  }
                 >
                   {pairingMutation.isPending ? (
                     <ActivityIcon kind="transfer" size={16} className="text-current" />
