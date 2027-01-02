@@ -337,7 +337,8 @@ async function confirmHostCloseWarning(
   window: BrowserWindow,
   warning: HostCloseWarning,
 ): Promise<boolean> {
-  const { response } = await dialog.showMessageBox(window, {
+  if (window.isMinimized()) window.restore();
+  const options: MessageBoxOptions = {
     type: "warning",
     title: warning.title,
     message: warning.message,
@@ -345,7 +346,10 @@ async function confirmHostCloseWarning(
     buttons: [warning.cancelLabel, warning.confirmLabel],
     defaultId: 0,
     cancelId: 0,
-  });
+  };
+  const { response } = window.isVisible()
+    ? await dialog.showMessageBox(window, options)
+    : await dialog.showMessageBox(options);
   return response === 1 && !window.isDestroyed() && !isQuitting;
 }
 
@@ -540,24 +544,21 @@ function createMainWindow(
     closingCheckInFlight = true;
     void (async () => {
       try {
-        const impact = await fetchDesktopShutdownImpact(serverOrigin);
+        let warning: HostCloseWarning | null;
+        try {
+          const impact = await fetchDesktopShutdownImpact(serverOrigin);
+          warning = resolveHostCloseWarning(impact);
+        } catch (error) {
+          process.stderr.write(`Pluma Health: ${String(error)}\n`);
+          warning = formatUnknownHostCloseWarning();
+        }
         if (window.isDestroyed() || isQuitting) return;
-        const warning = resolveHostCloseWarning(impact);
         if (warning && !(await confirmHostCloseWarning(window, warning))) return;
         closeConfirmed = true;
         saveBounds();
         window.close();
-      } catch (error) {
-        process.stderr.write(`Pluma Health: ${String(error)}\n`);
-        if (window.isDestroyed() || isQuitting) return;
-        try {
-          if (!(await confirmHostCloseWarning(window, formatUnknownHostCloseWarning()))) return;
-          closeConfirmed = true;
-          saveBounds();
-          window.close();
-        } catch (dialogError) {
-          process.stderr.write(`Pluma Health: ${String(dialogError)}\n`);
-        }
+      } catch (dialogError) {
+        process.stderr.write(`Pluma Health: ${String(dialogError)}\n`);
       } finally {
         closingCheckInFlight = false;
       }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   BackHandler,
@@ -155,11 +155,38 @@ async function probeVerifiedFallback(
   }
 }
 
+function hasEnvironmentMismatch(
+  results: readonly { readonly environmentId?: string | undefined }[],
+  expectedEnvironmentId: string | undefined,
+): boolean {
+  return (
+    Boolean(expectedEnvironmentId) &&
+    results.some((result) => result.environmentId && result.environmentId !== expectedEnvironmentId)
+  );
+}
+
+async function probeAndConsumeBundle(url: string, token?: string): Promise<void> {
+  // Probe status and consume the pairing token with credentials omitted so cookies
+  // from a previous clinic are never sent before switching hubs (and stay intact on failure).
+  const probeHub = makeHub(url, true);
+  try {
+    await probeHub.vault.status();
+    if (token) {
+      await probeHub.pairing.consumePairingToken({
+        token,
+        deviceName: "Pluma Health Android",
+      });
+    }
+  } finally {
+    probeHub.dispose();
+  }
+}
+
 async function connectVerifiedHub(address: string): Promise<{ hub: Hub; environmentId: string }> {
-  const next = makeHub(address);
+  const probeHub = makeHub(address, true);
   try {
     const probed = await probeConnectRoutes(
-      [{ url: next.origin, provider: classifyOriginProvider(next.origin) }],
+      [{ url: probeHub.origin, provider: classifyOriginProvider(probeHub.origin) }],
       { fetch, requireHttps: true },
     );
     if (!probed.active || !probed.environmentId) {
@@ -167,11 +194,10 @@ async function connectVerifiedHub(address: string): Promise<{ hub: Hub; environm
         "Não foi possível confirmar a identidade do servidor Pluma Health neste endereço.",
       );
     }
-    await next.vault.status();
-    return { hub: next, environmentId: probed.environmentId };
-  } catch (error) {
-    next.dispose();
-    throw error;
+    await probeHub.vault.status();
+    return { hub: makeHub(probeHub.origin), environmentId: probed.environmentId };
+  } finally {
+    probeHub.dispose();
   }
 }
 
@@ -184,7 +210,7 @@ function Access({
 }: {
   hub: Hub;
   disconnect: () => void;
-  switchOrigin: (nextOrigin: string) => void;
+  switchOrigin: (nextOrigin: string, nextEnvironmentId?: string) => void;
   openCapture: () => void;
   lastActiveRef: React.RefObject<number>;
 }) {
@@ -193,10 +219,11 @@ function Access({
   const [connected, setConnected] = useState(false);
   const [visible, setVisible] = useState(false);
   const [lockWarning, setLockWarning] = useState(false);
+  const [failoverGeneration, setFailoverGeneration] = useState(0);
   const latest = useRef(0);
   const current = useRef(gate);
   const supervisorRef = useRef<ConnectionSupervisor | null>(null);
-  const autoFailoverTriedRef = useRef(false);
+  const lastFailoverGenerationRef = useRef(-1);
   const refresh = useCallback(async () => {
     const sequence = ++latest.current;
     let next: Gate;
@@ -242,7 +269,7 @@ function Access({
         : 0,
     );
     current.current = next;
-    if (next.kind === "ready") autoFailoverTriedRef.current = false;
+    if (next.kind === "ready") setFailoverGeneration((generation) => generation + 1);
     setLockWarning(
       next.kind === "ready" &&
         inactivityLockPhase({
@@ -315,6 +342,9 @@ function Access({
       if (value.kind === "setup" || value.kind === "uninitialized") {
         setVisible(true);
         return;
+      }
+      if (value.kind === "offline") {
+        setFailoverGeneration((generation) => generation + 1);
       }
       void refresh();
     });
@@ -458,7 +488,7 @@ function Access({
       if (current.current.kind === "ready") {
         supervisorRef.current?.probeNow();
       } else if (current.current.kind === "offline") {
-        autoFailoverTriedRef.current = false;
+        setFailoverGeneration((generation) => generation + 1);
         void refresh();
       }
     });
@@ -476,32 +506,34 @@ function Access({
   };
   const failover = useSubmit();
   const savedRoutesRaw = useSavedRoutesRaw();
-  const fallbackRoutes = parseSavedRoutes(savedRoutesRaw).filter(
-    (route) => route.url !== hub.origin && route.url.startsWith("https://"),
+  const fallbackRoutes = useMemo(
+    () =>
+      parseSavedRoutes(savedRoutesRaw).filter(
+        (route) => route.url !== hub.origin && route.url.startsWith("https://"),
+      ),
+    [savedRoutesRaw, hub.origin],
   );
   useEffect(() => {
-    if (!visible || gate.kind !== "offline" || autoFailoverTriedRef.current) return undefined;
+    if (!visible || gate.kind !== "offline") return undefined;
+    if (lastFailoverGenerationRef.current === failoverGeneration) return undefined;
     const expectedEnvironmentId = loadEnvironmentId();
-    const candidates = parseSavedRoutes(savedRoutesRaw).filter(
-      (route) => route.url !== hub.origin && route.url.startsWith("https://"),
-    );
-    if (!expectedEnvironmentId || !candidates.length) return undefined;
-    autoFailoverTriedRef.current = true;
+    if (!expectedEnvironmentId || !fallbackRoutes.length) return undefined;
+    lastFailoverGenerationRef.current = failoverGeneration;
     let cancelled = false;
     void (async () => {
       const nextRoute = await probeVerifiedFallback(
-        candidates,
+        fallbackRoutes,
         loadRoutePreference(),
         expectedEnvironmentId,
       );
       if (!cancelled && current.current.kind === "offline" && nextRoute) {
-        switchOrigin(nextRoute.url);
+        switchOrigin(nextRoute.url, expectedEnvironmentId);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [visible, gate.kind, savedRoutesRaw, hub.origin, switchOrigin]);
+  }, [visible, gate.kind, failoverGeneration, fallbackRoutes, switchOrigin]);
   const props = { hub, refresh, disconnect: leave };
   let content;
   switch (gate.kind) {
@@ -576,22 +608,16 @@ function Access({
                     expectedEnvironmentId: expectedEnvironmentId || undefined,
                   });
                   if (!probed.active) {
-                    const mismatched =
-                      Boolean(expectedEnvironmentId) &&
-                      probed.results.some(
-                        (result) =>
-                          result.environmentId && result.environmentId !== expectedEnvironmentId,
-                      );
                     throw new Error(
-                      mismatched
+                      hasEnvironmentMismatch(probed.results, expectedEnvironmentId || undefined)
                         ? IDENTITY_MISMATCH_MESSAGE
                         : "Nenhuma rota alternativa respondeu. Confira o Wi-Fi da clínica ou o Tailscale.",
                     );
                   }
-                  if (!expectedEnvironmentId && probed.environmentId) {
-                    saveConnection(hub.origin, loadSavedRoutes(), probed.environmentId);
-                  }
-                  switchOrigin(probed.active.url);
+                  switchOrigin(
+                    probed.active.url,
+                    expectedEnvironmentId || probed.environmentId || undefined,
+                  );
                 })
               }
             />
@@ -677,32 +703,16 @@ function HubEntry() {
         expectedEnvironmentId: bundle.environmentId,
       });
       if (!probed.active || !probed.environmentId) {
-        const mismatched =
-          Boolean(bundle.environmentId) &&
-          probed.results.some(
-            (result) => result.environmentId && result.environmentId !== bundle.environmentId,
-          );
         throw new Error(
-          mismatched
+          hasEnvironmentMismatch(probed.results, bundle.environmentId)
             ? "Outro servidor Pluma Health respondeu no endereço do QR Code. Gere um novo QR no servidor da sua clínica."
             : "Nenhum endereço do QR respondeu. Confira o Wi-Fi da clínica ou a conexão com o Tailscale.",
         );
       }
-      const next = makeHub(probed.active.url);
-      try {
-        await next.vault.status();
-        if (bundle.token) {
-          await next.pairing.consumePairingToken({
-            token: bundle.token,
-            deviceName: "Pluma Health Android",
-          });
-        }
-      } catch (error) {
-        next.dispose();
-        throw error;
-      }
+      await probeAndConsumeBundle(probed.active.url, bundle.token);
       hub?.dispose();
       platform.clearCookies();
+      const next = makeHub(probed.active.url);
       saveConnection(next.origin, bundle.endpoints, probed.environmentId);
       setPendingConnect(null);
       setAddress(next.origin);
@@ -710,6 +720,16 @@ function HubEntry() {
     },
     [hub],
   );
+
+  const switchOrigin = useCallback((nextOrigin: string, nextEnvironmentId?: string) => {
+    const next = makeHub(nextOrigin);
+    setHub((previous) => {
+      previous?.dispose();
+      return next;
+    });
+    saveConnection(next.origin, loadSavedRoutes(), nextEnvironmentId ?? loadEnvironmentId());
+    setAddress(next.origin);
+  }, []);
 
   const stageLink = useCallback(
     (text: string, captureOnly = false) => {
@@ -829,13 +849,7 @@ function HubEntry() {
       <Access
         hub={hub}
         lastActiveRef={lastActiveRef}
-        switchOrigin={(nextOrigin) => {
-          const next = makeHub(nextOrigin);
-          hub.dispose();
-          saveConnection(next.origin, loadSavedRoutes(), loadEnvironmentId());
-          setAddress(next.origin);
-          setHub(next);
-        }}
+        switchOrigin={switchOrigin}
         openCapture={() => {
           hub.invalidate();
           setAddress("");

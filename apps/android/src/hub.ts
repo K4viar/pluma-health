@@ -41,7 +41,7 @@ import {
 export const platform: {
   getOrigin(): string;
   getEnvironmentId?(): string;
-  setConnection(origin: string, routesJson: string, environmentId: string): void;
+  setConnection(origin: string, routesJson: string, environmentId: string): boolean | void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
   getSavedRoutes?(): string;
@@ -149,6 +149,7 @@ export function makeHub(
     const headers = new Headers(init?.headers);
     headers.set("Origin", origin);
     headers.set("X-Pluma-Android-Cookie-Epoch", String(platform.cookieEpoch()));
+    if (captureOnly) headers.set("X-Pluma-Android-Omit-Cookies", "1");
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const upstream = init?.signal;

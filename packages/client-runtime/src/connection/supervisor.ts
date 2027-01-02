@@ -34,7 +34,6 @@ export type ServerRuntimeEvent =
 export interface ConnectionSupervisor {
   start(): void;
   stop(): void;
-  send(message: unknown): void;
   probeNow(): void;
   getStatus(): ConnectionStatus;
 }
@@ -603,11 +602,6 @@ export function createConnectionSupervisor(
     },
     stop() {
       dispatch({ kind: "stop" });
-    },
-    send(message) {
-      if (state.kind === "connected" && state.socket.readyState === WebSocketCtor.OPEN) {
-        state.socket.send(JSON.stringify(message));
-      }
     },
     probeNow() {
       dispatch({ kind: "probe_now", nonce: nextNonce(), request: new AbortController() });

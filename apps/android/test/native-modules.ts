@@ -46,7 +46,7 @@ void mock.module("react-native", () => ({
       getOrigin: () => "",
       getEnvironmentId: () => "",
       getSavedRoutes: () => "",
-      setConnection: () => undefined,
+      setConnection: () => true,
       cookieEpoch: () => 0,
       newRequestId: () => crypto.randomUUID(),
     },

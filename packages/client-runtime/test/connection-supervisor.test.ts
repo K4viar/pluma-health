@@ -147,8 +147,6 @@ describe("connection supervisor", () => {
       expect(statuses).toEqual(["connecting", "server-error", "reconnecting", "reconnecting"]);
 
       second.receiveReady();
-      supervisor.send({ type: "ping", nonce: "current-only" });
-      expect(second.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "current-only" }));
       expect(supervisor.getStatus()).toBe("connected");
       expect(minted).toBe(2);
     } finally {
@@ -484,8 +482,11 @@ describe("connection supervisor liveness and probeNow", () => {
       first.receiveReady();
       expect(supervisor.getStatus()).toBe("connected");
 
-      // Healthy socket responds to probeNow with pong: no close, no second ticket.
+      // Healthy socket responds to probeNow with pong: duplicate probeNow while awaiting sends only 1 ping.
+      const sentBeforeProbe = first.sent.length;
       supervisor.probeNow();
+      supervisor.probeNow();
+      expect(first.sent.length - sentBeforeProbe).toBe(1);
       expect(first.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "probe-1" }));
       first.receive({ type: "pong", nonce: "probe-1" });
       mock.timers.tick(100);
@@ -493,9 +494,21 @@ describe("connection supervisor liveness and probeNow", () => {
       expect(minted).toBe(1);
       expect(supervisor.getStatus()).toBe("connected");
 
+      // Inbound server events reset the idle heartbeat timer without sending spurious pings.
+      mock.timers.tick(20_000);
+      first.receive({
+        type: "server.event",
+        event: {
+          type: "audit.appended",
+          auditEventId: "018f35a0-1d83-7d2b-aabb-ccddeeff0022",
+        },
+      });
+      mock.timers.tick(20_000);
+      expect(first.sent.length - sentBeforeProbe).toBe(1);
+
       // Unresponsive socket times out on probeNow and enters backoff.
       supervisor.probeNow();
-      expect(first.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "probe-2" }));
+      expect(first.sent.at(-1)).toBe(JSON.stringify({ type: "ping", nonce: "probe-3" }));
       mock.timers.tick(60);
       expect(first.closes).toEqual([{ code: 4001, reason: "Sem resposta do servidor." }]);
       expect(supervisor.getStatus()).toBe("reconnecting");

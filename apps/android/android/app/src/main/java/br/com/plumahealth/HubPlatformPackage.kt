@@ -46,10 +46,20 @@ object HubCookies : CookieJarContainer {
         val atStart = generation()
         val expected = request.header(header)
         if (expected != null && expected != atStart.toString()) throw IOException("Sessão encerrada.")
-        val capture = request.header("Sec-WebSocket-Protocol")?.startsWith("pluma-capture.") == true
+        val omitCookies = request.header("X-Pluma-Android-Omit-Cookies") == "1"
+        val capture =
+            omitCookies ||
+                request.header("Sec-WebSocket-Protocol")?.startsWith("pluma-capture.") == true
         requestGeneration.set(if (capture) -1L else atStart)
         return try {
-            chain.proceed(request.newBuilder().removeHeader(header).apply { if (capture) removeHeader("Cookie") }.build())
+            chain.proceed(
+                request
+                    .newBuilder()
+                    .removeHeader(header)
+                    .removeHeader("X-Pluma-Android-Omit-Cookies")
+                    .apply { if (capture) removeHeader("Cookie") }
+                    .build(),
+            )
         } finally {
             requestGeneration.remove()
         }
@@ -89,9 +99,7 @@ class HubPlatform(private val context: ReactApplicationContext) :
     }
     private val networkLock = Any()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private var networkInitialized = false
-    private var activeNetwork: Network? = null
-    private var activeTransports = 0
+    private val networkTracker = NetworkChangeTracker<Network>()
 
     init {
         context.addActivityEventListener(listener)
@@ -117,38 +125,23 @@ class HubPlatform(private val context: ReactApplicationContext) :
         synchronized(networkLock) {
             if (networkCallback != null) return
             val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
-            networkInitialized = false
-            activeNetwork = null
-            activeTransports = 0
+            val initialNetwork = manager.activeNetwork
+            val initialTransports =
+                initialNetwork?.let(manager::getNetworkCapabilities)?.let(::transportsMask) ?: 0
+            networkTracker.reset(initialNetwork, initialTransports)
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     val transports = transportsMask(capabilities)
                     val changed = synchronized(networkLock) {
-                        if (networkCallback !== this) return@synchronized false
-                        if (!networkInitialized) {
-                            networkInitialized = true
-                            activeNetwork = network
-                            activeTransports = transports
-                            return@synchronized false
-                        }
-                        if (activeNetwork == network && activeTransports == transports) {
-                            return@synchronized false
-                        }
-                        activeNetwork = network
-                        activeTransports = transports
-                        true
+                        networkCallback === this &&
+                            networkTracker.onCapabilitiesChanged(network, transports)
                     }
                     if (changed) emitNetworkChanged()
                 }
 
                 override fun onLost(network: Network) {
                     val changed = synchronized(networkLock) {
-                        if (networkCallback !== this || !networkInitialized || activeNetwork != network) {
-                            return@synchronized false
-                        }
-                        activeNetwork = null
-                        activeTransports = 0
-                        true
+                        networkCallback === this && networkTracker.onLost(network)
                     }
                     if (changed) emitNetworkChanged()
                 }
@@ -158,6 +151,7 @@ class HubPlatform(private val context: ReactApplicationContext) :
                 networkCallback = callback
             } catch (_: Exception) {
                 networkCallback = null
+                networkTracker.reset()
             }
         }
     }
@@ -166,9 +160,7 @@ class HubPlatform(private val context: ReactApplicationContext) :
         val callback = synchronized(networkLock) {
             val current = networkCallback
             networkCallback = null
-            networkInitialized = false
-            activeNetwork = null
-            activeTransports = 0
+            networkTracker.reset()
             current
         } ?: return
         try {
@@ -209,13 +201,14 @@ class HubPlatform(private val context: ReactApplicationContext) :
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getEnvironmentId(): String = preferences.getString("environmentId", "") ?: ""
 
-    @ReactMethod
-    fun setConnection(origin: String, routesJson: String, environmentId: String) {
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun setConnection(origin: String, routesJson: String, environmentId: String): Boolean {
         preferences.edit()
             .putString("origin", origin)
             .putString("savedRoutes", routesJson)
             .putString("environmentId", environmentId)
             .apply()
+        return true
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)

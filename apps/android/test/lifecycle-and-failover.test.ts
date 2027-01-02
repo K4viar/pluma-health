@@ -358,3 +358,51 @@ test("Android reports a disconnected write once without resending it when the hu
     hub.dispose();
   }
 });
+
+test("Android captureOnly hub omits cookies and marks OkHttp omit header so pre-switch probes stay isolated", async () => {
+  const seen: Array<{
+    url: string;
+    credentials: RequestCredentials | undefined;
+    omitHeader: string | null;
+  }> = [];
+  const probeHub = makeHub("https://clinic-b.example.invalid", true, {
+    fetch: async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const headers = new Headers(init?.headers);
+      seen.push({
+        url,
+        credentials: init?.credentials,
+        omitHeader: headers.get("X-Pluma-Android-Omit-Cookies"),
+      });
+      if (url.endsWith("/api/pairing-tokens/consume")) {
+        return Response.json({
+          ok: true,
+          tokenId: crypto.randomUUID(),
+          message: "Token validado.",
+        });
+      }
+      return Response.json({ state: "restoring", vaultId: crypto.randomUUID() });
+    },
+  });
+  try {
+    await probeHub.vault.status();
+    await probeHub.pairing.consumePairingToken({
+      token: "pluma-" + "a".repeat(24),
+      deviceName: "Pluma Health Android",
+    });
+    expect(seen).toEqual([
+      {
+        url: "https://clinic-b.example.invalid/api/vault/status",
+        credentials: "omit",
+        omitHeader: "1",
+      },
+      {
+        url: "https://clinic-b.example.invalid/api/pairing-tokens/consume",
+        credentials: "omit",
+        omitHeader: "1",
+      },
+    ]);
+  } finally {
+    probeHub.dispose();
+  }
+});
