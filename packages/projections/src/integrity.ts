@@ -519,6 +519,65 @@ function referenceValidator(vault: Vault) {
           }
         }
       }
+      if (document.historicalExternalPdf) {
+        const meta = document.historicalExternalPdf;
+        if (
+          document.signedPdf ||
+          document.audioArchive ||
+          document.archiveGovernance ||
+          document.documentType !== "pdf" ||
+          document.mimeType !== "application/pdf" ||
+          document.contentBase64 !== "" ||
+          meta.verificationStatus !== "pending_external_verification" ||
+          info.digest !== Buffer.from(meta.sha256, "hex").toString("base64url")
+        )
+          throw new AppError("Metadados de PDF histórico externo inválidos no arquivo.", 400);
+        if (meta.reassociatedFrom) {
+          const source = getClinicalRecord(
+            vault,
+            "patientDocument",
+            meta.reassociatedFrom.documentId,
+          );
+          if (
+            !source ||
+            source.deleted ||
+            source.entity.patientId !== meta.reassociatedFrom.fromPatientId ||
+            source.entity.historicalExternalPdf?.sha256 !== meta.sha256 ||
+            source.entity.historicalExternalPdf.supersededBy?.documentId !== document.id ||
+            source.entity.historicalExternalPdf.supersededBy.toPatientId !== document.patientId
+          )
+            throw new AppError("Vínculo de origem da reassociação de PDF histórico inválido.", 400);
+        }
+        if (meta.supersededBy) {
+          const target = getClinicalRecord(vault, "patientDocument", meta.supersededBy.documentId);
+          if (
+            !target ||
+            target.deleted ||
+            target.entity.patientId !== meta.supersededBy.toPatientId ||
+            target.entity.historicalExternalPdf?.sha256 !== meta.sha256 ||
+            target.entity.historicalExternalPdf.reassociatedFrom?.documentId !== document.id ||
+            target.entity.historicalExternalPdf.reassociatedFrom.fromPatientId !==
+              document.patientId
+          )
+            throw new AppError(
+              "Vínculo de destino da reassociação de PDF histórico inválido.",
+              400,
+            );
+        }
+        const bytes = vault.readBlob(document.id);
+        try {
+          if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-")))
+            throw new AppError("PDF histórico externo sem assinatura de cabeçalho %PDF-.", 400);
+          validateDocumentPayload({
+            mimeType: document.mimeType,
+            sizeBytes: document.sizeBytes,
+            contentBase64: bytes.toString("base64"),
+          });
+        } finally {
+          bytes.fill(0);
+        }
+        return;
+      }
       if (document.audioArchive || document.archiveGovernance)
         throw new AppError("Metadados de áudio inesperados.", 400);
       const bytes = vault.readBlob(document.id);

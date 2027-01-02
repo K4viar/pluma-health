@@ -252,12 +252,34 @@ export class NativeClinicalRepository {
 
     try {
       for (const doc of archives) {
+        if (doc.historicalExternalPdf?.supersededBy) {
+          redactionReport.push({
+            section: `patientDocuments.${doc.id}`,
+            reason:
+              "PDF histórico externo reassociado para outro prontuário foi omitido desta exportação.",
+          });
+          continue;
+        }
         if (doc.documentType === "consultation_audio") {
+          if (recipient === "referral") {
+            redactionReport.push({
+              section: `patientDocuments.${doc.id}`,
+              reason: "Gravações de consulta são omitidas em encaminhamento clínico.",
+            });
+            continue;
+          }
           patientDocuments.push({ ...doc, contentBase64: "" });
           redactionReport.push({
             section: `patientDocuments.${doc.id}`,
             reason:
               "Gravação de áudio omitida da exportação portável para evitar sobrecarga de memória; baixe o arquivo original no prontuário.",
+          });
+          continue;
+        }
+        if (doc.documentType === "recording_consent" && recipient === "referral") {
+          redactionReport.push({
+            section: `patientDocuments.${doc.id}`,
+            reason: "Termos de gravação de áudio são omitidos em encaminhamento clínico.",
           });
           continue;
         }

@@ -32,15 +32,15 @@ export const chartExportRecipientSummaries: Record<
   },
   referral: {
     includes: [
-      "Dados cadastrais essenciais e perfil ampliado (vacinas, história familiar, metas)",
+      "Dados cadastrais essenciais e perfil ampliado clínico (vacinas, história familiar, metas)",
       "Resumo clínico, alergias/segurança, sinais vitais, exames laboratoriais e escores aceitos",
       "Plano de cuidado, atendimentos, documentos, receitas, exames, atestados e revisões",
-      "Manifesto de anexos com SHA-256 (e arquivos originais assinados no ZIP)",
+      "Manifesto de anexos com SHA-256 (originais assinados e PDFs históricos externos com verificação pendente)",
     ],
     excludes: [
-      "Logs administrativos e cadeias internas de auditoria",
-      "Canal e detalhes de captação/marketing",
-      "Telefones de terceiros/acompanhantes",
+      "Logs administrativos, metadados internos de IA e cadeias internas de auditoria",
+      "Canal/detalhes de captação, observações cadastrais internas e dados de acompanhantes/terceiros",
+      "Gravações de áudio e termos de gravação",
     ],
   },
   legal_archive: {

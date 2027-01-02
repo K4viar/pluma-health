@@ -13,6 +13,8 @@ const importsOps = createImportOperations(getActiveApiBaseUrl, clientRuntime.htt
 export const exportPatientChart = exportsOps.exportPatientChart;
 export const previewPatientImport = importsOps.previewPatientImport;
 export const applyPatientImport = importsOps.applyPatientImport;
+export const previewHistoricalPdfImport = importsOps.previewHistoricalPdfImport;
+export const commitHistoricalPdfImport = importsOps.commitHistoricalPdfImport;
 
 export function exportPatientBundle(
   patientId: string,

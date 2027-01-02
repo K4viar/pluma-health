@@ -3,6 +3,7 @@ import {
   createPatientInputSchema,
   isValidCpf,
   normalizeCpf,
+  saoPauloCivilDate,
   type CreatePatientInput,
 } from "@pluma/contracts/patient";
 import type {
@@ -95,6 +96,9 @@ export function parseCsvTable(
   raw: string,
   maxRows = maxPatientImportRows,
 ): { delimiter: "," | ";"; headers: string[]; rows: string[][] } {
+  if (raw.includes("\u0000")) {
+    throw new AppError("O arquivo CSV contém bytes nulos inválidos.", 400);
+  }
   const text = raw.replace(/^\uFEFF/u, "");
   if (!text.trim()) {
     throw new AppError("O arquivo CSV está vazio.", 400);
@@ -211,34 +215,73 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function scalarToString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return "";
+interface ParsedCell {
+  readonly text: string;
+  readonly numericInteger: boolean;
 }
 
-export function parsePatientImportSource(
+function scalarToCell(value: unknown): ParsedCell {
+  if (value === null || value === undefined) return { text: "", numericInteger: false };
+  if (typeof value === "string") return { text: value, numericInteger: false };
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return { text: "", numericInteger: false };
+    return {
+      text: String(value),
+      numericInteger: Number.isSafeInteger(value) && value >= 0 && value <= 99_999_999_999,
+    };
+  }
+  if (typeof value === "boolean") return { text: String(value), numericInteger: false };
+  return { text: "", numericInteger: false };
+}
+
+/**
+ * Normalizes textual and numeric CPF representations equivalently:
+ * - formatted or plain 11-digit strings ("014.987.654-00", "01498765400")
+ * - non-negative integer JSON numbers that dropped leading zeros (1498765400 -> "01498765400")
+ * Rejects strings with alphabetic/junk characters, decimals, or invalid check digits.
+ */
+export function normalizeImportCpf(raw: string, numericInteger = false): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (numericInteger) {
+    if (!/^\d{1,11}$/u.test(trimmed)) return null;
+    const padded = trimmed.padStart(11, "0");
+    return isValidCpf(padded) ? padded : null;
+  }
+  if (!/^[\d.\-\s/]+$/u.test(trimmed)) return null;
+  const digits = normalizeCpf(trimmed);
+  if (digits.length !== 11) return null;
+  return isValidCpf(digits) ? digits : null;
+}
+
+function parsePatientImportCells(
   format: PatientImportFormat,
   content: string,
   maxRows = maxPatientImportRows,
-): { headers: string[]; records: Record<string, string>[] } {
+): { headers: string[]; records: Record<string, ParsedCell>[] } {
+  if (content.includes("\u0000")) {
+    throw new AppError("O arquivo enviado contém bytes nulos inválidos.", 400);
+  }
   if (format === "csv") {
     const { headers, rows } = parseCsvTable(content, maxRows);
     const records = rows.map((cells) => {
-      const entries: [string, string][] = [];
+      const entries: [string, ParsedCell][] = [];
       for (let i = 0; i < headers.length; i++) {
         const key = headers[i];
-        if (key) entries.push([key, cells[i] ?? ""]);
+        if (key) entries.push([key, { text: cells[i] ?? "", numericInteger: false }]);
       }
       return Object.fromEntries(entries);
     });
     return { headers: headers.filter(Boolean), records };
   }
 
+  const stripped = content.replace(/^\uFEFF/u, "");
+  if (!stripped.trim()) {
+    throw new AppError("O arquivo JSON está vazio.", 400);
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content.replace(/^\uFEFF/u, ""));
+    parsed = JSON.parse(stripped);
   } catch {
     throw new AppError("Arquivo JSON inválido.", 400);
   }
@@ -273,14 +316,28 @@ export function parsePatientImportSource(
     if (!isPlainRecord(item)) {
       throw new AppError(`Linha ${idx + 1} do JSON não é um objeto válido.`, 400);
     }
-    const entries: [string, string][] = [];
+    const entries: [string, ParsedCell][] = [];
     for (const [key, value] of Object.entries(item)) {
       headerSet.add(key);
-      entries.push([key, scalarToString(value)]);
+      entries.push([key, scalarToCell(value)]);
     }
     return Object.fromEntries(entries);
   });
   return { headers: [...headerSet], records };
+}
+
+export function parsePatientImportSource(
+  format: PatientImportFormat,
+  content: string,
+  maxRows = maxPatientImportRows,
+): { headers: string[]; records: Record<string, string>[] } {
+  const { headers, records } = parsePatientImportCells(format, content, maxRows);
+  return {
+    headers,
+    records: records.map((record) =>
+      Object.fromEntries(Object.entries(record).map(([key, cell]) => [key, cell.text])),
+    ),
+  };
 }
 
 export function detectPatientImportMapping(headers: readonly string[]): PatientImportMapping {
@@ -381,11 +438,13 @@ function summarizeSource(name: string, cpf: string, birthDate: string): string {
 export function buildPatientImportPreview(input: {
   readonly format: PatientImportFormat;
   readonly content: string;
+  readonly sourceSha256?: string;
   readonly mapping?: PatientImportMapping;
   readonly existingPatients: readonly ExistingPatientIdentity[];
   readonly hashSha256: (text: string) => string;
+  readonly now?: Date;
 }): PatientImportPreviewOutput {
-  const { headers, records } = parsePatientImportSource(input.format, input.content);
+  const { headers, records } = parsePatientImportCells(input.format, input.content);
   const detected = detectPatientImportMapping(headers);
   const appliedMapping: Record<PatientImportFieldKey, string> = {
     fullName: "",
@@ -426,17 +485,32 @@ export function buildPatientImportPreview(input: {
     }
   }
 
-  const seenBatchCpf = new Map<string, number>();
-  const counts = { ready: 0, duplicateCpf: 0, homonymWarning: 0, invalid: 0 };
+  const todaySaoPaulo = saoPauloCivilDate(input.now);
 
-  const rows: PatientImportPreviewRow[] = records.map((record, rowIndex) => {
-    const read = (field: PatientImportFieldKey): string => {
+  // Pass 1: parse, normalize, and collect batch-wide CPFs and names so ALL colliding
+  // rows within a batch are flagged symmetrically (never leaving the first duplicate "ready").
+  interface StagedRow {
+    readonly rowIndex: number;
+    readonly sourceSummary: string;
+    readonly errors: string[];
+    readonly normalized: CreatePatientInput | null;
+  }
+
+  const batchCpfRows = new Map<string, number[]>();
+  const batchNameRows = new Map<string, number[]>();
+
+  const staged: StagedRow[] = records.map((record, rowIndex) => {
+    const readCell = (field: PatientImportFieldKey): ParsedCell => {
       const col = appliedMapping[field];
-      return col && Object.hasOwn(record, col) ? (record[col] ?? "").trim() : "";
+      return col && Object.hasOwn(record, col)
+        ? (record[col] ?? { text: "", numericInteger: false })
+        : { text: "", numericInteger: false };
     };
+    const read = (field: PatientImportFieldKey): string => readCell(field).text.trim();
 
     const rawName = read("fullName");
-    const rawCpf = read("cpf");
+    const cpfCell = readCell("cpf");
+    const rawCpf = cpfCell.text.trim();
     const rawBirth = read("birthDate");
     const rawSex = read("sex");
     const rawPhone = read("phone");
@@ -450,14 +524,16 @@ export function buildPatientImportPreview(input: {
       errors.push("Nome completo obrigatório (mínimo 2 caracteres).");
     }
 
-    const cpfDigits = normalizeCpf(rawCpf);
-    if (!cpfDigits || !isValidCpf(cpfDigits)) {
+    const cpfDigits = normalizeImportCpf(rawCpf, cpfCell.numericInteger);
+    if (!cpfDigits) {
       errors.push("CPF ausente ou inválido.");
     }
 
     const normalizedDate = normalizeImportDate(rawBirth);
     if (!normalizedDate) {
       errors.push("Data de nascimento ausente ou inválida (use DD/MM/AAAA ou AAAA-MM-DD).");
+    } else if (normalizedDate > todaySaoPaulo) {
+      errors.push("Data de nascimento não pode ser futura no calendário civil de São Paulo.");
     }
 
     const normalizedSex = normalizeImportSex(rawSex);
@@ -466,7 +542,7 @@ export function buildPatientImportPreview(input: {
     }
 
     let normalized: CreatePatientInput | null = null;
-    if (errors.length === 0 && normalizedDate && normalizedSex !== null) {
+    if (errors.length === 0 && cpfDigits && normalizedDate && normalizedSex !== null) {
       const decoded = Schema.decodeUnknownResult(createPatientInputSchema)({
         fullName: rawName,
         documentId: cpfDigits,
@@ -484,83 +560,126 @@ export function buildPatientImportPreview(input: {
       }
     }
 
-    if (!normalized || errors.length > 0) {
-      counts.invalid++;
-      return { rowIndex, status: "invalid", normalized: null, errors, matches: [], sourceSummary };
+    if (normalized && errors.length === 0) {
+      const cpfList = batchCpfRows.get(normalized.documentId);
+      if (cpfList) cpfList.push(rowIndex);
+      else batchCpfRows.set(normalized.documentId, [rowIndex]);
+
+      const normName = normalizePersonName(normalized.fullName);
+      if (normName) {
+        const nameList = batchNameRows.get(normName);
+        if (nameList) nameList.push(rowIndex);
+        else batchNameRows.set(normName, [rowIndex]);
+      }
     }
 
-    const cpfMatches = byCpf.get(normalized.documentId);
-    if (cpfMatches && cpfMatches.length > 0) {
-      counts.duplicateCpf++;
-      const matches: PatientImportMatch[] = cpfMatches.map((patient) => ({
-        patientId: patient.id,
-        fullName: patient.fullName,
-        birthDate: patient.dateOfBirth,
-        cpfMasked: maskCpf(patient.documentId),
-        matchKind: "cpf",
-      }));
+    return { rowIndex, sourceSummary, errors, normalized };
+  });
+
+  const counts = { ready: 0, duplicateCpf: 0, homonymWarning: 0, invalid: 0 };
+
+  // Pass 2: classify every row deterministically using full batch visibility.
+  const rows: PatientImportPreviewRow[] = staged.map(
+    ({ rowIndex, sourceSummary, errors, normalized }) => {
+      if (!normalized || errors.length > 0) {
+        counts.invalid++;
+        return {
+          rowIndex,
+          status: "invalid",
+          normalized: null,
+          errors,
+          matches: [],
+          sourceSummary,
+        };
+      }
+
+      const cpfMatches = byCpf.get(normalized.documentId);
+      if (cpfMatches && cpfMatches.length > 0) {
+        counts.duplicateCpf++;
+        const matches: PatientImportMatch[] = cpfMatches.map((patient) => ({
+          patientId: patient.id,
+          fullName: patient.fullName,
+          birthDate: patient.dateOfBirth,
+          cpfMasked: maskCpf(patient.documentId),
+          matchKind: "cpf",
+        }));
+        return {
+          rowIndex,
+          status: "duplicate_cpf",
+          normalized,
+          errors: ["CPF já cadastrado no cofre."],
+          matches,
+          sourceSummary,
+        };
+      }
+
+      const sameCpfRows = batchCpfRows.get(normalized.documentId) ?? [];
+      if (sameCpfRows.length > 1) {
+        counts.invalid++;
+        const others = sameCpfRows
+          .filter((idx) => idx !== rowIndex)
+          .map((idx) => String(idx + 1))
+          .join(", ");
+        return {
+          rowIndex,
+          status: "invalid",
+          normalized: null,
+          errors: [
+            `CPF duplicado neste arquivo (conflito com linha(s) ${others}); todas as linhas ambíguas foram bloqueadas.`,
+          ],
+          matches: [],
+          sourceSummary,
+        };
+      }
+
+      const normName = normalizePersonName(normalized.fullName);
+      const nameMatches = byName.get(normName) ?? [];
+      const sameBatchNameRows = (batchNameRows.get(normName) ?? []).filter(
+        (idx) => idx !== rowIndex,
+      );
+      if (nameMatches.length > 0 || sameBatchNameRows.length > 0) {
+        counts.homonymWarning++;
+        const ordered = [...nameMatches].toSorted((a, b) => {
+          const aSameDob = a.dateOfBirth === normalized.dateOfBirth ? 0 : 1;
+          const bSameDob = b.dateOfBirth === normalized.dateOfBirth ? 0 : 1;
+          return aSameDob - bSameDob || a.id.localeCompare(b.id);
+        });
+        const matches: PatientImportMatch[] = ordered.map((patient) => ({
+          patientId: patient.id,
+          fullName: patient.fullName,
+          birthDate: patient.dateOfBirth,
+          cpfMasked: maskCpf(patient.documentId),
+          matchKind: "homonym",
+        }));
+        const warnings =
+          sameBatchNameRows.length > 0
+            ? [
+                `Possível homônimo no mesmo arquivo (linha(s) ${sameBatchNameRows.map((idx) => String(idx + 1)).join(", ")}). Confirme a identidade antes de aplicar.`,
+              ]
+            : [];
+        return {
+          rowIndex,
+          status: "homonym_warning",
+          normalized,
+          errors: warnings,
+          matches,
+          sourceSummary,
+        };
+      }
+
+      counts.ready++;
       return {
         rowIndex,
-        status: "duplicate_cpf",
+        status: "ready",
         normalized,
-        errors: ["CPF já cadastrado no cofre."],
-        matches,
-        sourceSummary,
-      };
-    }
-
-    const priorRow = seenBatchCpf.get(normalized.documentId);
-    if (priorRow !== undefined) {
-      counts.invalid++;
-      return {
-        rowIndex,
-        status: "invalid",
-        normalized: null,
-        errors: [`CPF duplicado neste arquivo (mesmo CPF da linha ${priorRow + 1}).`],
+        errors: [],
         matches: [],
         sourceSummary,
       };
-    }
-    seenBatchCpf.set(normalized.documentId, rowIndex);
+    },
+  );
 
-    const normName = normalizePersonName(normalized.fullName);
-    const nameMatches = byName.get(normName);
-    if (nameMatches && nameMatches.length > 0) {
-      counts.homonymWarning++;
-      const ordered = [...nameMatches].toSorted((a, b) => {
-        const aSameDob = a.dateOfBirth === normalized.dateOfBirth ? 0 : 1;
-        const bSameDob = b.dateOfBirth === normalized.dateOfBirth ? 0 : 1;
-        return aSameDob - bSameDob || a.id.localeCompare(b.id);
-      });
-      const matches: PatientImportMatch[] = ordered.map((patient) => ({
-        patientId: patient.id,
-        fullName: patient.fullName,
-        birthDate: patient.dateOfBirth,
-        cpfMasked: maskCpf(patient.documentId),
-        matchKind: "homonym",
-      }));
-      return {
-        rowIndex,
-        status: "homonym_warning",
-        normalized,
-        errors: [],
-        matches,
-        sourceSummary,
-      };
-    }
-
-    counts.ready++;
-    return {
-      rowIndex,
-      status: "ready",
-      normalized,
-      errors: [],
-      matches: [],
-      sourceSummary,
-    };
-  });
-
-  const sourceSha256 = input.hashSha256(input.content);
+  const sourceSha256 = input.sourceSha256 ?? input.hashSha256(input.content);
   const previewDigest = input.hashSha256(
     JSON.stringify({
       sourceSha256,

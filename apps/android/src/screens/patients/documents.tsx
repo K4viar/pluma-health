@@ -5,6 +5,8 @@ import type {
   PatientDocument,
   CreatePatientDocumentInput,
 } from "@pluma/contracts/patient-document";
+import type { HistoricalPdfImportPreviewOutput } from "@pluma/contracts/patient-import";
+import { createImportOperations } from "@pluma/client-runtime/operations/imports";
 import {
   choosePatientFile,
   documentExportProblem,
@@ -259,9 +261,181 @@ function DocumentDownload({
   );
 }
 
+function HistoricalPdfImportDialog({
+  hub,
+  patient,
+  encounter,
+  assertEncounterCurrent,
+  close,
+}: PatientPanelProps & { close: () => void }) {
+  const queries = useQueryClient();
+  const imports = createImportOperations(hub.origin, hub.http);
+  const [requestId, setRequestId] = useState(() => hub.newRequestId());
+  const [file, setFile] = useState<SelectedPatientFile>();
+  const [title, setTitle] = useState("");
+  const [originLabel, setOriginLabel] = useState("");
+  const [preview, setPreview] = useState<HistoricalPdfImportPreviewOutput | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+
+  const checkContext = () => {
+    if (!assertEncounterCurrent) throw new Error("O contexto do atendimento não está disponível.");
+    assertEncounterCurrent();
+  };
+
+  const choose = useMutation({
+    mutationFn: async () => {
+      checkContext();
+      const selected = await choosePatientFile(hub);
+      checkContext();
+      return selected;
+    },
+    onSuccess: (selected) => {
+      if (!selected) return;
+      setFile(selected);
+      setPreview(null);
+      setConfirmed(false);
+      setTitle(selected.fileName.replace(/\.[^.]+$/u, "").slice(0, 200));
+    },
+  });
+
+  const runPreview = useMutation({
+    mutationFn: async () => {
+      checkContext();
+      if (!file) throw new Error("Selecione um arquivo PDF histórico.");
+      if (file.accessEpoch !== hub.http.accessEpoch())
+        throw new Error("O contexto de acesso mudou. Selecione o arquivo novamente.");
+      return imports.previewHistoricalPdfImport({
+        patientId: patient.id,
+        consultationId: encounter?.id ?? null,
+        title: title.trim(),
+        fileName: file.fileName,
+        originLabel: originLabel.trim(),
+        sizeBytes: file.sizeBytes,
+        contentBase64: file.contentBase64,
+      });
+    },
+    onSuccess: (data) => {
+      setPreview(data);
+      setConfirmed(false);
+      setRequestId(hub.newRequestId());
+    },
+  });
+
+  const commit = useMutation({
+    mutationFn: async () => {
+      checkContext();
+      if (!preview || !file) throw new Error("Gere a pré-visualização antes de confirmar.");
+      if (file.accessEpoch !== hub.http.accessEpoch())
+        throw new Error("O contexto de acesso mudou. Selecione o arquivo novamente.");
+      return imports.commitHistoricalPdfImport({
+        requestId,
+        expectedPreviewDigest: preview.previewDigest,
+        expectedPatientHead: preview.patient.patientHead,
+        confirmIdentityAndPendingVerification: true,
+        patientId: patient.id,
+        consultationId: encounter?.id ?? null,
+        title: preview.title,
+        fileName: preview.fileName,
+        originLabel: preview.originLabel,
+        sizeBytes: preview.sizeBytes,
+        contentBase64: file.contentBase64,
+      });
+    },
+    onSuccess: async () => {
+      await queries.invalidateQueries({ queryKey: ["chart", patient.id, "documents"] });
+      await queries.invalidateQueries({ queryKey: ["chart", patient.id, "timeline"] });
+      close();
+    },
+  });
+
+  const busy = choose.isPending || runPreview.isPending || commit.isPending;
+
+  return (
+    <Dialog
+      title="Importar PDF histórico externo"
+      subtitle={patient.fullName}
+      onClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <Message muted>
+        O PDF histórico é preservado byte a byte com verificação externa pendente e nunca é
+        interpretado como assinatura digital validada ou ato clínico emitido.
+      </Message>
+      <Action
+        secondary
+        icon="file-text"
+        label={choose.isPending ? "Lendo arquivo…" : file ? "Trocar PDF" : "Escolher PDF"}
+        loading={choose.isPending}
+        disabled={busy}
+        onPress={() => choose.mutate()}
+      />
+      {file ? <Message>{`${file.fileName} · ${fileSize(file.sizeBytes)}`}</Message> : null}
+      <Field
+        label="Título do documento histórico"
+        value={title}
+        maxLength={200}
+        editable={!busy}
+        onChangeText={(value) => {
+          setTitle(value);
+          setPreview(null);
+        }}
+      />
+      <Field
+        label="Origem / procedência"
+        value={originLabel}
+        maxLength={200}
+        editable={!busy}
+        onChangeText={(value) => {
+          setOriginLabel(value);
+          setPreview(null);
+        }}
+      />
+      {choose.error ? <Message error>{formatUserError(choose.error)}</Message> : null}
+      {runPreview.error ? <Message error>{formatUserError(runPreview.error)}</Message> : null}
+      {commit.error ? <Message error>{formatUserError(commit.error)}</Message> : null}
+      {!preview ? (
+        <Action
+          label={runPreview.isPending ? "Validando PDF…" : "Pré-visualizar importação"}
+          loading={runPreview.isPending}
+          disabled={busy || !file || title.trim().length < 2 || originLabel.trim().length < 2}
+          onPress={() => runPreview.mutate()}
+        />
+      ) : (
+        <>
+          <Banner tone="warning">
+            {`Paciente confirmado: ${preview.patient.fullName} · CPF ${preview.patient.cpfMasked}\nSHA-256: ${preview.sha256}\n${preview.verificationNotice}`}
+          </Banner>
+          {preview.duplicateDocumentId ? (
+            <Message error>Este PDF (mesmo SHA-256) já está preservado neste prontuário.</Message>
+          ) : (
+            <>
+              <SwitchRow
+                label="Confirmo identidade, procedência e verificação pendente"
+                description="O original externo será preservado sem alteração."
+                value={confirmed}
+                disabled={busy}
+                onValueChange={setConfirmed}
+              />
+              <Action
+                label={commit.isPending ? "Importando…" : "Confirmar importação histórica"}
+                loading={commit.isPending}
+                disabled={!confirmed || busy}
+                onPress={() => commit.mutate()}
+              />
+            </>
+          )}
+        </>
+      )}
+      <Action secondary label="Cancelar" disabled={busy} onPress={close} />
+    </Dialog>
+  );
+}
+
 export function PatientDocumentsPanel(props: PatientPanelProps) {
   const { hub, patient, canWrite } = props;
   const [adding, setAdding] = useState(false);
+  const [importingHistorical, setImportingHistorical] = useState(false);
   const [selected, setSelected] = useState<PatientDocument>();
   const documents = useQuery({
     queryKey: ["chart", patient.id, "documents"],
@@ -270,7 +444,15 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
   return (
     <Section title="Documentos do paciente">
       {canWrite && documents.data && documents.data.patientDocuments.length > 0 && (
-        <Action icon="file-text" label="Anexar documento" onPress={() => setAdding(true)} />
+        <>
+          <Action icon="file-text" label="Anexar documento" onPress={() => setAdding(true)} />
+          <Action
+            secondary
+            icon="file-text"
+            label="Importar PDF histórico externo"
+            onPress={() => setImportingHistorical(true)}
+          />
+        </>
       )}
       {documents.isPending && <Skeleton format="list" rows={2} />}
       {documents.error && (
@@ -290,12 +472,21 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
           title="Nenhum documento arquivado"
           action={
             canWrite ? (
-              <Action
-                size="sm"
-                icon="file-text"
-                label="Anexar documento"
-                onPress={() => setAdding(true)}
-              />
+              <>
+                <Action
+                  size="sm"
+                  icon="file-text"
+                  label="Anexar documento"
+                  onPress={() => setAdding(true)}
+                />
+                <Action
+                  size="sm"
+                  secondary
+                  icon="file-text"
+                  label="Importar PDF histórico externo"
+                  onPress={() => setImportingHistorical(true)}
+                />
+              </>
             ) : undefined
           }
         >
@@ -309,7 +500,11 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
             key={item.id}
             title={item.title}
             accessibilityLabel={"Salvar ou abrir uma cópia de " + item.title}
-            onPress={documentExportProblem(item.sizeBytes) ? undefined : () => setSelected(item)}
+            onPress={
+              item.historicalExternalPdf?.supersededBy || documentExportProblem(item.sizeBytes)
+                ? undefined
+                : () => setSelected(item)
+            }
           >
             <Message
               muted
@@ -321,6 +516,13 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
                   : "PDF assinado · ICP-Brasil (PAdES)"}
               </Message>
             )}
+            {item.historicalExternalPdf && (
+              <Message>
+                {item.historicalExternalPdf.supersededBy
+                  ? `PDF histórico reassociado para outro prontuário (${item.historicalExternalPdf.originLabel})`
+                  : `PDF histórico externo · Verificação pendente (${item.historicalExternalPdf.originLabel})`}
+              </Message>
+            )}
             <Message>{item.fileName}</Message>
             {item.resultText && <Message>{item.resultText}</Message>}
             {item.notes && <Message muted>{item.notes}</Message>}
@@ -330,6 +532,9 @@ export function PatientDocumentsPanel(props: PatientPanelProps) {
           </Section>
         ))}
       {adding && canWrite && <DocumentUpload {...props} close={() => setAdding(false)} />}
+      {importingHistorical && canWrite && (
+        <HistoricalPdfImportDialog {...props} close={() => setImportingHistorical(false)} />
+      )}
       {selected && (
         <DocumentDownload
           hub={hub}

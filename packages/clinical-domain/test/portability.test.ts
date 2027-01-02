@@ -13,6 +13,7 @@ import {
 import {
   buildPatientImportPreview,
   detectPatientImportMapping,
+  normalizeImportCpf,
   normalizeImportDate,
   normalizeImportSex,
   parseCsvTable,
@@ -313,12 +314,17 @@ describe("chart-export-bundle", () => {
     const forReferral = applyChartExportMinimization(raw, "referral");
     expect(forReferral.auditEvents).toEqual([]);
     expect(forReferral.extendedProfile?.acquisitionChannel).toBe("");
+    expect(forReferral.extendedProfile?.companions).toEqual([]);
+    expect(forReferral.patient.notes).toBe("");
+    expect(forReferral.minimizationNotice).toContain("NÃO é anonimizado");
+    expect(forPatient.minimizationNotice).toContain("NÃO é anonimizado");
 
     const forLegal = applyChartExportMinimization(raw, "legal_archive");
     expect(forLegal.auditEvents).toHaveLength(1);
     expect(forLegal.extendedProfile?.acquisitionChannel).toBe("Instagram");
     expect(raw.auditEvents).toHaveLength(1);
     expect(raw.extendedProfile?.companions[0]?.phone).toBe("11988887777");
+    expect(raw.patient.notes).toBe("Nota <b>sintética</b>");
   });
 
   test("renders standalone pt-BR HTML and escapes untrusted payloads", () => {
@@ -428,14 +434,16 @@ describe("patient-import", () => {
     ];
     const csv = [
       "nome;cpf;data_nascimento;sexo",
-      // ready
+      // intra-batch duplicate CPF pair (first row — MUST ALSO be blocked!)
       "Beatriz Costa;52998224725;10/04/1992;F",
       // duplicate_cpf against vault
       "Outro Nome;935.411.347-80;01/01/1970;M",
       // homonym_warning (accent-insensitive match with different valid CPF)
       "Jose Alvares;39053344705;15/01/1980;M",
-      // intra-batch duplicate CPF (matches Beatriz Costa)
-      "Beatriz Clone;52998224725;11/04/1992;F",
+      // intra-batch duplicate CPF pair (second row — formatted differently, same CPF!)
+      "Beatriz Clone;529.982.247-25;11/04/1992;F",
+      // unrelated valid row (MUST stay ready!)
+      "Lucas Valido;11144477735;20/05/1991;M",
       // invalid (bad CPF + bad date)
       "Invalido;11111111111;31/02/2020;X",
     ].join("\n");
@@ -451,16 +459,89 @@ describe("patient-import", () => {
       ready: 1,
       duplicateCpf: 1,
       homonymWarning: 1,
-      invalid: 2,
+      invalid: 3,
     });
-    expect(preview.rows[0]?.status).toBe("ready");
+    expect(preview.rows[0]?.status).toBe("invalid");
+    expect(preview.rows[0]?.errors[0]).toContain("linha(s) 4");
     expect(preview.rows[1]?.status).toBe("duplicate_cpf");
     expect(preview.rows[1]?.matches[0]?.cpfMasked).toBe("***.411.347-**");
     expect(preview.rows[2]?.status).toBe("homonym_warning");
     expect(preview.rows[2]?.matches[0]?.matchKind).toBe("homonym");
     expect(preview.rows[3]?.status).toBe("invalid");
-    expect(preview.rows[4]?.status).toBe("invalid");
-    expect(preview.rows[4]?.errors.length).toBeGreaterThanOrEqual(2);
+    expect(preview.rows[3]?.errors[0]).toContain("linha(s) 1");
+    expect(preview.rows[4]?.status).toBe("ready");
+    expect(preview.rows[5]?.status).toBe("invalid");
+    expect(preview.rows[5]?.errors.length).toBeGreaterThanOrEqual(2);
+
+    // Numeric vs textual CPF equivalence (leading zero recovered for JSON integer)
+    expect(normalizeImportCpf("012.345.678-90")).toBe("01234567890");
+    expect(normalizeImportCpf("1234567890", true)).toBe("01234567890");
+    expect(normalizeImportCpf("52998224725abc")).toBeNull();
+    const numericVsTextJson = JSON.stringify([
+      { fullName: "Paciente Zero Num", cpf: 1234567890, birthDate: "1990-01-01" },
+      { fullName: "Paciente Zero Txt", cpf: "012.345.678-90", birthDate: "1990-01-02" },
+      { fullName: "Paciente Unico Valido", cpf: 71428793860, birthDate: "1992-05-05" },
+    ]);
+    const equivPreview = buildPatientImportPreview({
+      format: "json",
+      content: numericVsTextJson,
+      existingPatients: [],
+      hashSha256: sha256,
+    });
+    expect(equivPreview.counts).toEqual({
+      ready: 1,
+      duplicateCpf: 0,
+      homonymWarning: 0,
+      invalid: 2,
+    });
+    expect(equivPreview.rows[0]?.status).toBe("invalid");
+    expect(equivPreview.rows[1]?.status).toBe("invalid");
+    expect(equivPreview.rows[2]?.status).toBe("ready");
+
+    // São Paulo civil date validation independent of host TZ:
+    // At 2027-01-01T02:00:00Z, UTC is already 2027-01-01 while America/Sao_Paulo is 2026-12-31 23:00.
+    const spBoundaryInstant = new Date("2027-01-01T02:00:00.000Z");
+    const tzPreview = buildPatientImportPreview({
+      format: "csv",
+      content: [
+        "nome;cpf;data_nascimento",
+        "Nascido Hoje SP;01234567890;2026-12-31",
+        "Nascido Amanha SP;71428793860;2027-01-01",
+      ].join("\n"),
+      existingPatients: [],
+      hashSha256: sha256,
+      now: spBoundaryInstant,
+    });
+    expect(tzPreview.rows[0]?.status).toBe("ready");
+    expect(tzPreview.rows[1]?.status).toBe("invalid");
+    expect(tzPreview.rows[1]?.errors[0]).toContain("São Paulo");
+
+    // Row reordering changes bytes and invalidates previewDigest.
+    const reorderedCsv = [
+      "nome;cpf;data_nascimento",
+      "Paciente B;71428793860;1991-01-01",
+      "Paciente A;01234567890;1990-01-01",
+    ].join("\n");
+    const orderedCsv = [
+      "nome;cpf;data_nascimento",
+      "Paciente A;01234567890;1990-01-01",
+      "Paciente B;71428793860;1991-01-01",
+    ].join("\n");
+    expect(
+      buildPatientImportPreview({
+        format: "csv",
+        content: orderedCsv,
+        existingPatients: [],
+        hashSha256: sha256,
+      }).previewDigest,
+    ).not.toBe(
+      buildPatientImportPreview({
+        format: "csv",
+        content: reorderedCsv,
+        existingPatients: [],
+        hashSha256: sha256,
+      }).previewDigest,
+    );
 
     const previewWithUnrelated = buildPatientImportPreview({
       format: "csv",
@@ -471,7 +552,7 @@ describe("patient-import", () => {
           id: "22222222-2222-4222-8222-222222222222",
           fullName: "Novo Paciente Sem Conflito",
           dateOfBirth: "1995-05-05",
-          documentId: "11144477735",
+          documentId: "71428793860",
         },
       ],
       hashSha256: sha256,
@@ -485,9 +566,9 @@ describe("patient-import", () => {
         ...existing,
         {
           id: "22222222-2222-4222-8222-222222222222",
-          fullName: "Beatriz Costa",
-          dateOfBirth: "1992-04-10",
-          documentId: "11144477735",
+          fullName: "Lucas Valido",
+          dateOfBirth: "1991-05-20",
+          documentId: "71428793860",
         },
       ],
       hashSha256: sha256,
