@@ -7,7 +7,7 @@ import { Option, Schema, Struct } from "effect";
 import { heartScoreInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/acute-coronary-syndrome-risk/modes/heart-score/schema";
 import { chadsVascInputSchema } from "@pluma/medcalc-core/apps/cardiovascular/atrial-fibrillation-risk/modes/chads-vasc/schema";
 import { curb65InputSchema } from "@pluma/medcalc-core/apps/respiratory-oxygenation/pneumonia-severity/modes/curb-65/schema";
-import type { ComputableScoreCard, ScoreProposalCard } from "@pluma/contracts";
+import type { ComputableScoreCard, ScoreProposalCard, TriStateField } from "@pluma/contracts";
 import { useMemo, useRef, useState } from "react";
 import { lazyCalculators } from "./registry/calculators";
 import { CATALOG, CATALOG_BY_KEY } from "./registry/catalog";
@@ -29,6 +29,35 @@ type ScoreCalculation =
   | { kind: "pending"; previous: ComputableScoreCard | undefined }
   | { kind: "complete"; result: ComputableScoreCard }
   | { kind: "error"; message: string };
+
+function syncScoreFields(
+  card: ScoreProposalCard,
+  input: ScoreInputs,
+): Record<string, TriStateField> {
+  const evidence = { sourceKind: "clinician_input", sourceId: card.proposalId } as const;
+  const synced: Record<string, TriStateField> = { ...card.fields };
+  for (const [id, value] of Object.entries(input)) {
+    const existing = synced[id];
+    const existingVal =
+      existing?.state === "Confirmed"
+        ? existing.value
+        : existing?.state === "ExplicitlyDenied"
+          ? false
+          : undefined;
+    if (
+      existing &&
+      existing.state !== "Missing" &&
+      JSON.stringify(existingVal) === JSON.stringify(value)
+    ) {
+      continue;
+    }
+    synced[id] =
+      value === false
+        ? { state: "ExplicitlyDenied", evidence }
+        : { state: "Confirmed", value, evidence };
+  }
+  return synced;
+}
 
 const prefillSchemas = new Map<string, Schema.Decoder<unknown>>([
   ["heart-score", heartScoreInputSchema.mapFields(Struct.map(Schema.optional))],
@@ -89,8 +118,9 @@ function SchemaCalculator({ card, initialValues }: Props) {
   async function calculate(input: ScoreInputs) {
     const request = ++revision.current;
     setCalculation({ kind: "pending", previous: result });
+    const syncedFields = syncScoreFields(card, input);
     try {
-      const evaluated = await recalculateScore(card, input, card.fields);
+      const evaluated = await recalculateScore(card, input, syncedFields);
       if (request === revision.current) setCalculation({ kind: "complete", result: evaluated });
     } catch (error) {
       if (request === revision.current) {

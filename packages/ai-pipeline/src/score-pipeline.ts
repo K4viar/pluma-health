@@ -15,6 +15,7 @@ import type { ZdrPolicyViolationError } from "@pluma/contracts/primitives/errors
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import { toJsonSchema } from "@pluma/contracts/schema-export";
 import {
+  buildCanonicalScoreEvaluation,
   calculateEffect,
   calculatorRegistry,
   getCalculator,
@@ -326,57 +327,37 @@ function evaluateScoreCard(
 ) {
   return Effect.gen(function* () {
     const evaluated = yield* calculateEffect(base.calculatorId, values, adapter, mcp);
-    if (
-      evaluated.calculatorId !== base.calculatorId ||
-      evaluated.engineStamp.calculatorVersion !== spec.clinicalVersion
-    ) {
-      return yield* new AiPipelineError({
-        message: "A resposta do motor clínico divergiu do instrumento ou da versão esperada.",
-      });
-    }
-    const engineResult = yield* Schema.decodeUnknownEffect(jsonValueSchema)(evaluated.value).pipe(
-      Effect.mapError(() => new AiPipelineError({ message: "Resultado MCP inválido." })),
-    );
-    const decoded = yield* Schema.decodeUnknownEffect(result)(evaluated.value).pipe(
-      Effect.mapError(
-        () =>
-          new AiPipelineError({
-            message: "Resultado incompatível com o cartão de escore.",
-          }),
-      ),
-    );
-    const display = decoded.score ?? decoded.totalScore ?? decoded.value;
-    const category = [
-      decoded.category,
-      decoded.classification,
-      decoded.riskBand,
-      decoded.riskLevel,
-      decoded.riskClass,
-    ].find((value): value is string => typeof value === "string" && !!value.trim());
-    const scoreDisplay =
-      display === undefined
-        ? decoded.interpretation.summary
-        : decoded.unit
-          ? `${display} ${decoded.unit}`
-          : String(display);
-    const citationLinks = new Map(
-      spec.evidence?.sources.map(({ citation, url }) => [citation, url]),
-    );
+    const canonical = yield* Effect.try({
+      try: () =>
+        buildCanonicalScoreEvaluation({
+          calculatorId: base.calculatorId,
+          spec,
+          fields: base.fields,
+          values,
+          evaluated,
+        }),
+      catch: (error) =>
+        new AiPipelineError({
+          message:
+            error instanceof Error && error.message.trim()
+              ? error.message
+              : "Resultado incompatível com o cartão de escore.",
+        }),
+    });
     return {
       ...base,
       kind: "computable",
-      calculatorVersion: evaluated.engineStamp.calculatorVersion ?? spec.clinicalVersion,
-      scoreDisplay,
-      ...(typeof display === "number" && { numericScore: display }),
-      category: category ?? decoded.interpretation.summary,
-      severity: decoded.interpretation.severity,
-      interpretation: decoded.interpretation.summary,
-      engineStamp: { ...evaluated.engineStamp, computedAt: new Date().toISOString() },
-      engineResult,
-      references: spec.references.map((citation) => {
-        const url = citationLinks.get(citation);
-        return { citation, ...(url && { url }) };
-      }),
+      calculatorName: canonical.calculatorName,
+      calculatorVersion: canonical.calculatorVersion,
+      scoreDisplay: canonical.scoreDisplay,
+      ...(canonical.numericScore !== undefined && { numericScore: canonical.numericScore }),
+      category: canonical.category,
+      severity: canonical.severity,
+      interpretation: canonical.interpretation,
+      engineStamp: canonical.engineStamp,
+      engineResult: canonical.engineResult,
+      trace: canonical.trace,
+      references: canonical.references,
     } satisfies VerifiedScoreCard;
   });
 }

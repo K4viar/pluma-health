@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { CalculatorId, EncounterId, PatientId, ProposalId } from "@pluma/contracts/primitives/ids";
 import { Result, Effect, Schema } from "effect";
 import {
+  buildCanonicalScoreEvaluation,
   calculate,
   calculateEffect,
   calculatorCategories,
@@ -14,7 +15,12 @@ import {
   getLeanCalculatorSpec,
   getLeanCatalog,
   priorityCalculators,
+  validateScoreAgainstSpec,
 } from "../src";
+import {
+  resolveScoreTraceView,
+  validateAcceptedScoreCoherence,
+} from "@pluma/contracts/medcalc/score-trace";
 import { conflictingInputs, missingInputs, reviewScoreFields } from "../src/calculator-fields";
 import { evaluateLeanJson } from "../src/lean/index";
 import { createLocalMedCalcMcpClient } from "../src/mcp/client";
@@ -368,5 +374,347 @@ describe("MedCalc core", () => {
       }),
     );
     expect(mcpRes.body).toMatchObject({ error: { code: -32603 } });
+  });
+
+  it("builds durable MedCalc traces and rejects unit, variant, selector, exclusive-input, failure and label tamper", async () => {
+    const obs = { sourceKind: "vital_sign" as const, sourceId: "vital-1" };
+    const labObs = { sourceKind: "lab_result" as const, sourceId: "lab-1" };
+    const missing = {
+      sourceKind: "manual_note" as const,
+      sourceId: null,
+      checkedSources: ["manual_note:note-1"] as [string, ...string[]],
+    };
+
+    // 1. PAM 93 mmHg: preserves explicit mmHg unit and rejects 93 mg/dL or swapped label.
+    const pamSpec = (await getLeanCalculatorSpec(pressureId))!;
+    const pamInput = { systolicBpMmHg: 120, diastolicBpMmHg: 80 };
+    const pamEval = await Effect.runPromise(calculateEffect(pressureId, pamInput));
+    const pamFields = {
+      systolicBpMmHg: { state: "Confirmed" as const, value: 120, evidence: obs },
+      diastolicBpMmHg: { state: "Confirmed" as const, value: 80, evidence: obs },
+    };
+    const pamCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make(pressureId),
+      spec: pamSpec,
+      fields: pamFields,
+      values: pamInput,
+      evaluated: pamEval,
+    });
+    expect(pamCanonical.scoreDisplay).toBe("93 mmHg");
+    expect(pamCanonical.numericScore).toBe(93);
+    expect(pamCanonical.trace.result.unit).toEqual({ kind: "explicit", unit: "mmHg" });
+    expect(pamCanonical.trace.effectiveInputs).toEqual([
+      expect.objectContaining({
+        field: "systolicBpMmHg",
+        origin: "explicit",
+        value: 120,
+        unit: { kind: "explicit", unit: "mmHg" },
+      }),
+      expect.objectContaining({
+        field: "diastolicBpMmHg",
+        origin: "explicit",
+        value: 80,
+        unit: { kind: "explicit", unit: "mmHg" },
+      }),
+    ]);
+    const pamCandidate = {
+      calculatorId: pressureId,
+      calculatorName: pamCanonical.calculatorName,
+      calculatorVersion: pamCanonical.calculatorVersion,
+      inputs: pamFields,
+      scoreDisplay: pamCanonical.scoreDisplay,
+      numericScore: pamCanonical.numericScore,
+      category: pamCanonical.category,
+      severity: pamCanonical.severity,
+      interpretation: pamCanonical.interpretation,
+      engineStamp: pamCanonical.engineStamp,
+      engineResult: pamCanonical.engineResult,
+      trace: pamCanonical.trace,
+    };
+    expect(validateScoreAgainstSpec(pamCandidate, pamSpec)).toBeNull();
+    // Counterexample: PAM 93 mmHg converted into 93 mg/dL must fail both coherence and spec validation.
+    expect(
+      validateAcceptedScoreCoherence({
+        ...pamCandidate,
+        scoreDisplay: "93 mg/dL",
+        trace: {
+          ...pamCanonical.trace,
+          result: {
+            ...pamCanonical.trace.result,
+            display: "93 mg/dL",
+            unit: { kind: "explicit", unit: "mg/dL" },
+          },
+        },
+      }),
+    ).not.toBeNull();
+    // Counterexample: failure envelope in engineResult must be rejected.
+    expect(
+      validateAcceptedScoreCoherence({
+        ...pamCandidate,
+        engineResult: { ok: false, code: "INVALID_INPUT", reason: "Falha sintética" },
+      }),
+    ).not.toBeNull();
+    // Counterexample: swapped document label must be rejected even if trace label was swapped too.
+    expect(
+      validateScoreAgainstSpec(
+        {
+          ...pamCandidate,
+          calculatorName: "CURB-65",
+          trace: { ...pamCanonical.trace, variantLabel: "CURB-65" },
+        },
+        pamSpec,
+      ),
+    ).not.toBeNull();
+
+    // 2. CURB-65 vs CRB-65: distinct variants, unitless score, selector required, no urea in CRB-65 trace.
+    const curbSpec = (await getLeanCalculatorSpec("curb-65"))!;
+    const curbInput = {
+      mode: "curb-65",
+      confusion: false,
+      urea: { value: 25, unit: "mg-dl" },
+      respiratoryRate: 20,
+      systolicBloodPressure: 120,
+      diastolicBloodPressure: 80,
+      ageYears: 50,
+    };
+    const curbFields = {
+      mode: { state: "Confirmed" as const, value: "curb-65", evidence: obs },
+      confusion: { state: "ExplicitlyDenied" as const, evidence: obs },
+      urea: { state: "Confirmed" as const, value: { value: 25, unit: "mg-dl" }, evidence: labObs },
+      respiratoryRate: { state: "Confirmed" as const, value: 20, evidence: obs },
+      systolicBloodPressure: { state: "Confirmed" as const, value: 120, evidence: obs },
+      diastolicBloodPressure: { state: "Confirmed" as const, value: 80, evidence: obs },
+      ageYears: { state: "Confirmed" as const, value: 50, evidence: obs },
+    };
+    const curbCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("curb-65"),
+      spec: curbSpec,
+      fields: curbFields,
+      values: curbInput,
+      evaluated: await Effect.runPromise(calculateEffect("curb-65", curbInput)),
+    });
+    expect(curbCanonical.calculatorName).toBe("CURB-65");
+    expect(curbCanonical.scoreDisplay).toBe("0");
+    expect(curbCanonical.trace.variantId).toBe("curb-65");
+    expect(curbCanonical.trace.result.unit).toEqual({ kind: "unitless" });
+    expect(curbCanonical.trace.selectors).toEqual(
+      expect.arrayContaining([
+        { key: "mode", value: "curb-65", origin: "explicit" },
+        { key: "urea.unit", value: "mg-dl", origin: "explicit" },
+      ]),
+    );
+    expect(
+      curbCanonical.trace.effectiveInputs.find((entry) => entry.field === "urea")?.unit,
+    ).toEqual({ kind: "explicit", unit: "mg/dL" });
+
+    const crbInput = {
+      mode: "crb-65",
+      confusion: true,
+      respiratoryRate: 32,
+      systolicBloodPressure: 85,
+      diastolicBloodPressure: 55,
+      ageYears: 70,
+    };
+    const crbFields = {
+      mode: { state: "Confirmed" as const, value: "crb-65", evidence: obs },
+      confusion: { state: "Confirmed" as const, value: true, evidence: obs },
+      urea: { state: "Missing" as const, evidence: missing },
+      respiratoryRate: { state: "Confirmed" as const, value: 32, evidence: obs },
+      systolicBloodPressure: { state: "Confirmed" as const, value: 85, evidence: obs },
+      diastolicBloodPressure: { state: "Confirmed" as const, value: 55, evidence: obs },
+      ageYears: { state: "Confirmed" as const, value: 70, evidence: obs },
+    };
+    const crbCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("curb-65"),
+      spec: curbSpec,
+      fields: crbFields,
+      values: crbInput,
+      evaluated: await Effect.runPromise(calculateEffect("curb-65", crbInput)),
+    });
+    expect(crbCanonical.calculatorName).toBe("CRB-65");
+    expect(crbCanonical.scoreDisplay).toBe("4");
+    expect(crbCanonical.trace.variantId).toBe("crb-65");
+    expect(crbCanonical.trace.result.unit).toEqual({ kind: "unitless" });
+    expect(crbCanonical.trace.effectiveInputs.some((entry) => entry.field === "urea")).toBe(false);
+    const crbCandidate = {
+      calculatorId: "curb-65",
+      calculatorName: crbCanonical.calculatorName,
+      calculatorVersion: crbCanonical.calculatorVersion,
+      inputs: crbFields,
+      scoreDisplay: crbCanonical.scoreDisplay,
+      numericScore: crbCanonical.numericScore,
+      category: crbCanonical.category,
+      severity: crbCanonical.severity,
+      interpretation: crbCanonical.interpretation,
+      engineStamp: crbCanonical.engineStamp,
+      engineResult: crbCanonical.engineResult,
+      trace: crbCanonical.trace,
+    };
+    expect(validateScoreAgainstSpec(crbCandidate, curbSpec)).toBeNull();
+    // Counterexample: CRB-65 confused with CURB-65, missing selector, or invented unit.
+    expect(
+      validateAcceptedScoreCoherence({
+        ...crbCandidate,
+        calculatorName: "CURB-65",
+        trace: { ...crbCanonical.trace, variantId: "curb-65", variantLabel: "CURB-65" },
+      }),
+    ).not.toBeNull();
+    const { mode: _omittedMode, ...crbWithoutMode } = crbFields;
+    expect(
+      validateAcceptedScoreCoherence({
+        ...crbCandidate,
+        inputs: crbWithoutMode,
+      }),
+    ).not.toBeNull();
+    expect(
+      validateAcceptedScoreCoherence({
+        ...crbCandidate,
+        scoreDisplay: "4 mmHg",
+        trace: {
+          ...crbCanonical.trace,
+          result: {
+            ...crbCanonical.trace.result,
+            display: "4 mmHg",
+            unit: { kind: "explicit", unit: "mmHg" },
+          },
+        },
+      }),
+    ).not.toBeNull();
+
+    // 3. SOFA legitimate with default omitted mode (recorded as origin: "default", source: null).
+    const sofaSpec = (await getLeanCalculatorSpec("sofa"))!;
+    const sofaInput = {
+      respiratory: { pao2: 350, fio2: 0.4, respiratorySupport: false },
+      coagulation: { platelets: 180 },
+      hepatic: { bilirubin: 0.8 },
+      cardiovascular: {
+        map: 75,
+        vasoactiveStatus: "none",
+        dopamine: { inUse: false },
+        dobutamine: { inUse: false },
+        epinephrine: { inUse: false },
+        norepinephrine: { inUse: false },
+      },
+      neurologic: { glasgow: 15 },
+      renal: { creatinine: 0.9 },
+    };
+    const sofaFields = {
+      respiratory: { state: "Confirmed" as const, value: sofaInput.respiratory, evidence: labObs },
+      coagulation: { state: "Confirmed" as const, value: sofaInput.coagulation, evidence: labObs },
+      hepatic: { state: "Confirmed" as const, value: sofaInput.hepatic, evidence: labObs },
+      cardiovascular: {
+        state: "Confirmed" as const,
+        value: sofaInput.cardiovascular,
+        evidence: obs,
+      },
+      neurologic: { state: "Confirmed" as const, value: sofaInput.neurologic, evidence: obs },
+      renal: { state: "Confirmed" as const, value: sofaInput.renal, evidence: labObs },
+    };
+    const sofaCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("sofa"),
+      spec: sofaSpec,
+      fields: sofaFields,
+      values: sofaInput,
+      evaluated: await Effect.runPromise(calculateEffect("sofa", sofaInput)),
+    });
+    expect(sofaCanonical.calculatorName).toBe("SOFA clássico (SOFA-1)");
+    expect(sofaCanonical.scoreDisplay).toBe("0");
+    expect(sofaCanonical.trace.variantId).toBe("sofa");
+    expect(sofaCanonical.trace.selectors).toEqual(
+      expect.arrayContaining([
+        { key: "mode", value: "sofa", origin: "default" },
+        { key: "respiratory.fio2Unit", value: "fraction", origin: "explicit" },
+      ]),
+    );
+    expect(sofaCanonical.trace.effectiveInputs).toEqual(
+      expect.arrayContaining([
+        {
+          field: "mode",
+          origin: "default",
+          value: "sofa",
+          unit: { kind: "unitless" },
+          source: null,
+        },
+      ]),
+    );
+    expect(
+      validateScoreAgainstSpec(
+        {
+          calculatorId: "sofa",
+          calculatorName: sofaCanonical.calculatorName,
+          calculatorVersion: sofaCanonical.calculatorVersion,
+          inputs: sofaFields,
+          scoreDisplay: sofaCanonical.scoreDisplay,
+          numericScore: sofaCanonical.numericScore,
+          category: sofaCanonical.category,
+          severity: sofaCanonical.severity,
+          interpretation: sofaCanonical.interpretation,
+          engineStamp: sofaCanonical.engineStamp,
+          engineResult: sofaCanonical.engineResult,
+          trace: sofaCanonical.trace,
+        },
+        sofaSpec,
+      ),
+    ).toBeNull();
+
+    // 4. QTc preserves HR-or-RR exclusive alternatives and rejects combining both.
+    const qtcSpec = (await getLeanCalculatorSpec("qtc"))!;
+    const qtcBase = {
+      ageYears: 45,
+      qtMs: 420,
+      qrsDurationMs: 90,
+      rhythmContext: "regular-unpaced",
+      sex: "female",
+    };
+    const qtcBaseFields = {
+      ageYears: { state: "Confirmed" as const, value: 45, evidence: obs },
+      qtMs: { state: "Confirmed" as const, value: 420, evidence: obs },
+      qrsDurationMs: { state: "Confirmed" as const, value: 90, evidence: obs },
+      rhythmContext: { state: "Confirmed" as const, value: "regular-unpaced", evidence: obs },
+      sex: { state: "Confirmed" as const, value: "female", evidence: obs },
+    };
+    const qtcRrFields = {
+      ...qtcBaseFields,
+      heartRate: { state: "Missing" as const, evidence: missing },
+      rrMs: { state: "Confirmed" as const, value: 800, evidence: obs },
+    };
+    const qtcCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("qtc"),
+      spec: qtcSpec,
+      fields: qtcRrFields,
+      values: { ...qtcBase, rrMs: 800 },
+      evaluated: await Effect.runPromise(calculateEffect("qtc", { ...qtcBase, rrMs: 800 })),
+    });
+    expect(qtcCanonical.scoreDisplay).toBe("469.6 ms");
+    expect(qtcCanonical.numericScore).toBe(469.6);
+    expect(qtcCanonical.trace.result.unit).toEqual({ kind: "explicit", unit: "ms" });
+    expect(qtcCanonical.trace.selectors).toEqual(
+      expect.arrayContaining([
+        { key: "rateInput", value: "rrMs", origin: "explicit" },
+        { key: "primaryFormula", value: "bazett", origin: "engine_selected" },
+      ]),
+    );
+    expect(
+      validateAcceptedScoreCoherence({
+        calculatorId: "qtc",
+        calculatorName: qtcCanonical.calculatorName,
+        calculatorVersion: qtcCanonical.calculatorVersion,
+        inputs: {
+          ...qtcRrFields,
+          heartRate: { state: "Confirmed", value: 75, evidence: obs },
+        },
+        scoreDisplay: qtcCanonical.scoreDisplay,
+        numericScore: qtcCanonical.numericScore,
+        category: qtcCanonical.category,
+        severity: qtcCanonical.severity,
+        interpretation: qtcCanonical.interpretation,
+        engineStamp: qtcCanonical.engineStamp,
+        engineResult: qtcCanonical.engineResult,
+        trace: qtcCanonical.trace,
+      }),
+    ).not.toBeNull();
+
+    // 5. Historical facts without trace resolve explicitly as unrecorded (never fabricated).
+    expect(resolveScoreTraceView({})).toEqual({ kind: "historical_unrecorded" });
   });
 });

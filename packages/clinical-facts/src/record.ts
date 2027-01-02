@@ -51,6 +51,7 @@ import type { NativeActor, NativeRevision } from "@pluma/contracts/native-patien
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import type { JsonValue } from "@pluma/contracts/shared";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import { validateAcceptedScoreCoherence } from "@pluma/contracts/medcalc/score-trace";
 import { ClinicalFactError } from "./patient";
 import { NativeBackupPolicySchema } from "@pluma/contracts/vault-jobs";
 
@@ -886,6 +887,8 @@ function validateLongitudinalRecord(
     )
       throw new ClinicalFactError("forbidden");
     if (previous || entity.scoreId !== entityId) throw new ClinicalFactError("invalid-fact");
+    if (validateAcceptedScoreCoherence(entity) !== null)
+      throw new ClinicalFactError("invalid-fact");
     return;
   }
   if (entity.turnId !== entityId) throw new ClinicalFactError("invalid-fact");

@@ -25,6 +25,7 @@ export * from "./ai/deidentification";
 
 export * from "./medcalc/catalog";
 export * from "./medcalc/extraction";
+export * from "./medcalc/score-trace";
 export * from "./medcalc/accepted-score";
 
 export * from "./rx/protocol";

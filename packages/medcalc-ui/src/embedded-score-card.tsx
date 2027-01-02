@@ -1,10 +1,11 @@
 import { knownInputs, reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
-import type {
-  ComputableScoreCard,
-  EvidenceRef,
-  PartialScoreCard,
-  ScoreProposalCard,
-  TriStateField,
+import {
+  formatScoreUnitLabel,
+  type ComputableScoreCard,
+  type EvidenceRef,
+  type PartialScoreCard,
+  type ScoreProposalCard,
+  type TriStateField,
 } from "@pluma/contracts";
 import { NoiseRings } from "@pluma/ui";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
@@ -276,12 +277,66 @@ function ScoreSummary({ card }: { card: ComputableScoreCard }) {
       <p className="inline-block rounded-sm border border-clinical-border bg-clinical-surface-subtle px-2 py-0.5 font-mono text-[11px] tabular-nums text-clinical-muted">
         Motor {engineStamp.engine} · v{engineStamp.engineVersion} · Calculadora v
         {card.calculatorVersion}
+        {card.trace ? ` · Variante ${card.trace.variantId}` : ""}
         {engineStamp.leanProofArtifact ? ` · ${engineStamp.leanProofArtifact}` : ""}
         {" · "}
         <time dateTime={engineStamp.computedAt}>
           {new Date(engineStamp.computedAt).toLocaleString("pt-BR")}
         </time>
       </p>
+      {card.trace ? (
+        <details>
+          <summary
+            className={`w-fit cursor-pointer rounded text-xs text-clinical-muted ${calculatorInteractiveFocusClassName}`}
+          >
+            Rastreabilidade técnica ({card.trace.variantLabel})
+          </summary>
+          <dl className="mt-1 space-y-1 rounded-md border border-clinical-border bg-clinical-surface-subtle p-3 text-xs text-clinical-text">
+            <div>
+              <dt className="font-semibold">Variante / instrumento</dt>
+              <dd>
+                {card.trace.variantLabel} ({card.trace.variantId}) · {card.trace.calculatorName}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Unidade do resultado</dt>
+              <dd>{formatScoreUnitLabel(card.trace.result.unit)}</dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Método</dt>
+              <dd>{card.trace.method}</dd>
+            </div>
+            <div>
+              <dt className="font-semibold">População</dt>
+              <dd>{card.trace.population}</dd>
+            </div>
+            {card.trace.selectors.length > 0 ? (
+              <div>
+                <dt className="font-semibold">Seletores</dt>
+                <dd>
+                  {card.trace.selectors
+                    .map(
+                      (selector) =>
+                        `${selector.key}=${selector.value} (${selector.origin === "default" ? "padrão do motor" : selector.origin === "engine_selected" ? "selecionado pelo motor" : "explícito"})`,
+                    )
+                    .join(" · ")}
+                </dd>
+              </div>
+            ) : null}
+            <div>
+              <dt className="font-semibold">Entradas utilizadas</dt>
+              <dd>
+                {card.trace.effectiveInputs
+                  .map(
+                    (input) =>
+                      `${scoreFieldLabel(input.field)}: ${displayFieldValue(input.value)} (${input.origin === "default" ? "padrão" : "explícito"}; ${formatScoreUnitLabel(input.unit)})`,
+                  )
+                  .join(" · ")}
+              </dd>
+            </div>
+          </dl>
+        </details>
+      ) : null}
       {references.length ? (
         <details>
           <summary

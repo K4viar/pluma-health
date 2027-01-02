@@ -51,7 +51,19 @@ import {
   latestLabsByAnalyte,
   listEncounterTranscriptTurns,
 } from "@pluma/projections/longitudinal";
-import { getCalculator } from "@pluma/medcalc-core";
+import { resolveVersionedLibraryReview } from "@pluma/contracts/clinical/library";
+import type { ScoreClinicalReviewSnapshot } from "@pluma/contracts/medcalc/score-trace";
+import {
+  buildCanonicalScoreEvaluation,
+  calculateEffect,
+  getCalculator,
+  validateScoreAgainstSpec,
+} from "@pluma/medcalc-core";
+import { knownInputs } from "@pluma/medcalc-core/calculator-fields";
+import {
+  getLeanCalculatorSpec,
+  type LeanCalculatorCatalogEntry,
+} from "@pluma/medcalc-core/lean/index";
 import { RxProtocolEngine } from "@pluma/rx-protocols";
 import { AppError } from "@pluma/shared/errors";
 import { YjsRoomManager } from "@pluma/realtime-sync";
@@ -69,6 +81,7 @@ import {
 import { persistProposalReview, type ProposalAudioReview } from "./proposal-audio-review";
 import { hasVaultSession } from "../auth/local-auth";
 import { requireEncounterAi } from "../native-clinical/encounters";
+import { MedCalcService } from "./medcalc";
 
 import {
   encounterClinicalChart,
@@ -435,6 +448,39 @@ interface AutomaticProposalRun {
 const automaticKey = (actor: NativeActor, encounterId: string) =>
   JSON.stringify([encounterId, actor.id]);
 const sameMedications = Schema.toEquivalence(Schema.Array(ProposedMedicationItem));
+function scoreReviewSnapshot(
+  repo: NativeClinicalRepository,
+  calculatorId: string,
+  calculatorVersion: string,
+  variantId: string,
+): ScoreClinicalReviewSnapshot {
+  const resolved = resolveVersionedLibraryReview(
+    repo.library.listClinicalLibraryReviews({
+      itemKind: "medcalc",
+      itemId: calculatorId,
+    }),
+    {
+      itemKind: "medcalc",
+      itemId: calculatorId,
+      currentVersion: calculatorVersion,
+      variantId: variantId !== calculatorId ? variantId : undefined,
+    },
+  );
+  return {
+    kind: "recorded",
+    status: resolved.effectiveStatus,
+    humanReviewConfirmed: resolved.humanReviewConfirmed,
+    itemVersion: calculatorVersion,
+    ...(resolved.currentReview?.variantId && {
+      variantId: resolved.currentReview.variantId,
+    }),
+    ...(resolved.currentReview?.temporalProvenance.reviewedAt && {
+      reviewedAt: resolved.currentReview.temporalProvenance.reviewedAt,
+    }),
+    ...(resolved.currentReview?.id && { reviewId: resolved.currentReview.id }),
+  };
+}
+
 function rejectBlocked(proposal: PrescriptionProposal) {
   if (proposal.blocked || proposal.alerts.some(({ severity }) => severity === "blocking"))
     throw new PrescriptionSafetyBlockedError({
@@ -450,6 +496,7 @@ const makeEncounterAi = Effect.gen(function* () {
   const settings = yield* AiSettingsService;
   const scribe = yield* ScribeService;
   const scores = yield* ScorePipeline;
+  const medcalc = yield* MedCalcService;
   const rx = yield* RxSuggestionPipeline;
   const engine = yield* RxProtocolEngine;
   const automatic = new WeakMap<Vault, Map<string, AutomaticProposalRun>>();
@@ -1213,24 +1260,41 @@ const makeEncounterAi = Effect.gen(function* () {
         const save = (
           repo: NativeClinicalRepository,
           verified: Extract<ScorePipelineCard, { kind: "computable" }>,
+          spec: LeanCalculatorCatalogEntry,
         ) => {
           const registered = getCalculator(verified.calculatorId);
           if (!registered)
             throw new AppError("Calculadora não reconhecida no catálogo clínico.", 409);
           if (
             verified.engineStamp.calculatorVersion !== verified.calculatorVersion ||
-            verified.calculatorVersion !== registered.version
+            verified.calculatorVersion !== registered.version ||
+            spec.id !== verified.calculatorId ||
+            spec.clinicalVersion !== verified.calculatorVersion
           )
             throw new AppError("A versão da calculadora mudou. Gere uma nova proposta.", 409);
-          const { kind: _, fields: inputs, ...rest } = verified;
+          if (!verified.trace)
+            throw new AppError(
+              "A proposta do escore não possui traço de rastreabilidade válido. Gere uma nova proposta.",
+              409,
+            );
+          const { kind: _, fields: inputs, trace, ...rest } = verified;
+          const clinicalReview = scoreReviewSnapshot(
+            repo,
+            verified.calculatorId,
+            verified.calculatorVersion,
+            trace.variantId,
+          );
           const score = Schema.decodeUnknownSync(AcceptedScoreFactSchema)({
             ...rest,
+            trace: { ...trace, clinicalReview },
             scoreId,
             inputs,
             factType: "accepted_score",
             acceptedAt: repo.context.now(),
             acceptedByClinicianId: actor.id,
           });
+          const validationError = validateScoreAgainstSpec(score, spec);
+          if (validationError) throw new AppError(validationError, 409);
           return repo.context.save(
             "acceptedScore",
             scoreId,
@@ -1249,9 +1313,71 @@ const makeEncounterAi = Effect.gen(function* () {
           const proposal = find(repo, id, proposalId);
           if (!("kind" in proposal) || proposal.patientId !== patient.id)
             throw new AppError("A proposta ainda não tem um escore calculado.", 409);
-          return proposal.kind === "computable" ? save(repo, proposal) : proposal;
+          return proposal;
         });
         if ("factType" in candidate) return candidate;
+
+        const spec = yield* Effect.tryPromise({
+          try: (signal) => getLeanCalculatorSpec(candidate.calculatorId, { signal }, medcalc),
+          catch: () => new AppError("Descritor da calculadora indisponível.", 503),
+        });
+        if (!spec || spec.id !== candidate.calculatorId)
+          return yield* Effect.fail(new AppError("Descritor da calculadora indisponível.", 409));
+
+        if (candidate.kind === "computable") {
+          const values = knownInputs(candidate.fields);
+          const evaluated = yield* calculateEffect(candidate.calculatorId, values, medcalc).pipe(
+            Effect.mapError(
+              () => new AppError("Não foi possível verificar o escore no motor clínico.", 409),
+            ),
+          );
+          const canonical = yield* Effect.try({
+            try: () =>
+              buildCanonicalScoreEvaluation({
+                calculatorId: candidate.calculatorId,
+                spec,
+                fields: candidate.fields,
+                values,
+                evaluated,
+                computedAt: candidate.engineStamp.computedAt,
+              }),
+            catch: (error) =>
+              new AppError(
+                error instanceof Error && error.message.trim()
+                  ? error.message
+                  : "O resultado do escore divergiu do motor clínico.",
+                409,
+              ),
+          });
+          if (
+            candidate.scoreDisplay !== canonical.scoreDisplay ||
+            candidate.numericScore !== canonical.numericScore ||
+            candidate.category !== canonical.category ||
+            candidate.severity !== canonical.severity ||
+            candidate.interpretation !== canonical.interpretation ||
+            candidate.calculatorName !== canonical.calculatorName ||
+            !isDeepStrictEqual(candidate.engineResult, canonical.engineResult)
+          )
+            return yield* Effect.fail(
+              new AppError(
+                "O resultado da proposta divergiu do contrato atual do motor clínico. Gere uma nova proposta.",
+                409,
+              ),
+            );
+          const verified: Extract<ScorePipelineCard, { kind: "computable" }> = {
+            ...candidate,
+            ...canonical,
+          };
+          return yield* clinical.perform(actor, (repo) => {
+            const { patient } = encounterContext(repo, id, true);
+            const existing = existingScore(repo, patient.id);
+            if (existing) return existing;
+            if (find(repo, id, proposalId) !== candidate)
+              throw new AppError("A proposta do escore mudou.", 409);
+            return save(repo, verified, spec);
+          });
+        }
+
         if (!fields)
           return yield* Effect.fail(
             new AppError("Preencha os campos obrigatórios do escore.", 409),
@@ -1275,7 +1401,7 @@ const makeEncounterAi = Effect.gen(function* () {
             completed.calculatorVersion !== candidate.calculatorVersion
           )
             throw new AppError("A proposta do escore mudou.", 409);
-          return save(repo, completed);
+          return save(repo, completed, spec);
         });
       }),
     preparePrescriptionProposal: (
