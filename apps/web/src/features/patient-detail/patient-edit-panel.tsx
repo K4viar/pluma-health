@@ -24,23 +24,30 @@ const readPatientSex = Schema.decodeUnknownSync(PatientSexSchema);
 
 export function PatientEditPanel({
   canWrite,
+  canEditNotes = true,
   patient,
   onSaved,
 }: {
   canWrite: boolean;
+  canEditNotes?: boolean;
   patient: Patient;
   onSaved: () => Promise<void>;
 }) {
   const { toast } = useToast();
-  const [form, setForm] = useState(() => patientForm(patient));
-  const [savedForm, setSavedForm] = useState(() => patientForm(patient));
+  const [form, setForm] = useState(() => patientForm(patient, canEditNotes));
+  const [savedForm, setSavedForm] = useState(() => patientForm(patient, canEditNotes));
   const [expectedUpdatedAt, setExpectedUpdatedAt] = useState(patient.updatedAt);
   const dirty = JSON.stringify(form) !== JSON.stringify(savedForm);
 
   const mutation = useMutation({
-    mutationFn: () => updatePatient(patient.id, { ...form, expectedUpdatedAt }),
+    mutationFn: () =>
+      updatePatient(patient.id, {
+        ...form,
+        notes: canEditNotes ? form.notes : "",
+        expectedUpdatedAt,
+      }),
     onSuccess: async ({ patient: saved }) => {
-      const next = patientForm(saved);
+      const next = patientForm(saved, canEditNotes);
       setForm(next);
       setSavedForm(next);
       setExpectedUpdatedAt(saved.updatedAt);
@@ -64,7 +71,11 @@ export function PatientEditPanel({
     <Panel>
       <SectionHeader
         title="Cadastro"
-        description="Identificação, contato e observações. Salva separado do perfil ampliado abaixo."
+        description={
+          canEditNotes
+            ? "Identificação, contato e observações. Salva separado do perfil ampliado abaixo."
+            : "Identificação e contato do paciente."
+        }
       />
       {!canWrite ? <p className="text-sm text-clinical-muted">Modo somente leitura.</p> : null}
       <form
@@ -150,15 +161,19 @@ export function PatientEditPanel({
               onChange={(event) => setForm({ ...form, address: event.target.value })}
             />
           </Field>
-          <h3 className="border-t border-clinical-border pt-3 text-sm font-semibold text-clinical-text">
-            Observações
-          </h3>
-          <Field label="Alertas/notas do cadastro">
-            <Textarea
-              value={form.notes}
-              onChange={(event) => setForm({ ...form, notes: event.target.value })}
-            />
-          </Field>
+          {canEditNotes ? (
+            <>
+              <h3 className="border-t border-clinical-border pt-3 text-sm font-semibold text-clinical-text">
+                Observações
+              </h3>
+              <Field label="Alertas/notas do cadastro">
+                <Textarea
+                  value={form.notes}
+                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                />
+              </Field>
+            </>
+          ) : null}
           {dirty ? (
             <output className="block text-sm text-clinical-warning-ink">
               Alterações ainda não salvas.
@@ -194,7 +209,7 @@ export function PatientEditPanel({
   );
 }
 
-function patientForm(patient: Patient) {
+function patientForm(patient: Patient, canEditNotes: boolean) {
   return {
     fullName: patient.fullName,
     dateOfBirth: patient.dateOfBirth,
@@ -203,6 +218,6 @@ function patientForm(patient: Patient) {
     phone: patient.phone,
     email: patient.email,
     address: patient.address,
-    notes: patient.notes,
+    notes: canEditNotes ? patient.notes : "",
   };
 }

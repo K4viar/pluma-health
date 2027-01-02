@@ -5,7 +5,7 @@ import {
   type CreatePatientInput,
   type Patient,
 } from "@pluma/contracts/patient";
-import { pagePatientGroups } from "@pluma/shared/patient-display";
+import { formatCpf, pagePatientGroups } from "@pluma/shared/patient-display";
 import { NativePatientSearchResultSchema } from "@pluma/contracts/native-patient";
 import { roleHasPermission } from "@pluma/contracts/permissions";
 import {
@@ -61,11 +61,13 @@ export const patientGroupResponseSchema = Schema.Struct({ group: patientGroupSch
 export function PatientDemographics({
   initial,
   editable,
+  canEditNotes = true,
   save,
   onSaved,
 }: {
   initial?: Patient;
   editable: boolean;
+  canEditNotes?: boolean;
   save: (value: CreatePatientInput) => Promise<{ patient: Patient }>;
   onSaved: (patient: Patient) => void;
 }) {
@@ -77,12 +79,16 @@ export function PatientDemographics({
     phone: initial?.phone ?? "",
     email: initial?.email ?? "",
     address: initial?.address ?? "",
-    notes: initial?.notes ?? "",
+    notes: canEditNotes ? (initial?.notes ?? "") : "",
   }));
+  const visibleFields = canEditNotes
+    ? demographicFields
+    : demographicFields.filter(([key]) => key !== "notes");
   const saving = useMutation({
     mutationFn: async () => {
       const result = Schema.decodeUnknownResult(createPatientInputSchema)({
         ...form,
+        notes: canEditNotes ? form.notes : "",
         fullName: form.fullName.trim(),
       });
       if (result._tag === "Failure") throw new Error("Confira o nome, o CPF, a data e o e-mail.");
@@ -92,7 +98,7 @@ export function PatientDemographics({
   });
   return (
     <>
-      {demographicFields.map(([key, label]) =>
+      {visibleFields.map(([key, label]) =>
         key === "dateOfBirth" ? (
           <DateField
             key={key}
@@ -274,6 +280,7 @@ export function PatientDirectory({
           {importing && canWrite && (
             <PatientImportDialog
               hub={hub}
+              canEditNotes={canManageGroups}
               onClose={() => setImporting(false)}
               onImported={() => invalidatePatientDirectory(queryClient)}
             />
@@ -282,6 +289,7 @@ export function PatientDirectory({
             <Dialog title="Novo paciente" onClose={() => setRegistering(false)}>
               <PatientDemographics
                 editable
+                canEditNotes={canManageGroups}
                 save={hub.patients.createPatient}
                 onSaved={(patient) => {
                   void invalidatePatientDirectory(queryClient);
@@ -449,11 +457,14 @@ export function PatientDirectory({
           <Row
             title={patient.fullName}
             avatar={patient.fullName}
-            detail={
+            detail={[
               patient.dateOfBirth
                 ? `Nascimento: ${patient.dateOfBirth.split("-").toReversed().join("/")}`
-                : "Nascimento não informado"
-            }
+                : "Nascimento não informado",
+              patient.documentId ? `CPF ${formatCpf(patient.documentId)}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             badge={
               patientGroups?.length ? (
                 <View style={{ gap: 4, alignItems: "flex-end" }}>

@@ -27,6 +27,22 @@ export const patientImportMappingSchema = Schema.Record(
 );
 export type PatientImportMapping = Schema.Schema.Type<typeof patientImportMappingSchema>;
 
+const mappingColumnNameSchema = Schema.String.check(Schema.isMaxLength(120));
+
+export const patientImportMappingOverrideSchema = Schema.Struct({
+  fullName: Schema.optionalKey(mappingColumnNameSchema),
+  cpf: Schema.optionalKey(mappingColumnNameSchema),
+  birthDate: Schema.optionalKey(mappingColumnNameSchema),
+  sex: Schema.optionalKey(mappingColumnNameSchema),
+  phone: Schema.optionalKey(mappingColumnNameSchema),
+  email: Schema.optionalKey(mappingColumnNameSchema),
+  address: Schema.optionalKey(mappingColumnNameSchema),
+  notes: Schema.optionalKey(mappingColumnNameSchema),
+}).mapFields(Struct.map(Schema.mutableKey));
+export type PatientImportMappingOverride = Schema.Schema.Type<
+  typeof patientImportMappingOverrideSchema
+>;
+
 const hasImportContent = (input: {
   readonly content?: string | undefined;
   readonly contentBase64?: string | undefined;
@@ -43,7 +59,7 @@ export const patientImportPreviewInputSchema = Schema.Struct({
   contentBase64: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(3 * 1024 * 1024)),
   ),
-  mapping: Schema.optionalKey(patientImportMappingSchema),
+  mapping: Schema.optionalKey(patientImportMappingOverrideSchema),
 })
   .mapFields(Struct.map(Schema.mutableKey))
   .check(Schema.makeFilter(hasImportContent));
@@ -114,7 +130,7 @@ export const patientImportApplyInputSchema = Schema.Struct({
   contentBase64: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(3 * 1024 * 1024)),
   ),
-  mapping: Schema.optionalKey(patientImportMappingSchema),
+  mapping: Schema.optionalKey(patientImportMappingOverrideSchema),
   expectedPreviewDigest: hexSha256,
   resolutions: Schema.Array(patientImportRowResolutionSchema).pipe(Schema.mutable),
 })

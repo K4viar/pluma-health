@@ -33,7 +33,7 @@ import {
   verifyPreparedPassword,
   verifyPreparedPin,
 } from "@pluma/server-runtime/native-auth";
-import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
 import { AppError } from "@pluma/shared/errors";
@@ -109,8 +109,10 @@ export function registerNativeAuthRoutes(
     clearSigning(sessionIds);
     return runtime.runPromise(
       Effect.gen(function* () {
+        const tickets = yield* WebSocketTickets;
         const connections = yield* WebSocketConnectionsService;
         for (const sessionId of sessionIds) {
+          yield* tickets.invalidateBySessionId(sessionId);
           yield* connections.sendToSession(sessionId, {
             type: "session.status",
             session: { authenticated: false, user: null },

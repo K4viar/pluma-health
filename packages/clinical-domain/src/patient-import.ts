@@ -11,12 +11,16 @@ import type {
   PatientImportFieldKey,
   PatientImportFormat,
   PatientImportMapping,
+  PatientImportMappingOverride,
   PatientImportMatch,
   PatientImportPreviewOutput,
   PatientImportPreviewRow,
 } from "@pluma/contracts/patient-import";
 import { AppError } from "@pluma/shared/errors";
+import { maskCpf } from "@pluma/shared/patient-display";
 import { foldPtBr, stripDiacritics } from "@pluma/shared/text";
+
+export { maskCpf };
 
 export const maxPatientImportRows = 500;
 
@@ -59,12 +63,6 @@ function normalizeHeaderKey(value: string): string {
 
 export function normalizePersonName(value: string): string {
   return foldPtBr(value.trim()).replace(/\s+/gu, " ");
-}
-
-export function maskCpf(raw: string): string {
-  const digits = normalizeCpf(raw);
-  if (digits.length !== 11) return "***";
-  return `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
 }
 
 function detectDelimiter(text: string): "," | ";" {
@@ -453,7 +451,7 @@ export function buildPatientImportPreview(input: {
   readonly format: PatientImportFormat;
   readonly content: string;
   readonly sourceSha256?: string;
-  readonly mapping?: PatientImportMapping;
+  readonly mapping?: PatientImportMappingOverride;
   readonly existingPatients: readonly ExistingPatientIdentity[];
   readonly hashSha256: (text: string) => string;
   readonly now?: Date;

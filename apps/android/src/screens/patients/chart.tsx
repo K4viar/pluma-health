@@ -591,6 +591,7 @@ function ChartWorkspace({
             key={patient.updatedAt}
             initial={patient}
             editable={canWritePatients}
+            canEditNotes={false}
             save={(input) =>
               hub.patients.updatePatient(patient.id, {
                 ...input,

@@ -1181,6 +1181,7 @@ class UnlockedVault {
     lookupCache?: Map<string, Buffer>,
     lookupKey?: Uint8Array,
     wrappingKey?: Uint8Array,
+    factKeyCache?: Map<string, Buffer>,
   ): { fact: DecodedFact; signature: string } {
     const record = decodeFact(row.record);
     const header = record.header;
@@ -1199,7 +1200,14 @@ class UnlockedVault {
       throw new VaultError("integrity");
     this.requireNonce(header.keyId, "fact/v1", record.envelope);
     return {
-      fact: this.openStoredFact(record, verifiers, lookupCache, lookupKey, wrappingKey),
+      fact: this.openStoredFact(
+        record,
+        verifiers,
+        lookupCache,
+        lookupKey,
+        wrappingKey,
+        factKeyCache,
+      ),
       signature: record.signature,
     };
   }
@@ -1210,6 +1218,7 @@ class UnlockedVault {
     lookupCache?: Map<string, Buffer>,
     lookupKey?: Uint8Array,
     wrappingKey?: Uint8Array,
+    factKeyCache?: Map<string, Buffer>,
   ): DecodedFact {
     const { header } = record;
     const hash = hashEnvelope(factContext(header), record.envelope);
@@ -1222,11 +1231,25 @@ class UnlockedVault {
         : verifyBytes(this.devicePublicKey(header.deviceId), hash, record.signature))
     )
       throw new VaultError("integrity");
-    const rowKey = this.projectionReads.key.get({ keyId: header.keyId });
-    if (!rowKey || rowKey.scopeId !== header.scopeId || rowKey.keyVersion !== header.keyVersion)
-      throw new VaultError("integrity");
-    const patientKey = this.patientKey(rowKey, wrappingKey);
-    const key = deriveSubkey(patientKey, this.vaultId, "fact/v1");
+    const cacheId = `${header.keyId}\0${header.scopeId}\0${header.keyVersion}`;
+    const cachedKey = factKeyCache?.get(cacheId);
+    let ephemeralKey: Buffer | undefined;
+    let key: Buffer;
+    if (cachedKey) {
+      key = cachedKey;
+    } else {
+      const rowKey = this.projectionReads.key.get({ keyId: header.keyId });
+      if (!rowKey || rowKey.scopeId !== header.scopeId || rowKey.keyVersion !== header.keyVersion)
+        throw new VaultError("integrity");
+      const patientKey = this.patientKey(rowKey, wrappingKey);
+      try {
+        key = deriveSubkey(patientKey, this.vaultId, "fact/v1");
+      } finally {
+        patientKey.fill(0);
+      }
+      if (factKeyCache) factKeyCache.set(cacheId, key);
+      else ephemeralKey = key;
+    }
     let bytes: Buffer | undefined;
     try {
       bytes = open(key, record.envelope, factContext(header));
@@ -1240,8 +1263,7 @@ class UnlockedVault {
       return { header, content, contentHash: record.contentHash };
     } finally {
       bytes?.fill(0);
-      key.fill(0);
-      patientKey.fill(0);
+      ephemeralKey?.fill(0);
     }
   }
 
@@ -1406,6 +1428,7 @@ class UnlockedVault {
       const wrappingKey = deriveSubkey(this.vmk, this.vaultId, "patient-key-wrap/v1");
       try {
         const lookupCache = new Map<string, Buffer>();
+        const projectionKeyCache = new Map<string, Buffer>();
         const ns = this.lookup("lookup-namespace/v1", namespace, lookupCache, lookupKey);
         const token = this.lookup(namespace, value, lookupCache, lookupKey);
         // The (namespace, token, target_id) index yields ASCII UUIDs in JS string order.
@@ -1437,71 +1460,77 @@ class UnlockedVault {
           )
           .iterate(ns, token);
         const dataVersion = this.dataVersion();
-        return Array.from(rows, (joined) => {
-          const streamId = joined.targetId;
-          const cached = this.cachedHead(streamId, dataVersion);
-          let head: ProjectionHead | DecodedFact | undefined;
-          if (cached) {
-            head = cached.head ?? undefined;
-          } else {
-            const history = this.streamHistory(streamId, lookupKey, wrappingKey);
-            this.rememberHead(streamId, history, dataVersion);
-            head = history.head;
-          }
-          if (!head) throw new VaultError("projection");
-          const projectionRow =
-            joined.streamId !== null &&
-            joined.scopeId !== null &&
-            joined.keyId !== null &&
-            joined.throughFactHash !== null &&
-            joined.reducerVersion !== null &&
-            joined.record !== null
-              ? {
-                  streamId: joined.streamId,
-                  scopeId: joined.scopeId,
-                  keyId: joined.keyId,
-                  throughFactHash: joined.throughFactHash,
-                  reducerVersion: joined.reducerVersion,
-                  record: Buffer.from(
-                    joined.record.buffer,
-                    joined.record.byteOffset,
-                    joined.record.byteLength,
-                  ),
-                }
-              : null;
-          const keyRow =
-            joined.keyId !== null &&
-            joined.keyScopeId !== null &&
-            joined.keyVersion !== null &&
-            joined.keyRecord !== null
-              ? {
-                  keyId: joined.keyId,
-                  scopeId: joined.keyScopeId,
-                  keyVersion: joined.keyVersion,
-                  record: Buffer.from(
-                    joined.keyRecord.buffer,
-                    joined.keyRecord.byteOffset,
-                    joined.keyRecord.byteLength,
-                  ),
-                }
-              : undefined;
-          const projection = this.readProjectionCore(
-            streamId,
-            head,
-            lookupCache,
-            lookupKey,
-            wrappingKey,
-            projectionRow,
-            keyRow,
-          );
-          if (
-            !projection?.lookups.some(
-              (lookup) => lookup.namespace === namespace && lookup.value === value,
+        try {
+          return Array.from(rows, (joined) => {
+            const streamId = joined.targetId;
+            const cached = this.cachedHead(streamId, dataVersion);
+            let head: ProjectionHead | DecodedFact | undefined;
+            if (cached) {
+              head = cached.head ?? undefined;
+            } else {
+              const history = this.streamHistory(streamId, lookupKey, wrappingKey);
+              this.rememberHead(streamId, history, dataVersion);
+              head = history.head;
+            }
+            if (!head) throw new VaultError("projection");
+            const projectionRow =
+              joined.streamId !== null &&
+              joined.scopeId !== null &&
+              joined.keyId !== null &&
+              joined.throughFactHash !== null &&
+              joined.reducerVersion !== null &&
+              joined.record !== null
+                ? {
+                    streamId: joined.streamId,
+                    scopeId: joined.scopeId,
+                    keyId: joined.keyId,
+                    throughFactHash: joined.throughFactHash,
+                    reducerVersion: joined.reducerVersion,
+                    record: Buffer.from(
+                      joined.record.buffer,
+                      joined.record.byteOffset,
+                      joined.record.byteLength,
+                    ),
+                  }
+                : null;
+            const keyRow =
+              joined.keyId !== null &&
+              joined.keyScopeId !== null &&
+              joined.keyVersion !== null &&
+              joined.keyRecord !== null
+                ? {
+                    keyId: joined.keyId,
+                    scopeId: joined.keyScopeId,
+                    keyVersion: joined.keyVersion,
+                    record: Buffer.from(
+                      joined.keyRecord.buffer,
+                      joined.keyRecord.byteOffset,
+                      joined.keyRecord.byteLength,
+                    ),
+                  }
+                : undefined;
+            const projection = this.readProjectionCore(
+              streamId,
+              head,
+              lookupCache,
+              lookupKey,
+              wrappingKey,
+              projectionRow,
+              keyRow,
+              projectionKeyCache,
+            );
+            if (
+              !projection?.lookups.some(
+                (lookup) => lookup.namespace === namespace && lookup.value === value,
+              )
             )
-          )
-            throw new VaultError("projection");
-          return select(streamId, projection);
-        });
+              throw new VaultError("projection");
+            return select(streamId, projection);
+          });
+        } finally {
+          for (const key of projectionKeyCache.values()) key.fill(0);
+          projectionKeyCache.clear();
+        }
       } finally {
         lookupKey.fill(0);
         wrappingKey.fill(0);
@@ -1517,6 +1546,7 @@ class UnlockedVault {
     wrappingKey?: Uint8Array,
     prefetchedRow?: typeof tables.projections.$inferSelect | null,
     prefetchedKey?: KeyRow,
+    projectionKeyCache?: Map<string, Buffer>,
   ): Projection | null {
     const row =
       prefetchedRow !== undefined
@@ -1551,8 +1581,22 @@ class UnlockedVault {
       if (!keyRow || keyRow.scopeId !== header.scopeId || keyRow.keyVersion !== header.keyVersion)
         throw new VaultError("projection");
       this.requireNonce(header.keyId, "projection/v1", envelope);
-      const patientKey = this.patientKey(keyRow, wrappingKey);
-      const key = deriveSubkey(patientKey, this.vaultId, "projection/v1");
+      const cacheId = `${header.keyId}\0${header.scopeId}\0${header.keyVersion}`;
+      const cachedKey = projectionKeyCache?.get(cacheId);
+      let ephemeralKey: Buffer | undefined;
+      let key: Buffer;
+      if (cachedKey) {
+        key = cachedKey;
+      } else {
+        const patientKey = this.patientKey(keyRow, wrappingKey);
+        try {
+          key = deriveSubkey(patientKey, this.vaultId, "projection/v1");
+        } finally {
+          patientKey.fill(0);
+        }
+        if (projectionKeyCache) projectionKeyCache.set(cacheId, key);
+        else ephemeralKey = key;
+      }
       let bytes: Buffer | undefined;
       try {
         bytes = open(key, envelope, { purpose: "projection/v1", ...header });
@@ -1561,8 +1605,7 @@ class UnlockedVault {
         return projection;
       } finally {
         bytes?.fill(0);
-        key.fill(0);
-        patientKey.fill(0);
+        ephemeralKey?.fill(0);
       }
     } catch {
       throw new VaultError("projection");
@@ -2497,6 +2540,34 @@ class UnlockedVault {
     return this.sign(Buffer.concat([Buffer.from("pluma/clinical-archive/v1\0"), digest]));
   }
 
+  latestFactAnchor(): { globalSeq: number; contentHash: string | null } {
+    return this.read(() => {
+      this.verifyInternal(true);
+      const row = this.sqlite
+        .query<{ globalSeq: number; contentHash: string }, []>(
+          "SELECT global_seq AS globalSeq, content_hash AS contentHash FROM clinical_facts ORDER BY global_seq DESC LIMIT 1",
+        )
+        .get();
+      return row
+        ? { globalSeq: row.globalSeq, contentHash: row.contentHash }
+        : { globalSeq: 0, contentHash: null };
+    });
+  }
+
+  factContentHashAt(globalSeq: number): string | null {
+    if (!Number.isSafeInteger(globalSeq) || globalSeq < 0) throw new VaultError("input");
+    if (globalSeq === 0) return null;
+    return this.read(() => {
+      this.verifyInternal(true);
+      const row = this.sqlite
+        .query<{ contentHash: string }, [number]>(
+          "SELECT content_hash AS contentHash FROM clinical_facts WHERE global_seq = ?",
+        )
+        .get(globalSeq);
+      return row?.contentHash ?? null;
+    });
+  }
+
   visitFacts(
     visitor: (
       fact: DecodedFact,
@@ -2504,14 +2575,22 @@ class UnlockedVault {
     ) => boolean | void,
     order: "oldest" | "newest" = "oldest",
     afterGlobalSeq = 0,
+    throughGlobalSeq?: number,
   ): void {
     this.read(() => {
       this.verifyInternal(true);
       if (!Number.isSafeInteger(afterGlobalSeq) || afterGlobalSeq < 0)
         throw new VaultError("input");
+      if (
+        throughGlobalSeq !== undefined &&
+        (!Number.isSafeInteger(throughGlobalSeq) || throughGlobalSeq < 0)
+      )
+        throw new VaultError("input");
+      if (throughGlobalSeq !== undefined && throughGlobalSeq <= afterGlobalSeq) return;
       const lookupKey = deriveSubkey(this.vmk, this.vaultId, "lookup-index/v1");
       const wrappingKey = deriveSubkey(this.vmk, this.vaultId, "patient-key-wrap/v1");
       const lookupCache = new Map<string, Buffer>();
+      const factKeyCache = new Map<string, Buffer>();
       const deviceKeys = new Map<string, string>();
       const verifiers = new Map<string, ReturnType<typeof createDeviceVerifier>>();
       const getPublicKey = (deviceId: string) => {
@@ -2525,12 +2604,20 @@ class UnlockedVault {
       };
       try {
         const direction = order === "newest" ? "DESC" : "ASC";
-        const rows = this.sqlite
-          .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number]>(
-            "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? ORDER BY global_seq " +
-              direction,
-          )
-          .iterate(afterGlobalSeq);
+        const rows =
+          throughGlobalSeq === undefined
+            ? this.sqlite
+                .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number]>(
+                  "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? ORDER BY global_seq " +
+                    direction,
+                )
+                .iterate(afterGlobalSeq)
+            : this.sqlite
+                .query<Omit<FactRow, "record"> & { record: Uint8Array }, [number, number]>(
+                  "SELECT global_seq AS globalSeq, fact_id AS factId, stream_id AS streamId, stream_seq AS streamSeq, scope_id AS scopeId, key_id AS keyId, device_id AS deviceId, device_seq AS deviceSeq, content_hash AS contentHash, record FROM clinical_facts WHERE global_seq > ? AND global_seq <= ? ORDER BY global_seq " +
+                    direction,
+                )
+                .iterate(afterGlobalSeq, throughGlobalSeq);
         for (const raw of rows) {
           const publicKey = getPublicKey(raw.deviceId);
           const row: FactRow = {
@@ -2543,10 +2630,13 @@ class UnlockedVault {
             lookupCache,
             lookupKey,
             wrappingKey,
+            factKeyCache,
           );
           if (visitor(fact, { signature, publicKey, globalSeq: row.globalSeq }) === false) break;
         }
       } finally {
+        for (const key of factKeyCache.values()) key.fill(0);
+        factKeyCache.clear();
         lookupKey.fill(0);
         wrappingKey.fill(0);
       }

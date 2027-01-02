@@ -15,10 +15,11 @@ import {
   patientImportPreviewInputSchema,
   patientImportPreviewOutputSchema,
   type PatientImportApplyOutput,
+  type PatientImportMappingOverride,
   type PatientImportPreviewOutput,
   type PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
-import { roleHasPermission } from "@pluma/contracts/permissions";
+import { roleHasPermission, type Role } from "@pluma/contracts/permissions";
 import { projectionKindNamespace } from "@pluma/projections/patient";
 import { nativeSystemAuditReducer, nativeVaultReducer } from "@pluma/projections/system-audit";
 import { AppError } from "@pluma/shared/errors";
@@ -188,6 +189,33 @@ function readExistingBatchData(
   return data;
 }
 
+const patientImportNotesForbiddenMessage =
+  "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.";
+
+function assertPatientImportMappingAuthorized(
+  role: Role,
+  mapping: PatientImportMappingOverride | undefined,
+): void {
+  if (!roleHasPermission(role, "clinical:write") && mapping?.notes?.trim()) {
+    throw new AppError(patientImportNotesForbiddenMessage, 403);
+  }
+}
+
+function assertPatientImportNotesAuthorized(
+  role: Role,
+  mapping: PatientImportMappingOverride | undefined,
+  preview: PatientImportPreviewOutput,
+): void {
+  if (roleHasPermission(role, "clinical:write")) return;
+  if (
+    Boolean(mapping?.notes?.trim()) ||
+    Boolean(preview.appliedMapping.notes?.trim()) ||
+    preview.rows.some((row) => Boolean(row.normalized?.notes.trim()))
+  ) {
+    throw new AppError(patientImportNotesForbiddenMessage, 403);
+  }
+}
+
 export function previewPatientImport(
   vault: Vault,
   actor: NativeActor,
@@ -200,6 +228,7 @@ export function previewPatientImport(
   const input = Schema.decodeUnknownSync(patientImportPreviewInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
+  assertPatientImportMappingAuthorized(current.role, input.mapping);
   const { text, sourceSha256 } = decodeImportContent(input);
   return vault.readConsistently(() => {
     const existingPatients = listAllExistingPatientIdentities(vault);
@@ -211,6 +240,7 @@ export function previewPatientImport(
       existingPatients,
       hashSha256: sha256Hex,
     });
+    assertPatientImportNotesAuthorized(current.role, input.mapping, preview);
     return Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(preview);
   });
 }
@@ -227,6 +257,7 @@ export function applyPatientImport(
   const input = Schema.decodeUnknownSync(patientImportApplyInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
+  assertPatientImportMappingAuthorized(current.role, input.mapping);
   const { text, sourceSha256 } = decodeImportContent(input);
 
   return vault.transaction(() => {
@@ -240,6 +271,7 @@ export function applyPatientImport(
       existingPatients,
       hashSha256: sha256Hex,
     });
+    assertPatientImportNotesAuthorized(current.role, input.mapping, preview);
     const resolutionMap = buildResolutionMap(input.resolutions, preview.totalRows);
     const mappingSha256 = sha256Hex(JSON.stringify(preview.appliedMapping));
     const existingData = readExistingBatchData(

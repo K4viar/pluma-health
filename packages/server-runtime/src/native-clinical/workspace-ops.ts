@@ -39,6 +39,7 @@ import {
 import { nativeSystemAuditReducer } from "@pluma/projections/system-audit";
 import { AppError } from "@pluma/shared/errors";
 import { newId } from "@pluma/shared/ids";
+import { maskCpf } from "@pluma/shared/patient-display";
 import type { Vault } from "@pluma/vault-store";
 import { readLocalAuthState } from "../auth/local-auth";
 import type { ClinicalContext } from "./context";
@@ -455,7 +456,15 @@ export class NativeWorkspaceOps {
           : timeOrder(a, b)) || a.id.localeCompare(b.id),
     );
     return {
-      patients: patients.slice(input.offset, input.offset + input.limit),
+      patients: patients.slice(input.offset, input.offset + input.limit).map((patient) =>
+        canReadClinical
+          ? patient
+          : {
+              ...patient,
+              notes: "",
+              documentId: maskCpf(patient.documentId),
+            },
+      ),
       total: patients.length,
       ...(totals ? { completeness: totals } : {}),
     };

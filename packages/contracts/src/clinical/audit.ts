@@ -130,7 +130,8 @@ export const auditEventListQuerySchema = Schema.Struct({
   entityType: Schema.optional(auditEntityTypeSchema),
   search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
   excludeReads: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literals(["true", "false"])])),
-  cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(160))),
+  cursor: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+  snapshot: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
   from: Schema.optional(isoDateTimeSchema),
   to: Schema.optional(isoDateTimeSchema),
   limit: withFieldDefault(
@@ -147,6 +148,7 @@ export const auditEventListOutputSchema = Schema.Struct({
   auditEvents: Schema.Array(auditEventSchema).pipe(Schema.mutable),
   nextCursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
   hasMore: Schema.optionalKey(Schema.Boolean),
+  snapshot: Schema.optionalKey(Schema.String),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export type AuditEventType = Schema.Schema.Type<typeof auditEventTypeSchema>;

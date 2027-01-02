@@ -5,13 +5,19 @@ import {
   updateAppointmentInputSchema,
   appointmentListQuerySchema,
 } from "@pluma/contracts/appointment";
-import { roleHasPermission } from "@pluma/contracts/permissions";
+import { roleHasPermission, type Role } from "@pluma/contracts/permissions";
 import { listClinicalRecords } from "@pluma/projections/record";
 import { newId } from "@pluma/shared/ids";
 import { AppError } from "@pluma/shared/errors";
 import type { ClinicalContext } from "./context";
 import { NativeScheduleConfig } from "./schedule-config";
 import { clinicDayBoundary } from "@pluma/clinical-domain/clinic-calendar";
+
+export function projectAppointmentForActor(appointment: Appointment, role: Role): Appointment {
+  if (roleHasPermission(role, "records:read")) return appointment;
+  return { ...appointment, teamContext: "" };
+}
+
 export class NativeAgenda {
   constructor(private readonly context: ClinicalContext) {}
   list(input: unknown) {
@@ -47,18 +53,21 @@ export class NativeAgenda {
     return {
       appointments: matches
         .slice(query.offset, query.offset + (query.windowLimit ?? query.limit))
-        .map(({ appointment }) => appointment),
+        .map(({ appointment }) => projectAppointmentForActor(appointment, this.context.actor.role)),
       total: matches.length,
     };
   }
   create(input: unknown) {
     const data = Schema.decodeUnknownSync(createAppointmentInputSchema)(input);
+    const canClinicalWrite = roleHasPermission(this.context.actor.role, "clinical:write");
+    if (!canClinicalWrite && data.teamContext !== undefined && data.teamContext.trim().length > 0) {
+      throw new AppError("Permissão insuficiente para registrar contexto clínico da equipe.", 403);
+    }
     const replay = this.context.replay("appointment", data.requestId, data);
-    if (replay) return replay.entity;
+    if (replay) return projectAppointmentForActor(replay.entity, this.context.actor.role);
     const patient = data.patientId ? this.context.patient(data.patientId) : null;
     if (patient && data.patientName !== patient.fullName)
       throw new AppError("Confira o paciente selecionado no cadastro.", 409);
-    const canClinicalWrite = roleHasPermission(this.context.actor.role, "clinical:write");
     const clinicianUserId =
       data.clinicianUserId ?? (canClinicalWrite ? this.context.actor.id : null);
     if (!clinicianUserId) {
@@ -78,25 +87,30 @@ export class NativeAgenda {
       serviceId: data.serviceId ?? null,
       locationId: data.locationId ?? null,
       modality: data.modality ?? "in_person",
-      teamContext: data.teamContext ?? "",
+      teamContext: canClinicalWrite ? (data.teamContext ?? "") : "",
       status: "scheduled",
       statusReason: "",
       createdAt: now,
       updatedAt: now,
     };
     new NativeScheduleConfig(this.context).requireBookingReview(appointment, data.conflictReview);
-    return this.context.save("appointment", id, appointment, data, {
+    const saved = this.context.save("appointment", id, appointment, data, {
       reason: data.conflictReview
         ? "Agendamento registrado com encaixe: " + data.conflictReview.reason
         : "Agendamento registrado",
       ...(data.requestId ? { requestId: data.requestId } : {}),
     });
+    return projectAppointmentForActor(saved, this.context.actor.role);
   }
   update(id: string, input: unknown) {
     const data = Schema.decodeUnknownSync(updateAppointmentInputSchema)(input);
+    const canClinicalWrite = roleHasPermission(this.context.actor.role, "clinical:write");
+    if (!canClinicalWrite && data.teamContext !== undefined && data.teamContext.trim().length > 0) {
+      throw new AppError("Permissão insuficiente para alterar contexto clínico da equipe.", 403);
+    }
     const intent = { appointmentId: id, ...data };
     const replay = this.context.replay("appointment", data.requestId, intent);
-    if (replay) return replay.entity;
+    if (replay) return projectAppointmentForActor(replay.entity, this.context.actor.role);
     const current = this.context.require("appointment", id).entity;
     const patientId = data.patientId === undefined ? current.patientId : data.patientId;
     const patient = patientId ? this.context.patient(patientId) : null;
@@ -140,7 +154,6 @@ export class NativeAgenda {
         );
       }
     }
-    const canClinicalWrite = roleHasPermission(this.context.actor.role, "clinical:write");
     let nextClinicianUserId = current.clinicianUserId;
     if (data.clinicianUserId !== undefined) {
       const resolved = data.clinicianUserId ?? (canClinicalWrite ? this.context.actor.id : null);
@@ -164,7 +177,9 @@ export class NativeAgenda {
       serviceId: data.serviceId === undefined ? current.serviceId : data.serviceId,
       locationId: data.locationId === undefined ? current.locationId : data.locationId,
       modality: data.modality ?? current.modality,
-      teamContext: data.teamContext ?? current.teamContext,
+      teamContext: canClinicalWrite
+        ? (data.teamContext ?? current.teamContext)
+        : current.teamContext,
       status: data.status ?? current.status,
       statusReason: data.statusReason ?? current.statusReason,
       updatedAt: this.context.now(current.updatedAt),
@@ -196,11 +211,12 @@ export class NativeAgenda {
       );
     } else if (data.conflictReview)
       throw new AppError("O agendamento mudou. Verifique o encaixe novamente.", 409);
-    return this.context.save("appointment", id, appointment, intent, {
+    const saved = this.context.save("appointment", id, appointment, intent, {
       reason: data.conflictReview
         ? "Agendamento atualizado com encaixe: " + data.conflictReview.reason
         : data.statusReason?.trim() || "Agendamento atualizado",
       ...(data.requestId ? { requestId: data.requestId } : {}),
     });
+    return projectAppointmentForActor(saved, this.context.actor.role);
   }
 }

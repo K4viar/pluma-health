@@ -25,6 +25,7 @@ import {
   type PatientImportFieldKey,
   type PatientImportFormat,
   type PatientImportMapping,
+  type PatientImportMappingOverride,
   type PatientImportPreviewInput,
   type PatientImportPreviewOutput,
   type PatientImportResolutionAction,
@@ -115,7 +116,7 @@ export function buildPatientImportApplyInput(input: {
   format: PatientImportFormat;
   content?: string;
   contentBase64?: string;
-  mapping: PatientImportMapping;
+  mapping: PatientImportMappingOverride;
   preview: PatientImportPreviewOutput;
   resolutions: Readonly<Record<number, PatientImportResolutionAction>>;
 }): PatientImportApplyInput {

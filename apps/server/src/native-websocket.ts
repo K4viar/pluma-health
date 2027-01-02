@@ -109,7 +109,9 @@ export function registerNativeWebSocket(
         );
         if (
           session.sessionId !== initial.sessionId ||
-          session.vaultAccessId !== initial.vaultAccessId
+          session.vaultAccessId !== initial.vaultAccessId ||
+          session.user.id !== initial.user.id ||
+          session.user.role !== initial.user.role
         )
           throw new AppError("Sessão encerrada.", 401);
         return session;

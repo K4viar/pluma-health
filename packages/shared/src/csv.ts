@@ -1,10 +1,10 @@
 /**
  * Formula-injection-safe CSV cell encoder (RFC 4180 + spreadsheet protection).
- * Prefixes cells starting with control/formula characters (=, +, -, @, tab, CR, LF)
+ * Prefixes cells starting with control/formula characters (=, +, -, @, |, tab, CR, LF)
  * with a single quote before quoting.
  */
 export function csvCell(value: string): string {
-  const text = /^[\t\r\n]|^\s*[=+@-]/u.test(value) ? `'${value}` : value;
+  const text = /^[\t\r\n]|^\s*[=+@|-]/u.test(value) ? `'${value}` : value;
   return `"${text.replaceAll('"', '""')}"`;
 }
 

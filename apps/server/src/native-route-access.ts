@@ -13,14 +13,24 @@ import { VaultLifecycleService } from "@pluma/server-runtime/vault";
 import { AppError } from "@pluma/shared/errors";
 import type { Vault } from "@pluma/vault-store";
 
-export const authorize = (vault: Vault, headers: Headers, permission: Permission): NativeActor => {
+const authorizeSession = (
+  vault: Vault,
+  headers: Headers,
+  permission: Permission,
+): { readonly actor: NativeActor; readonly sessionId: string } => {
   const active = readVaultSession(vault, headers);
   if (!active) throw new AppError("Autenticação necessária.", 401);
   if (!roleHasPermission(active.user.role, permission)) {
     throw new AppError("Permissão insuficiente.", 403);
   }
-  return { id: active.user.id, name: active.user.name, role: active.user.role };
+  return {
+    actor: { id: active.user.id, name: active.user.name, role: active.user.role },
+    sessionId: active.sessionId,
+  };
 };
+
+export const authorize = (vault: Vault, headers: Headers, permission: Permission): NativeActor =>
+  authorizeSession(vault, headers, permission).actor;
 
 export function createNativeRouteAccess(runtime: NativeRuntime) {
   const execute = <A, E>(
@@ -55,6 +65,9 @@ export function createNativeRouteAccess(runtime: NativeRuntime) {
   const actor = (c: Context, permission: Permission) =>
     withVault((vault) => authorize(vault, c.req.raw.headers, permission));
 
+  const authorizedSession = (c: Context, permission: Permission) =>
+    withVault((vault) => authorizeSession(vault, c.req.raw.headers, permission));
+
   const requireAuthenticatedSession = (c: Context) =>
     withVault((vault) => {
       const active = readVaultSession(vault, c.req.raw.headers);
@@ -62,7 +75,14 @@ export function createNativeRouteAccess(runtime: NativeRuntime) {
       return active;
     });
 
-  return { execute, withVault, syncProfiles, actor, requireAuthenticatedSession };
+  return {
+    execute,
+    withVault,
+    syncProfiles,
+    actor,
+    authorizedSession,
+    requireAuthenticatedSession,
+  };
 }
 
 export type NativeRouteAccess = ReturnType<typeof createNativeRouteAccess>;

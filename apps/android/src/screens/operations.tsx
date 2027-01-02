@@ -353,6 +353,24 @@ export function Pending({
   );
 }
 
+async function readAuditCsvError(response: Response): Promise<string> {
+  try {
+    const parsed: unknown = await response.json();
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "error" in parsed &&
+      typeof parsed.error === "string" &&
+      parsed.error.trim()
+    ) {
+      return parsed.error;
+    }
+  } catch {
+    // Keep localized fallback when response body is not JSON.
+  }
+  return "Não foi possível exportar a auditoria em CSV.";
+}
+
 export function Audit({ hub, user }: ScreenProps) {
   const { colors } = useTheme();
   const [expandedId, setExpandedId] = useState<string>();
@@ -393,6 +411,8 @@ export function Audit({ hub, user }: ScreenProps) {
     enabled: allowed,
   });
 
+  const snapshot = list.data?.pages[0]?.snapshot;
+
   const exportCsv = useMutation({
     mutationFn: async () => {
       setExportFeedback("");
@@ -401,13 +421,16 @@ export function Audit({ hub, user }: ScreenProps) {
       if (filter.search) params.set("search", filter.search);
       if (filter.entityType) params.set("entityType", filter.entityType);
       if (filter.from) params.set("from", filter.from);
+      if (snapshot) params.set("snapshot", snapshot);
       params.set("excludeReads", String(filter.excludeReads));
       const url = new URL(`/api/audit-events/export.csv?${params.toString()}`, hub.origin);
       const response = await hub.http.fetch(url, {
         method: "GET",
         headers: { Accept: "text/csv" },
       });
-      if (!response.ok) throw new Error("Não foi possível exportar a auditoria em CSV.");
+      if (!response.ok) {
+        throw new Error(await readAuditCsvError(response));
+      }
       const csv = await response.text();
       return savePatientFile(
         hub,
@@ -570,8 +593,8 @@ export function Audit({ hub, user }: ScreenProps) {
                 <Action
                   size="sm"
                   variant="secondary"
-                  label="Tentar novamente"
-                  onPress={() => void (list.hasNextPage ? list.fetchNextPage() : list.refetch())}
+                  label="Recarregar auditoria"
+                  onPress={() => void list.refetch()}
                 />
               </>
             ) : null}

@@ -253,6 +253,7 @@ export async function readEncounterSocketStateSize(
 export async function createNativeHttpFixture(
   options?: Parameters<typeof makeNativeRuntime>[1] & {
     readonly freshVault?: boolean;
+    readonly auditLimits?: Parameters<typeof createNativeApp>[0]["auditLimits"];
   },
   seed?: { snapshot: string; passphrase: string },
   signing?: {
@@ -262,7 +263,7 @@ export async function createNativeHttpFixture(
   },
   tls?: { cert: string; key: string; ca: string },
 ) {
-  const { freshVault, ...runtimeOptions } = options ?? {};
+  const { freshVault, auditLimits, ...runtimeOptions } = options ?? {};
   const directory = mkdtempSync(join(tmpdir(), "pluma-native-full-http-"));
   const vaultPath = join(directory, "clinic.plumavault");
   const templateKey = signing?.crm ?? "";
@@ -322,6 +323,7 @@ export async function createNativeHttpFixture(
     runtime,
     baseUrl: origin,
     webOrigin: origin,
+    ...(auditLimits ? { auditLimits } : {}),
     ...(signing
       ? {
           vidaasConfiguration: signing.configuration,

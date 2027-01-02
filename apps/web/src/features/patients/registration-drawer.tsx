@@ -1,6 +1,8 @@
 import type { PatientPhone } from "@pluma/contracts/clinical/workspace-ops";
 import { isValidCpf, normalizeCpf, type Patient } from "@pluma/contracts/patient";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { newId } from "@pluma/shared/ids";
+import { maskCpf } from "@pluma/shared/patient-display";
 import { Drawer } from "@pluma/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -10,7 +12,7 @@ import { DiscardConfirmation } from "../../components/discard-confirmation";
 import { snapshotIsDirty } from "../../components/modal-discard";
 import { emptyPatient, PatientForm, validPatientBirthDate } from "../../components/patient-form";
 import { Button, Field, Input, Select } from "../../components/ui/primitives";
-import { createPatient, listPatients, queryKeys } from "../../lib/api";
+import { createPatient, getSession, listPatients, queryKeys } from "../../lib/api";
 import { workspaceApi } from "../../lib/api/workspace-ops";
 import { formatAge } from "../patient-detail/helpers";
 
@@ -84,6 +86,11 @@ export function RegistrationForm({
   onCloseRequestReady?: ((request: () => void) => void) | undefined;
 }) {
   const forAppointment = appointmentPatientName !== undefined;
+  const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+  const canWriteClinical = roleHasPermission(
+    session.data?.user?.role ?? "viewer",
+    "clinical:write",
+  );
   const [form, setForm] = useState(() => ({
     ...emptyPatient,
     fullName: appointmentPatientName?.slice(0, 200) ?? "",
@@ -96,6 +103,7 @@ export function RegistrationForm({
   const registeredRef = useRef<Patient | null>(null);
   const [registered, setRegistered] = useState(false);
   const cpf = isValidCpf(form.documentId) ? normalizeCpf(form.documentId) : "";
+  const maskedCpf = cpf ? maskCpf(cpf) : "";
   const validBirth = validPatientBirthDate(form.dateOfBirth);
   const rawName = validBirth ? form.fullName.trim() : "";
   const name = useDeferredValue(rawName);
@@ -111,7 +119,9 @@ export function RegistrationForm({
   });
   const duplicates = new Map(
     [
-      ...(cpf ? (cpfQuery.data?.patients ?? []) : []).filter((item) => item.documentId === cpf),
+      ...(cpf ? (cpfQuery.data?.patients ?? []) : []).filter(
+        (item) => item.documentId === cpf || item.documentId === maskedCpf,
+      ),
       ...(name ? (nameQuery.data?.patients ?? []) : []).filter(
         (item) =>
           item.dateOfBirth === form.dateOfBirth &&
@@ -127,7 +137,7 @@ export function RegistrationForm({
         setRegistered(true);
         onRegistered();
       }
-      if (cns || maritalStatus || (!noCep && cep) || phones.length) {
+      if (canWriteClinical && (cns || maritalStatus || (!noCep && cep) || phones.length)) {
         await workspaceApi.saveExtended(registeredRef.current.id, {
           expectedUpdatedAt: registeredRef.current.createdAt,
           cns,
@@ -267,114 +277,124 @@ export function RegistrationForm({
             </Button>
           </div>
         )}
-        <details className="rounded-xl border border-clinical-border p-3">
-          <summary className="cursor-pointer text-sm font-semibold">
-            Dados cadastrais opcionais
-          </summary>
-          <div className="mt-3 grid gap-3">
-            <Field label="CNS">
-              <Input value={cns} maxLength={32} onChange={(event) => setCns(event.target.value)} />
-            </Field>
-            <Field label="Estado civil">
-              <Input
-                value={maritalStatus}
-                maxLength={60}
-                onChange={(event) => setMaritalStatus(event.target.value)}
-              />
-            </Field>
-            <Field label="CEP">
-              <Input
-                value={cep}
-                disabled={noCep}
-                maxLength={16}
-                onChange={(event) => setCep(event.target.value)}
-              />
-            </Field>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={noCep}
-                onChange={(event) => setNoCep(event.target.checked)}
-              />
-              Não tenho o CEP
-            </label>
-          </div>
-        </details>
-        <details className="rounded-xl border border-clinical-border p-3">
-          <summary className="cursor-pointer text-sm font-semibold">
-            Telefones adicionais ({phones.length})
-          </summary>
-          {phones.map((phone, index) => (
-            <fieldset
-              key={phone.rowId}
-              className="mt-3 grid gap-3 border-t border-clinical-border pt-3"
-            >
-              <legend className="sr-only">Telefone {index + 1}</legend>
-              <div className="grid grid-cols-[6rem_1fr] gap-2">
-                <Field label="Código">
+        {canWriteClinical ? (
+          <>
+            <details className="rounded-xl border border-clinical-border p-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                Dados cadastrais opcionais
+              </summary>
+              <div className="mt-3 grid gap-3">
+                <Field label="CNS">
                   <Input
-                    value={phone.countryCode}
-                    maxLength={8}
-                    onChange={(event) => setPhone(index, { countryCode: event.target.value })}
+                    value={cns}
+                    maxLength={32}
+                    onChange={(event) => setCns(event.target.value)}
                   />
                 </Field>
-                <Field label="Número">
+                <Field label="Estado civil">
                   <Input
-                    type="tel"
-                    required
-                    minLength={3}
-                    maxLength={40}
-                    value={phone.number}
-                    onChange={(event) => setPhone(index, { number: event.target.value })}
+                    value={maritalStatus}
+                    maxLength={60}
+                    onChange={(event) => setMaritalStatus(event.target.value)}
                   />
                 </Field>
+                <Field label="CEP">
+                  <Input
+                    value={cep}
+                    disabled={noCep}
+                    maxLength={16}
+                    onChange={(event) => setCep(event.target.value)}
+                  />
+                </Field>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={noCep}
+                    onChange={(event) => setNoCep(event.target.checked)}
+                  />
+                  Não tenho o CEP
+                </label>
               </div>
-              <Field label="Tipo">
-                <Select
-                  value={phone.kind}
-                  onChange={(event) => {
-                    const kind = phoneKinds.find(([value]) => value === event.target.value)?.[0];
-                    if (kind) setPhone(index, { kind });
-                  }}
+            </details>
+            <details className="rounded-xl border border-clinical-border p-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                Telefones adicionais ({phones.length})
+              </summary>
+              {phones.map((phone, index) => (
+                <fieldset
+                  key={phone.rowId}
+                  className="mt-3 grid gap-3 border-t border-clinical-border pt-3"
                 >
-                  {phoneKinds.map(([kind, label]) => (
-                    <option value={kind} key={kind}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Nota">
-                <Input
-                  value={phone.note}
-                  maxLength={160}
-                  onChange={(event) => setPhone(index, { note: event.target.value })}
-                />
-              </Field>
+                  <legend className="sr-only">Telefone {index + 1}</legend>
+                  <div className="grid grid-cols-[6rem_1fr] gap-2">
+                    <Field label="Código">
+                      <Input
+                        value={phone.countryCode}
+                        maxLength={8}
+                        onChange={(event) => setPhone(index, { countryCode: event.target.value })}
+                      />
+                    </Field>
+                    <Field label="Número">
+                      <Input
+                        type="tel"
+                        required
+                        minLength={3}
+                        maxLength={40}
+                        value={phone.number}
+                        onChange={(event) => setPhone(index, { number: event.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  <Field label="Tipo">
+                    <Select
+                      value={phone.kind}
+                      onChange={(event) => {
+                        const kind = phoneKinds.find(
+                          ([value]) => value === event.target.value,
+                        )?.[0];
+                        if (kind) setPhone(index, { kind });
+                      }}
+                    >
+                      {phoneKinds.map(([kind, label]) => (
+                        <option value={kind} key={kind}>
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Nota">
+                    <Input
+                      value={phone.note}
+                      maxLength={160}
+                      onChange={(event) => setPhone(index, { note: event.target.value })}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setPhones((previous) => previous.filter((_, i) => i !== index))}
+                  >
+                    Remover telefone
+                  </Button>
+                </fieldset>
+              ))}
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setPhones((previous) => previous.filter((_, i) => i !== index))}
+                className="mt-3"
+                onClick={() =>
+                  setPhones((previous) => [
+                    ...previous,
+                    { rowId: newId(), countryCode: "+55", kind: "mobile", note: "", number: "" },
+                  ])
+                }
               >
-                Remover telefone
+                <Plus size={15} />
+                Adicionar telefone
               </Button>
-            </fieldset>
-          ))}
-          <Button
-            type="button"
-            variant="ghost"
-            className="mt-3"
-            onClick={() =>
-              setPhones((previous) => [
-                ...previous,
-                { rowId: newId(), countryCode: "+55", kind: "mobile", note: "", number: "" },
-              ])
-            }
-          >
-            <Plus size={15} />
-            Adicionar telefone
-          </Button>
-        </details>
+            </details>
+          </>
+        ) : null}
         <div
           className={
             embedded

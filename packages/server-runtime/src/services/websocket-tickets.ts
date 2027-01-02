@@ -37,6 +37,8 @@ const makeWebSocketTickets = Effect.gen(function* () {
     string,
     {
       readonly sessionId: string;
+      readonly userId: string;
+      readonly role: string;
       readonly vaultAccessId: string;
       readonly audience: string;
       readonly expiresAt: number;
@@ -44,6 +46,18 @@ const makeWebSocketTickets = Effect.gen(function* () {
     }
   >();
   const clear = Effect.sync(() => pending.clear());
+  const invalidateByUserId = (userId: string) =>
+    Effect.sync(() => {
+      for (const [key, saved] of pending) {
+        if (saved.userId === userId) pending.delete(key);
+      }
+    });
+  const invalidateBySessionId = (sessionId: string) =>
+    Effect.sync(() => {
+      for (const [key, saved] of pending) {
+        if (saved.sessionId === sessionId) pending.delete(key);
+      }
+    });
   yield* Effect.addFinalizer(() => clear);
 
   function usingSession<A>(
@@ -108,6 +122,8 @@ const makeWebSocketTickets = Effect.gen(function* () {
           monotonicDeadline: monotonicNow + BigInt(expiresAt - now) * 1_000_000n,
           vaultAccessId: session.vaultAccessId,
           sessionId: session.sessionId,
+          userId: session.user.id,
+          role: session.user.role,
           audience: audience(headers, target),
         });
         return { ticket, expiresAt: new Date(expiresAt).toISOString() };
@@ -134,13 +150,15 @@ const makeWebSocketTickets = Effect.gen(function* () {
       if (
         saved.vaultAccessId !== session.vaultAccessId ||
         saved.sessionId !== session.sessionId ||
+        saved.userId !== session.user.id ||
+        saved.role !== session.user.role ||
         saved.audience !== audience(headers, target)
       )
         throw unavailable();
       pending.delete(key);
       return session;
     });
-  return { mint, consume, current, clear };
+  return { mint, consume, current, clear, invalidateByUserId, invalidateBySessionId };
 });
 
 export class WebSocketTickets extends Context.Service<

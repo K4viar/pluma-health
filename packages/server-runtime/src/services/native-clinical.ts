@@ -39,7 +39,8 @@ import { decodeClinicalRecord } from "@pluma/projections/record";
 import type { Projection } from "@pluma/vault-store";
 import { StreamResolutionType } from "@pluma/vault-store";
 import { DeltaResolutionFactSchema } from "@pluma/contracts/vault-delta";
-import { NativeAdministration } from "../native-clinical/administration";
+import { NativeAdministration, type AuditScanLimits } from "../native-clinical/administration";
+export type { AuditScanLimits };
 import {
   chartExportSchema,
   type ChartExportAttachmentManifestItem,
@@ -52,6 +53,11 @@ import { roleHasPermission } from "@pluma/contracts/permissions";
 // HTTP model requests and their deferred work retain the originating login, not just a user ID.
 export const ClinicalRequestSession = Context.Reference<string | undefined>(
   "@pluma/ClinicalRequestSession",
+  { defaultValue: () => undefined },
+);
+
+export const AuditScanLimitsOverride = Context.Reference<AuditScanLimits | undefined>(
+  "@pluma/AuditScanLimitsOverride",
   { defaultValue: () => undefined },
 );
 
@@ -75,6 +81,7 @@ export class NativeClinicalRepository {
       typeof ExternalPrescriptionProviderPort
     > = LocalSymbolicPrescriptionProvider,
     sessionId?: string,
+    auditLimits?: AuditScanLimits,
   ) {
     this.examTracking = new NativeExamTracking(context, sessionId);
     this.agenda = new NativeAgenda(context);
@@ -92,7 +99,7 @@ export class NativeClinicalRepository {
       this.documents,
       sessionId,
     );
-    this.administration = new NativeAdministration(context);
+    this.administration = new NativeAdministration(context, sessionId, auditLimits);
     this.workspaceOps = new NativeWorkspaceOps(context);
   }
 
@@ -515,13 +522,16 @@ export const NativeClinicalLive = Layer.effect(
         lifecycle.withVault((vault) =>
           Effect.gen(function* () {
             const sessionId = yield* ClinicalRequestSession;
+            const auditLimits = yield* AuditScanLimitsOverride;
             if (sessionId !== undefined && !hasVaultSession(vault, sessionId, actor.id))
               return yield* Effect.fail(new AppError("Sessão encerrada.", 401));
             const context = new ClinicalContext(vault, actor);
             const value = yield* Effect.try({
               try: () =>
                 vault.transaction(() => {
-                  const result = work(new NativeClinicalRepository(context, provider, sessionId));
+                  const result = work(
+                    new NativeClinicalRepository(context, provider, sessionId, auditLimits),
+                  );
                   if (access)
                     vault.appendSystem(
                       prepareSystemAudit(

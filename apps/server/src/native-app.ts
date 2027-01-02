@@ -19,8 +19,13 @@ import {
 } from "@pluma/contracts/ws";
 import type { Permission } from "@pluma/contracts/permissions";
 import { hasVaultSession, readVaultSession } from "@pluma/server-runtime/native-auth";
-import { NativeClinicalService } from "@pluma/server-runtime/native-clinical";
-import type { NativeClinicalRepository } from "@pluma/server-runtime/native-clinical";
+import {
+  AuditScanLimitsOverride,
+  ClinicalRequestSession,
+  NativeClinicalService,
+  type NativeClinicalRepository,
+} from "@pluma/server-runtime/native-clinical";
+import type { AuditScanLimits } from "@pluma/server-runtime/native-clinical";
 import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import type { ManagedResources } from "@pluma/server-runtime/local-resources";
 import { registerNativeAssistantRoutes } from "./native-assistant-routes";
@@ -70,6 +75,7 @@ export interface CreateNativeAppInput {
     readonly config: GoogleLoginConfig;
     readonly dependencies?: GoogleLoginDependencies;
   };
+  readonly auditLimits?: AuditScanLimits;
 }
 
 export function createNativeApp(input: CreateNativeAppInput) {
@@ -77,7 +83,7 @@ export function createNativeApp(input: CreateNativeAppInput) {
   if (input.deploymentMode === "hosted-staging" && new URL(input.baseUrl).protocol === "https:")
     app.use("*", requireStagingAccess(stagingAccessConfig(process.env)));
   const access = createNativeRouteAccess(input.runtime);
-  const { execute, withVault, syncProfiles, actor } = access;
+  const { execute, withVault, syncProfiles, actor, authorizedSession } = access;
   const security = registerNativeRequestSecurity(app, input, access.requireAuthenticatedSession);
   const { origins } = security;
   if (input.deploymentMode === "hosted-staging" && new URL(input.baseUrl).protocol === "https:") {
@@ -215,21 +221,24 @@ export function createNativeApp(input: CreateNativeAppInput) {
     c: Context,
     permission: Permission,
     work: (repository: NativeClinicalRepository) => A,
-  ) => {
-    const current = await actor(c, permission);
+  ): Promise<A> => {
+    const { actor: current, sessionId } = await authorizedSession(c, permission);
+    const base = Effect.gen(function* () {
+      return yield* (yield* NativeClinicalService).perform(
+        current,
+        work,
+        permission === "records:read" || permission === "patients:read"
+          ? {
+              operation: c.req.routePath,
+              subjectId: Schema.is(UuidString)(c.req.param("id")) ? c.req.param("id")! : null,
+            }
+          : undefined,
+      );
+    }).pipe(Effect.provideService(ClinicalRequestSession, sessionId));
     return execute(
-      Effect.gen(function* () {
-        return yield* (yield* NativeClinicalService).perform(
-          current,
-          work,
-          permission === "records:read" || permission === "patients:read"
-            ? {
-                operation: c.req.routePath,
-                subjectId: Schema.is(UuidString)(c.req.param("id")) ? c.req.param("id")! : null,
-              }
-            : undefined,
-        );
-      }),
+      input.auditLimits
+        ? base.pipe(Effect.provideService(AuditScanLimitsOverride, input.auditLimits))
+        : base,
     );
   };
   registerNativeAssistantRoutes(app, { runtime: input.runtime, actor, session: readSession });
