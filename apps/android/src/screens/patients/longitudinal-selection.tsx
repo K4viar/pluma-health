@@ -83,6 +83,8 @@ export function LongitudinalSelection({ hub, patient }: PatientPanelProps) {
       hub.request(path + "/overview-summary", patientOverviewSummarySchema, {
         method: "POST",
         signal,
+        timeoutMs: 135_000,
+        disconnectOnTimeout: false,
       }),
     enabled: false,
     retry: false,

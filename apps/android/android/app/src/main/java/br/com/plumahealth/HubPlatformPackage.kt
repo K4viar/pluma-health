@@ -10,7 +10,10 @@ import android.content.ClipboardManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.PersistableBundle
+import android.view.ViewTreeObserver
+import android.view.Window
 import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.ReactPackage
@@ -19,6 +22,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.Promise
+import com.facebook.react.interfaces.ExtraWindowEventListener
 import com.facebook.react.uimanager.ViewManager
 import android.util.Base64
 import java.security.MessageDigest
@@ -91,7 +95,11 @@ object CaptureLinks {
 }
 
 class HubPlatform(private val context: ReactApplicationContext) :
-    ReactContextBaseJavaModule(context), LifecycleEventListener {
+    ReactContextBaseJavaModule(context), LifecycleEventListener, ExtraWindowEventListener {
+    private val extraWindows = LinkedHashMap<Window, ViewTreeObserver.OnPreDrawListener>()
+    @Volatile private var systemBarsDark: Boolean? = null
+    @Volatile private var systemBarsBackground: String? = null
+    @Volatile private var systemBarsColor: Int? = null
     private val listener = object : BaseActivityEventListener() {
         override fun onNewIntent(intent: Intent) {
             if (context.hasActiveReactInstance()) context.emitDeviceEvent("plumaCaptureLink", null)
@@ -104,6 +112,7 @@ class HubPlatform(private val context: ReactApplicationContext) :
     init {
         context.addActivityEventListener(listener)
         context.addLifecycleEventListener(this)
+        context.addExtraWindowEventListener(this)
     }
 
     private fun transportsMask(caps: NetworkCapabilities): Int {
@@ -186,7 +195,64 @@ class HubPlatform(private val context: ReactApplicationContext) :
         stopNetworkObserver()
         context.removeLifecycleEventListener(this)
         context.removeActivityEventListener(listener)
+        context.removeExtraWindowEventListener(this)
+        context.runOnUiQueueThread {
+            for ((window, preDraw) in extraWindows) {
+                val observer = window.decorView.viewTreeObserver
+                if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
+            }
+            extraWindows.clear()
+        }
         super.invalidate()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onExtraWindowCreate(window: Window) {
+        val existing = extraWindows.remove(window)
+        if (existing != null) {
+            val observer = window.decorView.viewTreeObserver
+            if (observer.isAlive) observer.removeOnPreDrawListener(existing)
+        }
+        val darkNow = systemBarsDark ?: isPlumaDarkTheme(context)
+        val parsedNow = systemBarsColor ?: parsePlumaBarColor(darkNow, systemBarsBackground)
+        applyPlumaSystemBarsToWindow(
+            window,
+            darkNow,
+            systemBarsBackground,
+            paintDecor = false,
+            parsedColor = parsedNow,
+        )
+        // ReactModalHostView.updateProperties() re-runs Window.enableEdgeToEdge() on
+        // subsequent prop updates, resetting navigationBarColor to transparent with a
+        // light contrast scrim when the OS is in Light Mode while Pluma is in Dark Mode.
+        val preDraw = ViewTreeObserver.OnPreDrawListener {
+            val dark = systemBarsDark ?: isPlumaDarkTheme(context)
+            val parsedColor = systemBarsColor ?: parsePlumaBarColor(dark, systemBarsBackground)
+            val expectedNavColor = expectedPlumaNavBarColor(dark, parsedColor)
+            val colorMismatch =
+                Build.VERSION.SDK_INT < 35 && window.navigationBarColor != expectedNavColor
+            val contrastForced =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && window.isNavigationBarContrastEnforced
+            if (colorMismatch || contrastForced) {
+                applyPlumaSystemBarsToWindow(
+                    window,
+                    dark,
+                    systemBarsBackground,
+                    paintDecor = false,
+                    parsedColor = parsedColor,
+                )
+            }
+            true
+        }
+        extraWindows[window] = preDraw
+        val observer = window.decorView.viewTreeObserver
+        if (observer.isAlive) observer.addOnPreDrawListener(preDraw)
+    }
+
+    override fun onExtraWindowDestroy(window: Window) {
+        val preDraw = extraWindows.remove(window) ?: return
+        val observer = window.decorView.viewTreeObserver
+        if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
@@ -218,6 +284,27 @@ class HubPlatform(private val context: ReactApplicationContext) :
     fun setThemePreference(theme: String) {
         val value = if (theme == "light" || theme == "dark") theme else "system"
         preferences.edit().putString("theme", value).apply()
+    }
+
+    @ReactMethod
+    fun setSystemBars(dark: Boolean, backgroundColor: String) {
+        val parsedColor = parsePlumaBarColor(dark, backgroundColor)
+        systemBarsDark = dark
+        systemBarsBackground = backgroundColor
+        systemBarsColor = parsedColor
+        val activity = context.currentActivity ?: return
+        activity.runOnUiThread {
+            applyPlumaSystemBars(activity, dark, backgroundColor, parsedColor = parsedColor)
+            for (window in extraWindows.keys) {
+                applyPlumaSystemBarsToWindow(
+                    window,
+                    dark,
+                    backgroundColor,
+                    paintDecor = false,
+                    parsedColor = parsedColor,
+                )
+            }
+        }
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
@@ -287,6 +374,14 @@ class HubPlatform(private val context: ReactApplicationContext) :
                 dialog.setOnCancelListener { settle(null) }
                 dialog.setOnDismissListener { settle(null) }
                 dialog.show()
+                dialog.window?.let {
+                    applyPlumaSystemBarsToWindow(
+                        it,
+                        systemBarsDark ?: isPlumaDarkTheme(activity),
+                        systemBarsBackground,
+                        paintDecor = false,
+                    )
+                }
             } catch (error: Exception) {
                 if (!settled) {
                     settled = true
@@ -324,6 +419,14 @@ class HubPlatform(private val context: ReactApplicationContext) :
                 dialog.setOnCancelListener { settle(null) }
                 dialog.setOnDismissListener { settle(null) }
                 dialog.show()
+                dialog.window?.let {
+                    applyPlumaSystemBarsToWindow(
+                        it,
+                        systemBarsDark ?: isPlumaDarkTheme(activity),
+                        systemBarsBackground,
+                        paintDecor = false,
+                    )
+                }
             } catch (error: Exception) {
                 if (!settled) {
                     settled = true

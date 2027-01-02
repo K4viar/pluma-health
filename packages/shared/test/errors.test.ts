@@ -18,6 +18,9 @@ it("strips schema path suffixes without altering unrelated words or brackets", (
   expect(formatUserError(new Error("Failed to fetch"))).toBe(
     "Não foi possível conectar ao servidor. Verifique a rede e tente novamente.",
   );
+  expect(formatUserError(new Error("Operation timed out after '15s'"))).toBe(
+    "O servidor não respondeu a tempo. Verifique a conexão e tente novamente.",
+  );
   expect(formatUserError(new Error("Unexpected token }"))).toBe("Resposta inválida do servidor.");
   expect(formatUserError(Object.assign(new Error("aborted"), { name: "AbortError" }))).toBe(
     "Operação cancelada.",

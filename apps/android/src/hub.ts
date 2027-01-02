@@ -1,7 +1,8 @@
 import { privateFormStore } from "./private-form-store";
 import { useSyncExternalStore } from "react";
 import { NativeModules } from "react-native";
-import { Schema } from "effect";
+import { Cause, Schema } from "effect";
+import { TransportError } from "@pluma/contracts/errors";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import { makeClientRuntime, type VoiceCapture } from "@pluma/client-runtime";
 import {
@@ -44,6 +45,7 @@ export const platform: {
   setConnection(origin: string, routesJson: string, environmentId: string): boolean | void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
+  setSystemBars?(dark: boolean, backgroundColor: string): void;
   getSavedRoutes?(): string;
   getRoutePreference?(): string;
   setRoutePreference?(preference: "auto" | "tailscale-first" | "lan-first"): void;
@@ -115,6 +117,8 @@ type HttpOptions = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  timeoutMs?: number;
+  disconnectOnTimeout?: boolean;
 };
 
 const newRequestId = () => platform.newRequestId();
@@ -146,6 +150,11 @@ export function makeHub(
     for (const listener of capturingListeners) listener(next);
   };
   const accessEpoch = () => (disposed ? null : epoch);
+  const notifyTransportError = (start: number) => {
+    if (!captureOnly && !disposed && start === epoch) {
+      for (const observer of transportErrors) observer();
+    }
+  };
   const fetchHub: Fetch = async (input, init) => {
     const url = new URL(
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
@@ -184,11 +193,10 @@ export function makeHub(
           response.status === 504 ||
           ((response.status === 404 || response.status === 503) && !isJson))
       )
-        for (const observer of transportErrors) observer();
+        notifyTransportError(start);
       return response;
     } catch (error) {
-      if (!captureOnly && !disposed && start === epoch && !controller.signal.aborted)
-        for (const observer of transportErrors) observer();
+      if (!controller.signal.aborted) notifyTransportError(start);
       throw error;
     } finally {
       pending.delete(controller);
@@ -265,7 +273,19 @@ export function makeHub(
     }
   }
 
-  const http = { ...runtime.http, accessEpoch };
+  const runHttp: typeof runtime.http.run = async (effect, options) => {
+    const start = epoch;
+    try {
+      return await runtime.http.run(effect, options);
+    } catch (error) {
+      if (!options?.signal?.aborted && Cause.isTimeoutError(error)) {
+        notifyTransportError(start);
+      }
+      throw error;
+    }
+  };
+
+  const http = { ...runtime.http, run: runHttp, accessEpoch };
   const rpc = createRpcClient(origin, http);
   const clinical = createClinicalHttpClient(origin, http);
   const consultations = createConsultationOperations(rpc);
@@ -274,29 +294,41 @@ export function makeHub(
 
   async function request<A>(path: string, schema: Schema.Decoder<A>, options: HttpOptions = {}) {
     const start = epoch;
-    return runHttpRequest(
-      async (signal) => {
-        const response = await fetchHub(new URL(path, origin), {
-          method: options.method ?? "GET",
-          signal,
-          ...(options.body === undefined
-            ? {}
-            : {
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(options.body),
-              }),
+    try {
+      return await runHttpRequest(
+        async (signal) => {
+          const response = await fetchHub(new URL(path, origin), {
+            method: options.method ?? "GET",
+            signal,
+            ...(options.body === undefined
+              ? {}
+              : {
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(options.body),
+                }),
+          });
+          const data = await readJson(response);
+          if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
+          try {
+            return Schema.decodeUnknownSync(schema)(data);
+          } catch {
+            throw new Error("O hub retornou uma resposta incompatível.");
+          }
+        },
+        { signal: options.signal, timeoutMs: options.timeoutMs ?? 15_000 },
+        options.disconnectOnTimeout === false ? runtime.http.run : http.run,
+      );
+    } catch (error) {
+      if (options.signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
+      if (Cause.isTimeoutError(error)) {
+        throw new TransportError({
+          message:
+            "O servidor não respondeu a tempo. Verifique a conexão ou tente uma rota alternativa.",
+          status: 0,
         });
-        const data = await readJson(response);
-        if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
-        try {
-          return Schema.decodeUnknownSync(schema)(data);
-        } catch {
-          throw new Error("O hub retornou uma resposta incompatível.");
-        }
-      },
-      { signal: options.signal },
-      runtime.http.run,
-    );
+      }
+      throw error;
+    }
   }
 
   async function streamAssistantMessage(

@@ -27,7 +27,8 @@ import {
   type ConnectionSupervisor,
   type RouteOrderPreference,
 } from "@pluma/client-runtime/connection";
-import { inactivityLockPhase } from "@pluma/client-runtime/session-lock";
+import { inactivityLockPhase, inactivityWarningMs } from "@pluma/client-runtime/session-lock";
+import { TransportError } from "@pluma/contracts/errors";
 import type { ConnectBundle, ConnectRoute } from "@pluma/contracts/pairing-token";
 import { Login, Setup, Unlock, friendlyError, useSubmit } from "./auth";
 import { makeHub, platform, savePlatformConnection, useSavedRoutesRaw } from "./hub";
@@ -249,7 +250,7 @@ function Access({
       }
     } catch (error) {
       const unreachable =
-        error instanceof NativeVaultHttpError &&
+        (error instanceof NativeVaultHttpError || error instanceof TransportError) &&
         (error.status === 0 ||
           error.status === 404 ||
           error.status === 502 ||
@@ -373,27 +374,37 @@ function Access({
     wasCapturingRef.current = capturing;
   }, [capturing, timeout, hub, lastActiveRef]);
   useEffect(() => {
-    if (!visible || timeout === null) return undefined;
-    const timer = setInterval(() => {
+    if (!visible || capturing || timeout === null || timeout <= 0) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
       if (hub.isCapturing()) {
         lastActiveRef.current = Date.now();
         hub.setTransferDeadline(lastActiveRef.current + timeout * 60000);
         setLockWarning(false);
         return;
       }
-      const { phase } = inactivityLockPhase({
+      const { phase, remainingMs } = inactivityLockPhase({
         timeoutMinutes: timeout,
         lastActiveAt: lastActiveRef.current,
         now: Date.now(),
       });
-      // Boolean only: the banner appears once in the last minute and
-      // leaves on any touch (which moves lastActiveRef), without
-      // re-rendering the workspace every second.
+      // Boolean only: schedule a single timer to the next phase boundary
+      // instead of waking JS every second while the clinician is active.
       setLockWarning(phase === "warning");
-      if (phase === "expired") void lock();
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [timeout, visible, lock, lastActiveRef, hub]);
+      if (phase === "expired") {
+        void lock();
+        return;
+      }
+      if (remainingMs === null) return;
+      const delay =
+        phase === "warning" ? remainingMs : Math.max(0, remainingMs - inactivityWarningMs);
+      timer = setTimeout(schedule, Math.min(delay + 250, 2_147_483_647));
+    };
+    schedule();
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [capturing, timeout, visible, lock, lastActiveRef, hub]);
   const awaitingUnlock = gate.kind === "locked" || gate.kind === "restoring";
   useEffect(() => {
     if (!visible || !awaitingUnlock) return undefined;
@@ -1002,6 +1013,9 @@ function HubEntry() {
 
 function ThemedRoot() {
   const { colors, dark } = useTheme();
+  useEffect(() => {
+    platform.setSystemBars?.(dark, colors.bg);
+  }, [dark, colors.bg]);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
