@@ -153,6 +153,9 @@ const auditTypeLabels: Readonly<Partial<Record<string, string>>> = {
   "EncounterDocumentCertified.v1": "Documento aprovado pelo profissional",
   "EncounterDocumentAmended.v1": "Adendo aprovado pelo profissional",
   "PatientDocumentArchived.v1": "Documento do paciente arquivado",
+  "PatientDocumentHistoricalImported.v1": "PDF histórico externo importado (verificação pendente)",
+  "PatientDocumentHistoricalReassociated.v1":
+    "PDF histórico externo reassociado para outro prontuário",
   "PatientDocumentRetentionReviewed.v1": "Política de guarda do áudio revisada",
   "PatientDocumentLegalHoldPlaced.v1": "Preservação legal do áudio ativada",
   "PatientDocumentLegalHoldReleased.v1": "Preservação legal do áudio encerrada",

@@ -10,6 +10,7 @@ import {
   type RoomPresence,
   type TranscriptFeed,
 } from "@pluma/client-runtime/realtime";
+import { consultationAllowsAi } from "@pluma/contracts/clinical/encounter";
 import type { ActiveEncounterState } from "@pluma/contracts/realtime/encounter-api";
 import { Atom } from "effect/reactivity";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -173,13 +174,17 @@ export function useMicrophoneMode(
 
   const desiredEncounterId = validPinned ?? autoTargetId;
   const boundEncounterId = lockedEncounterId ?? desiredEncounterId;
+  const boundEncounter =
+    inProgress.find((item) => item.encounterId === boundEncounterId) ??
+    (activeState?.focused?.encounterId === boundEncounterId ? activeState.focused : null);
+  const aiBlocked = Boolean(boundEncounter && !consultationAllowsAi(boundEncounter.aiPreference));
 
   const controller = useMemo(
     () =>
-      boundEncounterId && canWrite
+      boundEncounterId && canWrite && (!aiBlocked || lockedEncounterId !== null)
         ? createMicrophoneController({ encounterId: boundEncounterId, baseUrl, accessEpoch })
         : undefined,
-    [boundEncounterId, canWrite, baseUrl, accessEpoch],
+    [boundEncounterId, canWrite, aiBlocked, lockedEncounterId, baseUrl, accessEpoch],
   );
   useEffect(() => {
     if (!controller) return undefined;
@@ -202,14 +207,17 @@ export function useMicrophoneMode(
     });
   }, [voiceStateAtom, boundEncounterId]);
 
+  useEffect(() => {
+    if (aiBlocked && localBusy) {
+      controller?.clearRemoteStart();
+      void session.voice?.stop();
+    }
+  }, [aiBlocked, localBusy, controller, session.voice]);
+
   const peerSummary = useMemo(
     () => summarizeEncounterPeers(Object.values(session.peers), session.client?.doc.clientID),
     [session.peers, session.client],
   );
-
-  const boundEncounter =
-    inProgress.find((item) => item.encounterId === boundEncounterId) ??
-    (activeState?.focused?.encounterId === boundEncounterId ? activeState.focused : null);
 
   const pendingSwitch =
     localBusy &&

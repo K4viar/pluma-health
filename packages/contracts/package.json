@@ -80,6 +80,7 @@
     "./medcalc/http": "./src/medcalc/http.ts",
     "./medcalc/catalog": "./src/medcalc/catalog.ts",
     "./medcalc/extraction": "./src/medcalc/extraction.ts",
+    "./medcalc/score-trace": "./src/medcalc/score-trace.ts",
     "./medcalc/accepted-score": "./src/medcalc/accepted-score.ts",
     "./rx/protocol": "./src/rx/protocol.ts",
     "./rx/proposal": "./src/rx/proposal.ts",

@@ -1,5 +1,7 @@
 import type { EncounterConnectionState, TranscriptFeed } from "@pluma/client-runtime/realtime";
+import { consultationAllowsAi } from "@pluma/contracts/clinical/encounter";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import { formatEncounterIdentity } from "@pluma/shared/patient-display";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -98,6 +100,12 @@ export function MicrophoneModePage() {
     stopping: "Finalizando...",
   }[mic.voiceState.phase];
 
+  const aiBlocked = Boolean(boundEncounter && !consultationAllowsAi(boundEncounter.aiPreference));
+  const aiBlockedMessage =
+    boundEncounter?.aiPreference === "manual" || boundEncounter?.aiPreference === "declined"
+      ? "Atendimento no modo sem IA — gravação desativada para esta consulta."
+      : "Registre a escolha sobre uso de IA no prontuário para liberar a gravação.";
+
   const statusHeadline = mic.localBusy
     ? {
         idle: "Pronto para gravar",
@@ -113,11 +121,13 @@ export function MicrophoneModePage() {
           : mic.remoteRecorder?.deviceKind === "desktop"
             ? "Gravando pelo computador"
             : "Gravando em outro celular"
-      : needsTranscription
-        ? "Configure a transcrição para usar o microfone."
-        : mic.connection === "connected"
-          ? "Microfone pronto para esta consulta"
-          : "Conectando à sala da consulta...";
+      : aiBlocked
+        ? aiBlockedMessage
+        : needsTranscription
+          ? "Configure a transcrição para usar o microfone."
+          : mic.connection === "connected"
+            ? "Microfone pronto para esta consulta"
+            : "Conectando à sala da consulta...";
 
   return (
     <div
@@ -164,6 +174,9 @@ export function MicrophoneModePage() {
             <p className="font-semibold">
               Outra consulta foi aberta: {mic.pendingSwitch.patientName}
             </p>
+            {formatEncounterIdentity(mic.pendingSwitch) ? (
+              <p className="text-xs opacity-90">{formatEncounterIdentity(mic.pendingSwitch)}</p>
+            ) : null}
             <p className="text-xs opacity-90">
               A gravação atual continua vinculada com segurança a {boundEncounter?.patientName}.
               Pare a gravação para trocar.
@@ -208,7 +221,12 @@ export function MicrophoneModePage() {
                     {boundEncounter.patientName}
                   </h2>
                   <span className="truncate text-xs text-clinical-muted">
-                    {boundEncounter.encounterTitle || "Atendimento em andamento"}
+                    {[
+                      formatEncounterIdentity(boundEncounter),
+                      boundEncounter.encounterTitle || "Atendimento em andamento",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </div>
               </div>
@@ -286,7 +304,10 @@ export function MicrophoneModePage() {
                         mic.voiceState.phase === "stopping" ||
                         remoteActive ||
                         (mic.voiceState.phase === "idle" &&
-                          (needsTranscription || !mic.voice || mic.connection !== "connected"))
+                          (aiBlocked ||
+                            needsTranscription ||
+                            !mic.voice ||
+                            mic.connection !== "connected"))
                       }
                       onClick={() => {
                         if (mic.voiceState.phase === "idle") mic.startLocal();
@@ -326,7 +347,17 @@ export function MicrophoneModePage() {
                 >
                   {statusHeadline}
                 </output>
-                {needsTranscription && !mic.localBusy && !remoteActive && (
+                {aiBlocked && !mic.localBusy && !remoteActive ? (
+                  <Link
+                    to="/patients/$patientId"
+                    params={{ patientId: boundEncounter.patientId }}
+                    search={{ tab: "consulta", encounterId: boundEncounter.encounterId }}
+                    className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-md border border-clinical-border px-2.5 text-xs font-medium text-clinical-text transition-colors hover:bg-clinical-surface-subtle"
+                  >
+                    Registrar uso de IA no prontuário
+                  </Link>
+                ) : null}
+                {!aiBlocked && needsTranscription && !mic.localBusy && !remoteActive && (
                   <TranscriptionSettingsLink />
                 )}
                 {mic.localBusy ? (
@@ -481,7 +512,13 @@ export function MicrophoneModePage() {
                       ) : null}
                     </div>
                     <p className="text-xs text-clinical-muted">
-                      {item.encounterTitle || "Atendimento em andamento"}
+                      {[
+                        formatEncounterIdentity(item),
+                        item.encounterTitle || "Atendimento em andamento",
+                        !consultationAllowsAi(item.aiPreference) ? "Sem IA" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </div>
                   <Button

@@ -13,7 +13,8 @@ import {
 } from "@pluma/client-runtime/rx-library";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { Action, Field, Message, Section, SelectField } from "../../ui";
+import { StyleSheet, View } from "react-native";
+import { Action, Divider, Field, Message, Section, SelectField } from "../../ui";
 import type { PatientPanelProps } from "./types";
 import { Skeleton } from "../../skeleton";
 import { ClinicalReviewSection } from "./clinical-review-section";
@@ -25,14 +26,14 @@ export function RxLibrary(
 ) {
   const [open, setOpen] = useState(false);
   return (
-    <Section>
+    <View style={styles.stack}>
       <Action
         secondary
         label={open ? "Fechar biblioteca de prescrições" : "Biblioteca de prescrições"}
         onPress={() => setOpen(!open)}
       />
       {open ? <Catalog {...props} /> : null}
-    </Section>
+    </View>
   );
 }
 
@@ -51,7 +52,8 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
   const selected = matches.find(({ protocolId }) => protocolId === selectedId);
 
   return (
-    <Section>
+    <View style={styles.catalog}>
+      <Divider />
       <Field label="Buscar protocolo" value={query} onChangeText={setQuery} />
       <Action
         secondary
@@ -104,7 +106,7 @@ function Catalog(props: Pick<PatientPanelProps, "hub" | "patient" | "encounter" 
       {canWrite && calculatorOpen ? (
         <PediatricCheck key={`${props.patient.id}:${props.encounter?.id}`} {...props} />
       ) : null}
-    </Section>
+    </View>
   );
 }
 
@@ -120,7 +122,7 @@ function CatalogDetails({
   const [openSection, setOpenSection] = useState<string>();
   const [showAudit, setShowAudit] = useState(false);
   return (
-    <Section title={protocol.name}>
+    <Section subtle title={protocol.name}>
       <Message>{`v${protocol.version} · ${rxSettingLabel(protocol.careSetting)} · ${rxAuditLabel(protocol)}`}</Message>
       {protocol.sourcePages?.length ? (
         <Message>{`Páginas do guia ${protocol.sourcePages.map(({ page }) => page).join(", ")}`}</Message>
@@ -180,6 +182,7 @@ function CatalogDetails({
         itemId={protocol.protocolId}
         currentVersion={protocol.version}
         consultativeOnly={!protocol.issuanceEligible}
+        embedded
         defaultSourceReference={protocol.references[0]}
       />
     </Section>
@@ -215,7 +218,7 @@ function PediatricCheck({
     check.reset();
   };
   return (
-    <Section title="Conferência pediátrica">
+    <Section subtle title="Conferência pediátrica">
       <Message>
         Conferência aritmética. Confirme o peso atual e os limites em uma fonte aplicável.
       </Message>
@@ -276,3 +279,8 @@ function PediatricCheck({
     </Section>
   );
 }
+
+const styles = StyleSheet.create({
+  stack: { gap: 10 },
+  catalog: { gap: 12, paddingTop: 2 },
+});

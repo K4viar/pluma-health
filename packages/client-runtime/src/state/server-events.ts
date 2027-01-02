@@ -246,6 +246,7 @@ function keysForChangedRecord(
         patient,
         [...keys.workspaceRoot, "directory"],
         keys.globalEncounters,
+        keys.activeEncounter,
       ];
     case "prescription":
       return [keys.dashboard, patient, keys.prescriptions(patientId), timeline];

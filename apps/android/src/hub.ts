@@ -1,7 +1,8 @@
 import { privateFormStore } from "./private-form-store";
 import { useSyncExternalStore } from "react";
 import { NativeModules } from "react-native";
-import { Schema } from "effect";
+import { Cause, Schema } from "effect";
+import { TransportError } from "@pluma/contracts/errors";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import { makeClientRuntime, type VoiceCapture } from "@pluma/client-runtime";
 import {
@@ -40,9 +41,11 @@ import {
 
 export const platform: {
   getOrigin(): string;
-  setConnection(origin: string, routesJson: string): void;
+  getEnvironmentId?(): string;
+  setConnection(origin: string, routesJson: string, environmentId: string): boolean | void;
   getThemePreference?(): string;
   setThemePreference?(theme: "system" | "light" | "dark"): void;
+  setSystemBars?(dark: boolean, backgroundColor: string): void;
   getSavedRoutes?(): string;
   getRoutePreference?(): string;
   setRoutePreference?(preference: "auto" | "tailscale-first" | "lan-first"): void;
@@ -55,8 +58,8 @@ export const platform: {
 
 const connectionListeners = new Set<() => void>();
 
-export function savePlatformConnection(origin: string, routesJson: string) {
-  platform.setConnection(origin, routesJson);
+export function savePlatformConnection(origin: string, routesJson: string, environmentId: string) {
+  platform.setConnection(origin, routesJson, environmentId);
   for (const listener of connectionListeners) listener();
 }
 
@@ -114,6 +117,8 @@ type HttpOptions = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  timeoutMs?: number;
+  disconnectOnTimeout?: boolean;
 };
 
 const newRequestId = () => platform.newRequestId();
@@ -137,7 +142,19 @@ export function makeHub(
   const denied = new Set<() => void>();
   const transportErrors = new Set<() => void>();
   const privateState = new Set<() => void>();
+  const capturingListeners = new Set<(active: boolean) => void>();
+  let capturingActive = false;
+  const setCapturingActive = (next: boolean) => {
+    if (capturingActive === next) return;
+    capturingActive = next;
+    for (const listener of capturingListeners) listener(next);
+  };
   const accessEpoch = () => (disposed ? null : epoch);
+  const notifyTransportError = (start: number) => {
+    if (!captureOnly && !disposed && start === epoch) {
+      for (const observer of transportErrors) observer();
+    }
+  };
   const fetchHub: Fetch = async (input, init) => {
     const url = new URL(
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
@@ -148,6 +165,7 @@ export function makeHub(
     const headers = new Headers(init?.headers);
     headers.set("Origin", origin);
     headers.set("X-Pluma-Android-Cookie-Epoch", String(platform.cookieEpoch()));
+    if (captureOnly) headers.set("X-Pluma-Android-Omit-Cookies", "1");
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const upstream = init?.signal;
@@ -175,20 +193,27 @@ export function makeHub(
           response.status === 504 ||
           ((response.status === 404 || response.status === 503) && !isJson))
       )
-        for (const observer of transportErrors) observer();
+        notifyTransportError(start);
       return response;
     } catch (error) {
-      if (!captureOnly && !disposed && start === epoch && !controller.signal.aborted)
-        for (const observer of transportErrors) observer();
+      if (!controller.signal.aborted) notifyTransportError(start);
       throw error;
     } finally {
       pending.delete(controller);
       upstream?.removeEventListener("abort", cancel);
     }
   };
+  let capture: { voice: VoiceCapture; leaving: boolean; unsubscribeState: () => void } | undefined;
   function invalidate() {
     epoch++;
     for (const requestLocal of pending) requestLocal.abort();
+    const activeCapture = capture;
+    if (activeCapture) {
+      capture = undefined;
+      activeCapture.unsubscribeState();
+      setCapturingActive(false);
+      void activeCapture.voice.dispose();
+    }
     if (!captureOnly) {
       snapshotPlatform.cancelTransfers();
       cancelPatientFiles();
@@ -196,14 +221,31 @@ export function makeHub(
     for (const clear of privateState) clear();
   }
   const runtime = makeClientRuntime(fetchHub);
-  let capture: { voice: VoiceCapture; leaving: boolean } | undefined;
   function makeVoiceCapture(...args: Parameters<typeof runtime.makeVoiceCapture>): VoiceCapture {
+    const previous = capture;
+    if (previous) {
+      capture = undefined;
+      previous.unsubscribeState();
+      setCapturingActive(false);
+      void previous.voice.dispose();
+    }
     const voice = runtime.makeVoiceCapture(...args);
-    capture = { voice, leaving: false };
+    const syncCapturing = () => {
+      if (capture?.voice !== voice) return;
+      setCapturingActive(runtime.atoms.get(voice.state).phase !== "idle");
+    };
+    const unsubscribeState = runtime.atoms.subscribe(voice.state, syncCapturing);
+    const entry = { voice, leaving: false, unsubscribeState };
+    capture = entry;
+    syncCapturing();
     return {
       ...voice,
       dispose() {
-        if (capture?.voice === voice) capture = undefined;
+        unsubscribeState();
+        if (capture === entry) {
+          capture = undefined;
+          setCapturingActive(false);
+        }
         return voice.dispose();
       },
     };
@@ -231,7 +273,19 @@ export function makeHub(
     }
   }
 
-  const http = { ...runtime.http, accessEpoch };
+  const runHttp: typeof runtime.http.run = async (effect, options) => {
+    const start = epoch;
+    try {
+      return await runtime.http.run(effect, options);
+    } catch (error) {
+      if (!options?.signal?.aborted && Cause.isTimeoutError(error)) {
+        notifyTransportError(start);
+      }
+      throw error;
+    }
+  };
+
+  const http = { ...runtime.http, run: runHttp, accessEpoch };
   const rpc = createRpcClient(origin, http);
   const clinical = createClinicalHttpClient(origin, http);
   const consultations = createConsultationOperations(rpc);
@@ -240,29 +294,41 @@ export function makeHub(
 
   async function request<A>(path: string, schema: Schema.Decoder<A>, options: HttpOptions = {}) {
     const start = epoch;
-    return runHttpRequest(
-      async (signal) => {
-        const response = await fetchHub(new URL(path, origin), {
-          method: options.method ?? "GET",
-          signal,
-          ...(options.body === undefined
-            ? {}
-            : {
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(options.body),
-              }),
+    try {
+      return await runHttpRequest(
+        async (signal) => {
+          const response = await fetchHub(new URL(path, origin), {
+            method: options.method ?? "GET",
+            signal,
+            ...(options.body === undefined
+              ? {}
+              : {
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(options.body),
+                }),
+          });
+          const data = await readJson(response);
+          if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
+          try {
+            return Schema.decodeUnknownSync(schema)(data);
+          } catch {
+            throw new Error("O hub retornou uma resposta incompatível.");
+          }
+        },
+        { signal: options.signal, timeoutMs: options.timeoutMs ?? 15_000 },
+        options.disconnectOnTimeout === false ? runtime.http.run : http.run,
+      );
+    } catch (error) {
+      if (options.signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
+      if (Cause.isTimeoutError(error)) {
+        throw new TransportError({
+          message:
+            "O servidor não respondeu a tempo. Verifique a conexão ou tente uma rota alternativa.",
+          status: 0,
         });
-        const data = await readJson(response);
-        if (disposed || start !== epoch) throw new Error("O contexto de acesso mudou.");
-        try {
-          return Schema.decodeUnknownSync(schema)(data);
-        } catch {
-          throw new Error("O hub retornou uma resposta incompatível.");
-        }
-      },
-      { signal: options.signal },
-      runtime.http.run,
-    );
+      }
+      throw error;
+    }
   }
 
   async function streamAssistantMessage(
@@ -402,8 +468,18 @@ export function makeHub(
         denied.clear();
         transportErrors.clear();
         privateState.clear();
+        capturingListeners.clear();
         void runtime.dispose();
       }
+    },
+    isCapturing() {
+      return capturingActive;
+    },
+    observeCapturing(observer: (active: boolean) => void) {
+      capturingListeners.add(observer);
+      return () => {
+        capturingListeners.delete(observer);
+      };
     },
     notifyChange(event: WorkspaceChange) {
       for (const observer of changes) observer(event);

@@ -5,6 +5,11 @@ import {
   labValueLabel,
 } from "@pluma/client-runtime/lab-review";
 import { reviewPresentation } from "@pluma/client-runtime/safety-review";
+import {
+  formatScoreClinicalReviewSnapshot,
+  formatScoreUnitLabel,
+  resolveScoreTraceView,
+} from "@pluma/contracts/medcalc/score-trace";
 import type { PatientSafetyEntry } from "@pluma/contracts/patient-safety";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -837,12 +842,19 @@ export function PatientOverview({
                               .toSorted(
                                 (a, b) => Date.parse(b.acceptedAt) - Date.parse(a.acceptedAt),
                               )
-                              .map((score) => ({
-                                id: score.scoreId,
-                                title: score.calculatorName,
-                                detail: `${score.scoreDisplay} · ${score.category}`,
-                                date: formatDateTime(score.acceptedAt),
-                              }))}
+                              .map((score) => {
+                                const view = resolveScoreTraceView(score);
+                                const provenance =
+                                  view.kind === "recorded"
+                                    ? `Variante ${view.trace.variantId} · v${view.trace.clinicalVersion} · ${formatScoreUnitLabel(view.trace.result.unit)} · ${formatScoreClinicalReviewSnapshot(view.trace.clinicalReview)}`
+                                    : "Traço histórico não registrado · aprovação clínica à época não registrada";
+                                return {
+                                  id: score.scoreId,
+                                  title: score.calculatorName,
+                                  detail: `${score.scoreDisplay} · ${score.category} · ${provenance}`,
+                                  date: formatDateTime(score.acceptedAt),
+                                };
+                              })}
                             empty="Nenhum escore clínico aceito."
                             moreLabel="escores"
                           />

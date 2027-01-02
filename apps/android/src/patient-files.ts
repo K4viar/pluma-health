@@ -150,7 +150,12 @@ export async function choosePatientImportFile(hub: FileAccess) {
   const contentText = decodeBase64Utf8(file.contentBase64);
   if (!contentText.trim() || contentText.length > maxPatientImportBytes)
     throw new Error("O arquivo de importação está vazio ou excede o limite de 2 MB.");
-  return { fileName: file.fileName, mimeType: file.mimeType, contentText };
+  return {
+    fileName: file.fileName,
+    mimeType: file.mimeType,
+    contentText,
+    contentBase64: file.contentBase64,
+  };
 }
 
 export async function chooseKnowledgeFile(hub: FileAccess) {
@@ -379,6 +384,10 @@ export async function saveSelectedPatientDocument(
   const problem = documentExportProblem(selected.sizeBytes);
   if (problem) throw new Error(problem);
   const { patientDocument: current } = await hub.documents.getPatientDocument(selected.id);
+  if (current.historicalExternalPdf?.supersededBy)
+    throw new Error(
+      "Este PDF histórico foi reassociado para outro prontuário e não pode ser baixado por este registro.",
+    );
   requireFile(current, patientId, selected.id, selected.sizeBytes);
   if (
     current.signedPdf?.sha256 !== selected.signedPdf?.sha256 ||

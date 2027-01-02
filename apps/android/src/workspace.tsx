@@ -3,7 +3,7 @@ import { invalidatePatientDirectory } from "./directory-query";
 import { ClinicalAlerts, useClinicalAlert } from "./clinical-alert";
 import { useDialogConfirmation } from "./dialog-host";
 import { registerPendingMutationsChecker } from "./workspace-access";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Animated,
   BackHandler,
@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { focusManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { roleHasPermission, type Permission, type Role } from "@pluma/contracts/permissions";
 import { formatDate } from "@pluma/shared/patient-display";
-import { MedCalcCatalog } from "@pluma/contracts/medcalc/http";
+import { normalizeSearchText } from "@pluma/medcalc-core/shared/lib/searchText";
 import { radius } from "@pluma/design-tokens";
 import type { PlumaServerEvent } from "@pluma/contracts/server-event";
 import type { Route, ScreenProps } from "./navigation";
@@ -62,7 +62,8 @@ import {
   MicrophoneScreen,
   PrintScreen,
 } from "./screens/patients";
-import { CalculatorHub, CalculatorDetail } from "./screens/medcalc";
+import { CalculatorHub, CalculatorDetail, useMedcalcCatalog } from "./screens/medcalc";
+import { calculatorEngine } from "./screens/medcalc/engine";
 import { Library } from "./screens/library";
 import { Settings } from "./screens/settings";
 import { Profile } from "./screens/settings/account";
@@ -216,18 +217,13 @@ function MenuMatches({
 }: Pick<ScreenProps, "hub" | "user" | "open"> & { filter: string }) {
   const canReadClinical = roleHasPermission(user.role, "records:read");
   const canReadPatients = roleHasPermission(user.role, "patients:read");
+  const engine = useMemo(() => calculatorEngine(hub), [hub]);
   const patient = useQuery({
     queryKey: ["menu-patients", filter],
     queryFn: () => hub.patients.listPatients(filter, { limit: 6 }),
     enabled: canReadPatients,
   });
-  const calc = useQuery({
-    queryKey: ["medcalc", hub.origin, "menu-calculators"],
-    staleTime: 10 * 60_000,
-    gcTime: 10 * 60_000,
-    queryFn: ({ signal }) => hub.request("/api/medcalc/calculators", MedCalcCatalog, { signal }),
-    enabled: canReadClinical,
-  });
+  const calc = useMedcalcCatalog(engine, canReadClinical);
   return (
     <>
       {canReadPatients ? (
@@ -255,13 +251,13 @@ function MenuMatches({
       {canReadClinical ? (
         <Section title="Calculadoras MedCalc" icon="calculator">
           <Load query={calc}>
-            {(r) => {
-              const needle = filter.toLocaleLowerCase("pt-BR");
-              const matched = r.calculators
-                .filter((c) => `${c.name} ${c.id}`.toLocaleLowerCase("pt-BR").includes(needle))
+            {(entries) => {
+              const terms = normalizeSearchText(filter).split(" ").filter(Boolean);
+              const matched = entries
+                .filter((entry) => terms.every((term) => entry.searchText.includes(term)))
                 .slice(0, 6);
               return matched.length ? (
-                matched.map((c, index) => (
+                matched.map(({ descriptor: c }, index) => (
                   <Row
                     key={c.id}
                     icon="calculator"
@@ -284,7 +280,14 @@ function MenuMatches({
 const changedQueries: Partial<
   Record<Extract<PlumaServerEvent, { type: "record.changed" }>["entityType"], readonly string[]>
 > = {
-  patient: ["dashboard", "patients", "match", "menu-patients", "waiting-patient"],
+  patient: [
+    "dashboard",
+    "patients",
+    "match",
+    "menu-patients",
+    "waiting-patient",
+    "active-encounter",
+  ],
   patientExtended: ["dashboard", "patients", "pending", "return-requests", "trash"],
   patientGroup: ["patient-groups", "patients"],
   appointment: ["agenda", "dashboard", "return-requests", "schedule-slots"],
@@ -1114,8 +1117,8 @@ export function Workspace({
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { retry: false, gcTime: 0, refetchOnMount: "always" },
-          mutations: { retry: false, gcTime: 0 },
+          queries: { retry: false, gcTime: 0, refetchOnMount: "always", networkMode: "always" },
+          mutations: { retry: false, gcTime: 0, networkMode: "always" },
         },
       }),
   );

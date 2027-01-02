@@ -65,6 +65,8 @@ export function selectArchiveEvidence(vault: Vault, policy: Policy, timezone: st
     "EncounterDocumentCertified.v1",
     "EncounterDocumentAmended.v1",
     "PatientDocumentArchived.v1",
+    "PatientDocumentHistoricalImported.v1",
+    "PatientDocumentHistoricalReassociated.v1",
     "PatientDocumentRetentionReviewed.v1",
     "PatientDocumentLegalHoldPlaced.v1",
     "PatientDocumentLegalHoldReleased.v1",

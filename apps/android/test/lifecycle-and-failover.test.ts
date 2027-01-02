@@ -1,13 +1,49 @@
 import { expect, test } from "bun:test";
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { createConnectionSupervisor, probeConnectRoutes } from "@pluma/client-runtime/connection";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
+import { TransportError } from "@pluma/contracts/errors";
 import { WebSocketConnectionsService } from "../../../packages/server-runtime/src/services/websocket-connections";
 import { watchWorkspaceAccess } from "../src/workspace-access";
 import { createAndroidFixture, eventually } from "./hub-fixture";
 import { snapshotSelectors } from "./native-modules";
 
 const { makeHub } = await import("../src/hub");
+
+function envResponse(origin: string, environmentId: string) {
+  return Response.json({
+    environment: {
+      deploymentMode: "local",
+      environmentId,
+      label: "Pluma Health",
+      serverVersion: "0.0.6-alpha",
+      databaseLabel: "clinic.plumavault",
+      platform: { os: "windows", arch: "x64" },
+      capabilities: {
+        encryptedDatabase: true,
+        localOnly: false,
+        lanAccess: true,
+        tailscaleAccess: true,
+        backup: true,
+        restore: true,
+        localAi: true,
+        desktopShell: true,
+      },
+    },
+    endpoints: [
+      {
+        id: "primary",
+        label: "Primary",
+        provider: "manual",
+        httpBaseUrl: origin,
+        wsBaseUrl: origin.replace(/^https/u, "wss"),
+        reachability: "lan",
+        status: "available",
+      },
+    ],
+    status: "ready",
+  });
+}
 
 test("Android clears private data and rejects late transfers on hub shutdown, session lock and vault lock", async () => {
   const fixture = await createAndroidFixture();
@@ -215,10 +251,11 @@ test("JSON 503 subsystem errors do not trigger transport disconnect while proxy 
   }
 });
 
-test("mobile route probing skips insecure endpoints and recovers the preferred HTTPS route", async () => {
+test("mobile route probing skips insecure endpoints, rejects mismatched clinics, and recovers the preferred HTTPS route", async () => {
   const tailscale = "https://clinic.tailnet.ts.net";
   const lan = "https://192.168.10.5:8443";
   let primaryUp = false;
+  let primaryEnvId = "clinic-android-1";
   const routes = [
     { url: "http://192.168.10.5:8787", provider: "lan" },
     { url: tailscale, provider: "tailscale" },
@@ -228,22 +265,64 @@ test("mobile route probing skips insecure endpoints and recovers the preferred H
     probeConnectRoutes(routes, {
       preference,
       requireHttps: true,
+      expectedEnvironmentId: "clinic-android-1",
       fetch: async (input) => {
         const url =
           typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        const up = url === lan + "/healthz" || (primaryUp && url === tailscale + "/healthz");
-        return new Response(null, { status: up ? 200 : 503 });
+        if (url === lan + "/api/environment") return envResponse(lan, "clinic-android-1");
+        if (primaryUp && url === tailscale + "/api/environment")
+          return envResponse(tailscale, primaryEnvId);
+        return new Response(null, { status: 503 });
       },
     });
   const failed = await probe("auto");
   expect(failed.active?.url).toBe(lan);
+  expect(failed.environmentId).toBe("clinic-android-1");
   expect(failed.results.map(({ route, reachable }) => [route.url, reachable])).toEqual([
     [tailscale, false],
     [lan, true],
   ]);
+
+  // A 200 response from another Pluma clinic on the primary route must be rejected before failover.
   primaryUp = true;
+  primaryEnvId = "other-clinic-99";
+  const mismatched = await probe("tailscale-first");
+  expect(mismatched.active?.url).toBe(lan);
+  expect(mismatched.results[0]).toMatchObject({
+    reachable: false,
+    environmentId: "other-clinic-99",
+  });
+
+  primaryEnvId = "clinic-android-1";
   expect((await probe("tailscale-first")).active?.url).toBe(tailscale);
   expect((await probe("lan-first")).results.map(({ route }) => route.url)).toEqual([lan]);
+});
+
+test("QueryClient with networkMode always executes clinic LAN operations even when browser/OS onlineManager reports offline", async () => {
+  const previousOnline = onlineManager.isOnline();
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0, networkMode: "always" },
+      mutations: { retry: false, gcTime: 0, networkMode: "always" },
+    },
+  });
+  onlineManager.setOnline(false);
+  try {
+    const queryResult = await client.fetchQuery({
+      queryKey: ["lan-hub-check"],
+      queryFn: async () => "lan-ok",
+    });
+    expect(queryResult).toBe("lan-ok");
+
+    const mutation = client
+      .getMutationCache()
+      .build(client, { mutationFn: async (value: string) => `saved:${value}` });
+    expect(await mutation.execute("nota")).toBe("saved:nota");
+    expect(mutation.state.isPaused).toBe(false);
+  } finally {
+    onlineManager.setOnline(previousOnline);
+    client.clear();
+  }
 });
 
 test("Android reports a disconnected write once without resending it when the hub responds again", async () => {
@@ -278,5 +357,98 @@ test("Android reports a disconnected write once without resending it when the hu
   } finally {
     access.dispose();
     hub.dispose();
+  }
+});
+
+test("Android silent HTTP timeouts trigger transport disconnect with Portuguese error while caller aborts do not", async () => {
+  const hub = makeHub("https://clinic.example.invalid", false, {
+    fetch: (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      }),
+  });
+  const losses: string[] = [];
+  const access = watchWorkspaceAccess(hub, (reason) => losses.push(reason));
+  try {
+    const callerAbort = new AbortController();
+    const cancelled = hub.request("/api/patient-groups", Schema.Unknown, {
+      signal: callerAbort.signal,
+      timeoutMs: 5_000,
+    });
+    callerAbort.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    expect(losses).toEqual([]);
+
+    const aiTimedOut = hub.request("/api/assistant/patients/1/overview-summary", Schema.Unknown, {
+      method: "POST",
+      timeoutMs: 30,
+      disconnectOnTimeout: false,
+    });
+    await expect(aiTimedOut).rejects.toBeInstanceOf(TransportError);
+    expect(losses).toEqual([]);
+
+    const timedOut = hub.request("/api/patient-groups", Schema.Unknown, {
+      timeoutMs: 30,
+    });
+    await expect(timedOut).rejects.toBeInstanceOf(TransportError);
+    await expect(timedOut).rejects.toMatchObject({
+      status: 0,
+      message:
+        "O servidor não respondeu a tempo. Verifique a conexão ou tente uma rota alternativa.",
+    });
+    expect(losses).toEqual(["disconnected"]);
+  } finally {
+    access.dispose();
+    hub.dispose();
+  }
+});
+
+test("Android captureOnly hub omits cookies and marks OkHttp omit header so pre-switch probes stay isolated", async () => {
+  const seen: Array<{
+    url: string;
+    credentials: RequestCredentials | undefined;
+    omitHeader: string | null;
+  }> = [];
+  const probeHub = makeHub("https://clinic-b.example.invalid", true, {
+    fetch: async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const headers = new Headers(init?.headers);
+      seen.push({
+        url,
+        credentials: init?.credentials,
+        omitHeader: headers.get("X-Pluma-Android-Omit-Cookies"),
+      });
+      if (url.endsWith("/api/pairing-tokens/consume")) {
+        return Response.json({
+          ok: true,
+          tokenId: crypto.randomUUID(),
+          message: "Token validado.",
+        });
+      }
+      return Response.json({ state: "restoring", vaultId: crypto.randomUUID() });
+    },
+  });
+  try {
+    await probeHub.vault.status();
+    await probeHub.pairing.consumePairingToken({
+      token: "pluma-" + "a".repeat(24),
+      deviceName: "Pluma Health Android",
+    });
+    expect(seen).toEqual([
+      {
+        url: "https://clinic-b.example.invalid/api/vault/status",
+        credentials: "omit",
+        omitHeader: "1",
+      },
+      {
+        url: "https://clinic-b.example.invalid/api/pairing-tokens/consume",
+        credentials: "omit",
+        omitHeader: "1",
+      },
+    ]);
+  } finally {
+    probeHub.dispose();
   }
 });

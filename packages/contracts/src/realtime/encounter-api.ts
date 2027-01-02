@@ -1,5 +1,6 @@
 import { Struct, Schema } from "effect";
 import { vitalSignsViewSchema } from "../clinical/clinical-summary";
+import { consultationAiPreferenceSchema } from "../clinical/encounter";
 import { patientSafetyEntrySchema } from "../clinical/safety";
 import { AcceptedScoreFact } from "../medcalc/accepted-score";
 import { ComputableScoreCard } from "../medcalc/extraction";
@@ -61,6 +62,9 @@ export const ActiveEncounterSummary = Schema.Struct({
   encounterId: UuidString,
   patientId: UuidString,
   patientName: Schema.NonEmptyString,
+  patientBirthDate: Schema.optional(Schema.NullOr(Schema.String)),
+  patientDocumentId: Schema.optional(Schema.NullOr(Schema.String)),
+  aiPreference: Schema.optional(consultationAiPreferenceSchema),
   encounterTitle: Schema.String,
   modality: Schema.Literals(["in_person", "telemedicine"]),
   startedAt: DateTimeString,

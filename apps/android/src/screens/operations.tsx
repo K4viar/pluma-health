@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
@@ -22,6 +22,7 @@ import {
   Dialog,
   SelectField,
   Field,
+  ListScreen,
   Message,
   Screen,
   SearchField,
@@ -423,147 +424,169 @@ export function Audit({ hub, user }: ScreenProps) {
     },
   });
 
-  const auditEvents = list.data?.pages.flatMap((page) => page.auditEvents) ?? [];
+  const auditEvents = useMemo(
+    () => list.data?.pages.flatMap((page) => page.auditEvents) ?? [],
+    [list.data],
+  );
+
+  if (!allowed) {
+    return (
+      <Screen title="Auditoria" hideTitle icon="file-clock">
+        <EmptyState icon="shield" title="Acesso restrito à administração">
+          Seu perfil não possui permissão para consultar o histórico de auditoria.
+        </EmptyState>
+      </Screen>
+    );
+  }
 
   return (
-    <Screen title="Auditoria" hideTitle icon="file-clock">
-      {allowed ? (
-        <>
-          <Section title="Filtros">
-            <View style={styles.searchRow}>
-              <View style={styles.searchFlex}>
-                <SearchField
-                  label="Buscar eventos"
-                  placeholder="Buscar ação, registro ou ID…"
-                  value={term.text}
-                  onChangeText={term.setText}
-                  onSubmitEditing={term.submit}
-                />
-              </View>
-              <Action size="sm" variant="secondary" label="Buscar" onPress={term.submit} />
-            </View>
-            <SelectField
-              label="Tipo de registro"
-              options={auditEntityOptions}
-              value={entityType}
-              onChange={setEntityType}
-            />
-            <Choices
-              label="Período"
-              variant="segmented"
-              values={[
-                ["0", "Todos"],
-                ["1", "Hoje"],
-                ["7", "7 dias"],
-                ["30", "30 dias"],
-              ]}
-              value={periodDays}
-              change={setPeriodDays}
-            />
-            <SwitchRow
-              label="Apenas alterações (ocultar leituras e progresso)"
-              value={excludeReads}
-              onValueChange={setExcludeReads}
-            />
-            <ActionRow>
-              <Action
-                size="sm"
-                variant="secondary"
-                icon="send"
-                label={exportCsv.isPending ? "Exportando…" : "Exportar CSV"}
-                disabled={exportCsv.isPending || !auditEvents.length}
-                onPress={() => exportCsv.mutate()}
+    <ListScreen
+      title="Auditoria"
+      hideTitle
+      icon="file-clock"
+      header={
+        <Section title="Filtros">
+          <View style={styles.searchRow}>
+            <View style={styles.searchFlex}>
+              <SearchField
+                label="Buscar eventos"
+                placeholder="Buscar ação, registro ou ID…"
+                value={term.text}
+                onChangeText={term.setText}
+                onSubmitEditing={term.submit}
               />
-            </ActionRow>
-            {exportCsv.error ? <Message error>{exportCsv.error.message}</Message> : null}
-            {exportFeedback ? <Message muted>{exportFeedback}</Message> : null}
-          </Section>
-
-          <Section
-            title="Eventos recentes"
-            description={`${auditEvents.length} ${auditEvents.length === 1 ? "registro carregado" : "registros carregados"}`}
-            icon="file-clock"
-          >
-            {list.isPending ? (
-              <Message muted>Carregando auditoria…</Message>
-            ) : list.isError ? (
+            </View>
+            <Action size="sm" variant="secondary" label="Buscar" onPress={term.submit} />
+          </View>
+          <SelectField
+            label="Tipo de registro"
+            options={auditEntityOptions}
+            value={entityType}
+            onChange={setEntityType}
+          />
+          <Choices
+            label="Período"
+            variant="segmented"
+            values={[
+              ["0", "Todos"],
+              ["1", "Hoje"],
+              ["7", "7 dias"],
+              ["30", "30 dias"],
+            ]}
+            value={periodDays}
+            change={setPeriodDays}
+          />
+          <SwitchRow
+            label="Apenas alterações (ocultar leituras e progresso)"
+            value={excludeReads}
+            onValueChange={setExcludeReads}
+          />
+          <ActionRow>
+            <Action
+              size="sm"
+              variant="secondary"
+              icon="send"
+              label={exportCsv.isPending ? "Exportando…" : "Exportar CSV"}
+              disabled={exportCsv.isPending || !auditEvents.length}
+              onPress={() => exportCsv.mutate()}
+            />
+          </ActionRow>
+          {exportCsv.error ? <Message error>{exportCsv.error.message}</Message> : null}
+          {exportFeedback ? <Message muted>{exportFeedback}</Message> : null}
+        </Section>
+      }
+      listTitle="Eventos recentes"
+      listDescription={`${auditEvents.length} ${auditEvents.length === 1 ? "registro carregado" : "registros carregados"}`}
+      listIcon="file-clock"
+      data={auditEvents}
+      extraData={expandedId}
+      keyExtractor={(e) => e.id}
+      initialNumToRender={14}
+      maxToRenderPerBatch={12}
+      renderItem={({ item: e, last }) => (
+        <View
+          style={[
+            styles.auditRow,
+            !last && {
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: colors.border,
+            },
+          ]}
+        >
+          <View style={styles.auditTop}>
+            <Text style={[styles.auditTitle, { color: colors.text }]}>
+              {auditTypeLabel(e.type)}
+            </Text>
+            <Text style={[styles.auditTime, { color: colors.muted }]}>{dateTime(e.createdAt)}</Text>
+          </View>
+          <View style={styles.badgeRow}>
+            <Text style={[styles.metaText, { color: colors.muted }]}>
+              {entityTypeLabels[e.entityType] ?? e.entityType}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                expandedId === e.id
+                  ? "Ocultar identificador do registro"
+                  : "Mostrar identificador do registro"
+              }
+              onPress={() => setExpandedId(expandedId === e.id ? undefined : e.id)}
+            >
+              <Text style={[styles.metaText, { color: colors.primary }]}>
+                {expandedId === e.id ? "Ocultar ID" : "Ver ID"}
+              </Text>
+            </Pressable>
+          </View>
+          {expandedId === e.id ? (
+            <Text style={[styles.auditEntityId, { color: colors.muted }]}>{e.entityId}</Text>
+          ) : null}
+        </View>
+      )}
+      listBody={
+        list.isPending ? (
+          <Message muted>Carregando auditoria…</Message>
+        ) : list.isError ? (
+          <>
+            <Message error>{list.error.message}</Message>
+            <Action
+              size="sm"
+              variant="secondary"
+              label="Tentar novamente"
+              onPress={() => void list.refetch()}
+            />
+          </>
+        ) : (
+          <EmptyState icon="file-clock" title="Nenhum evento registrado">
+            Os eventos de segurança e acesso aparecerão aqui.
+          </EmptyState>
+        )
+      }
+      listFooter={
+        list.isError || list.hasNextPage ? (
+          <View style={{ gap: 8 }}>
+            {list.isError ? (
               <>
                 <Message error>{list.error.message}</Message>
                 <Action
                   size="sm"
                   variant="secondary"
                   label="Tentar novamente"
-                  onPress={() => void list.refetch()}
+                  onPress={() => void (list.hasNextPage ? list.fetchNextPage() : list.refetch())}
                 />
               </>
-            ) : !auditEvents.length ? (
-              <EmptyState icon="file-clock" title="Nenhum evento registrado">
-                Os eventos de segurança e acesso aparecerão aqui.
-              </EmptyState>
-            ) : (
-              <View style={styles.auditList}>
-                {auditEvents.map((e, index) => (
-                  <View
-                    key={e.id}
-                    style={[
-                      styles.auditRow,
-                      index < auditEvents.length - 1 && {
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <View style={styles.auditTop}>
-                      <Text style={[styles.auditTitle, { color: colors.text }]}>
-                        {auditTypeLabel(e.type)}
-                      </Text>
-                      <Text style={[styles.auditTime, { color: colors.muted }]}>
-                        {dateTime(e.createdAt)}
-                      </Text>
-                    </View>
-                    <View style={styles.badgeRow}>
-                      <Text style={[styles.metaText, { color: colors.muted }]}>
-                        {entityTypeLabels[e.entityType] ?? e.entityType}
-                      </Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          expandedId === e.id
-                            ? "Ocultar identificador do registro"
-                            : "Mostrar identificador do registro"
-                        }
-                        onPress={() => setExpandedId(expandedId === e.id ? undefined : e.id)}
-                      >
-                        <Text style={[styles.metaText, { color: colors.primary }]}>
-                          {expandedId === e.id ? "Ocultar ID" : "Ver ID"}
-                        </Text>
-                      </Pressable>
-                    </View>
-                    {expandedId === e.id ? (
-                      <Text style={[styles.auditEntityId, { color: colors.muted }]}>
-                        {e.entityId}
-                      </Text>
-                    ) : null}
-                  </View>
-                ))}
-                {list.hasNextPage ? (
-                  <Action
-                    variant="secondary"
-                    label={list.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
-                    disabled={list.isFetchingNextPage}
-                    onPress={() => void list.fetchNextPage()}
-                  />
-                ) : null}
-              </View>
-            )}
-          </Section>
-        </>
-      ) : (
-        <EmptyState icon="shield" title="Acesso restrito à administração">
-          Seu perfil não possui permissão para consultar o histórico de auditoria.
-        </EmptyState>
-      )}
-    </Screen>
+            ) : null}
+            {list.hasNextPage ? (
+              <Action
+                variant="secondary"
+                label={list.isFetchingNextPage ? "Carregando…" : "Carregar mais"}
+                disabled={list.isFetchingNextPage}
+                onPress={() => void list.fetchNextPage()}
+              />
+            ) : null}
+          </View>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -663,7 +686,6 @@ const styles = StyleSheet.create({
   badgeRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   itemTitle: { fontSize: 15, fontWeight: "600" },
   metaText: { fontSize: 12 },
-  auditList: { gap: 2 },
   auditRow: { paddingVertical: 11, gap: 6 },
   auditTop: {
     flexDirection: "row",

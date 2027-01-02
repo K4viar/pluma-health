@@ -53,6 +53,7 @@ import type { NativeActor, NativeRevision } from "@pluma/contracts/native-patien
 import { jsonValueSchema } from "@pluma/contracts/shared";
 import type { JsonValue } from "@pluma/contracts/shared";
 import { roleHasPermission } from "@pluma/contracts/permissions";
+import { validateAcceptedScoreCoherence } from "@pluma/contracts/medcalc/score-trace";
 import { ClinicalFactError } from "./patient";
 import { NativeBackupPolicySchema } from "@pluma/contracts/vault-jobs";
 
@@ -375,6 +376,8 @@ export const clinicalRecordDefinitions = {
   ]),
   patientDocument: recordDefinition(patientDocumentSchema, [
     "PatientDocumentArchived.v1",
+    "PatientDocumentHistoricalImported.v1",
+    "PatientDocumentHistoricalReassociated.v1",
     "PatientDocumentRetentionReviewed.v1",
     "PatientDocumentLegalHoldPlaced.v1",
     "PatientDocumentLegalHoldReleased.v1",
@@ -788,6 +791,27 @@ function validateArchiveGovernance(
   // the revision timestamp may change; ordinary documents remain immutable.
   const governance = entity.archiveGovernance;
   if (!previous) {
+    if (entity.historicalExternalPdf) {
+      const meta = entity.historicalExternalPdf;
+      if (
+        eventType !== "PatientDocumentHistoricalImported.v1" ||
+        entity.signedPdf ||
+        entity.audioArchive ||
+        governance ||
+        entity.documentType !== "pdf" ||
+        entity.mimeType !== "application/pdf" ||
+        entity.contentBase64 !== "" ||
+        entity.createdByUserId !== actor.id ||
+        meta.importedByUserId !== actor.id ||
+        meta.verificationStatus !== "pending_external_verification" ||
+        meta.supersededBy !== undefined ||
+        (meta.reassociatedFrom !== undefined &&
+          (meta.reassociatedFrom.fromPatientId === entity.patientId ||
+            meta.reassociatedFrom.reassociatedByUserId !== actor.id))
+      )
+        throw new ClinicalFactError("invalid-fact");
+      return;
+    }
     if (
       entity.signedPdf &&
       (entity.documentType !== "pdf" ||
@@ -820,6 +844,35 @@ function validateArchiveGovernance(
     return;
   }
   const original = previous.entity;
+  if (
+    eventType === "PatientDocumentHistoricalReassociated.v1" &&
+    "documentType" in original &&
+    "contentBase64" in original
+  ) {
+    const oldMeta = original.historicalExternalPdf;
+    const nextMeta = entity.historicalExternalPdf;
+    if (
+      !oldMeta ||
+      oldMeta.supersededBy !== undefined ||
+      !nextMeta ||
+      !nextMeta.supersededBy ||
+      nextMeta.supersededBy.toPatientId === entity.patientId ||
+      nextMeta.supersededBy.documentId === entity.id ||
+      nextMeta.supersededBy.reassociatedByUserId !== actor.id ||
+      nextMeta.supersededBy.reassociatedAt !== entity.updatedAt ||
+      Date.parse(entity.updatedAt) <= Date.parse(original.updatedAt) ||
+      !equivalentDocument(
+        {
+          ...original,
+          historicalExternalPdf: { ...oldMeta, supersededBy: nextMeta.supersededBy },
+          updatedAt: entity.updatedAt,
+        },
+        entity,
+      )
+    )
+      throw new ClinicalFactError("invalid-fact");
+    return;
+  }
   if (
     !("contentBase64" in original) ||
     !("documentType" in original) ||
@@ -892,6 +945,8 @@ function validateLongitudinalRecord(
     )
       throw new ClinicalFactError("forbidden");
     if (previous || entity.scoreId !== entityId) throw new ClinicalFactError("invalid-fact");
+    if (validateAcceptedScoreCoherence(entity) !== null)
+      throw new ClinicalFactError("invalid-fact");
     return;
   }
   if (entity.turnId !== entityId) throw new ClinicalFactError("invalid-fact");

@@ -54,8 +54,23 @@ const canonicalCpf = CpfSchema.pipe(
 );
 const emailSchema = Schema.Union([EmailString, Schema.Literal("")]);
 
+const saoPauloDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function saoPauloCivilDate(now: Date = new Date()): string {
+  const parts = saoPauloDateFormatter.formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value ?? "";
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  const day = parts.find((part) => part.type === "day")?.value ?? "";
+  return `${year}-${month}-${day}`;
+}
+
 const birthDateSchema = calendarDateSchema.check(
-  Schema.makeFilter((date) => Date.parse(date + "T00:00:00") <= Date.now(), {
+  Schema.makeFilter((date) => date <= saoPauloCivilDate(), {
     message: "A data de nascimento não pode ser futura.",
   }),
 );

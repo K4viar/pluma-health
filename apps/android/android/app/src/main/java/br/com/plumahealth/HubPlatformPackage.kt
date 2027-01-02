@@ -7,14 +7,22 @@ import android.content.Intent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.PersistableBundle
+import android.view.ViewTreeObserver
+import android.view.Window
 import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.Promise
+import com.facebook.react.interfaces.ExtraWindowEventListener
 import com.facebook.react.uimanager.ViewManager
 import android.util.Base64
 import java.security.MessageDigest
@@ -42,10 +50,20 @@ object HubCookies : CookieJarContainer {
         val atStart = generation()
         val expected = request.header(header)
         if (expected != null && expected != atStart.toString()) throw IOException("Sessão encerrada.")
-        val capture = request.header("Sec-WebSocket-Protocol")?.startsWith("pluma-capture.") == true
+        val omitCookies = request.header("X-Pluma-Android-Omit-Cookies") == "1"
+        val capture =
+            omitCookies ||
+                request.header("Sec-WebSocket-Protocol")?.startsWith("pluma-capture.") == true
         requestGeneration.set(if (capture) -1L else atStart)
         return try {
-            chain.proceed(request.newBuilder().removeHeader(header).apply { if (capture) removeHeader("Cookie") }.build())
+            chain.proceed(
+                request
+                    .newBuilder()
+                    .removeHeader(header)
+                    .removeHeader("X-Pluma-Android-Omit-Cookies")
+                    .apply { if (capture) removeHeader("Cookie") }
+                    .build(),
+            )
         } finally {
             requestGeneration.remove()
         }
@@ -76,16 +94,165 @@ object CaptureLinks {
     @Synchronized fun take(): String? = pending.also { pending = null }
 }
 
-class HubPlatform(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+class HubPlatform(private val context: ReactApplicationContext) :
+    ReactContextBaseJavaModule(context), LifecycleEventListener, ExtraWindowEventListener {
+    private val extraWindows = LinkedHashMap<Window, ViewTreeObserver.OnPreDrawListener>()
+    @Volatile private var systemBarsDark: Boolean? = null
+    @Volatile private var systemBarsBackground: String? = null
+    @Volatile private var systemBarsColor: Int? = null
     private val listener = object : BaseActivityEventListener() {
         override fun onNewIntent(intent: Intent) {
             if (context.hasActiveReactInstance()) context.emitDeviceEvent("plumaCaptureLink", null)
         }
     }
-    init { context.addActivityEventListener(listener) }
+    private val networkLock = Any()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val networkTracker = NetworkChangeTracker<Network>()
+
+    init {
+        context.addActivityEventListener(listener)
+        context.addLifecycleEventListener(this)
+        context.addExtraWindowEventListener(this)
+    }
+
+    private fun transportsMask(caps: NetworkCapabilities): Int {
+        var mask = 0
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or 1
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or 2
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or 4
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or 8
+        return mask
+    }
+
+    private fun emitNetworkChanged() {
+        if (context.hasActiveReactInstance()) {
+            context.emitDeviceEvent("plumaNetworkChanged", null)
+        }
+    }
+
+    private fun startNetworkObserver() {
+        synchronized(networkLock) {
+            if (networkCallback != null) return
+            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
+            val initialNetwork = manager.activeNetwork
+            val initialTransports =
+                initialNetwork?.let(manager::getNetworkCapabilities)?.let(::transportsMask) ?: 0
+            networkTracker.reset(initialNetwork, initialTransports)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val transports = transportsMask(capabilities)
+                    val changed = synchronized(networkLock) {
+                        networkCallback === this &&
+                            networkTracker.onCapabilitiesChanged(network, transports)
+                    }
+                    if (changed) emitNetworkChanged()
+                }
+
+                override fun onLost(network: Network) {
+                    val changed = synchronized(networkLock) {
+                        networkCallback === this && networkTracker.onLost(network)
+                    }
+                    if (changed) emitNetworkChanged()
+                }
+            }
+            try {
+                manager.registerDefaultNetworkCallback(callback)
+                networkCallback = callback
+            } catch (_: Exception) {
+                networkCallback = null
+                networkTracker.reset()
+            }
+        }
+    }
+
+    private fun stopNetworkObserver() {
+        val callback = synchronized(networkLock) {
+            val current = networkCallback
+            networkCallback = null
+            networkTracker.reset()
+            current
+        } ?: return
+        try {
+            context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+        } catch (_: Exception) {
+            // Already unregistered or ConnectivityManager unavailable during teardown.
+        }
+    }
+
+    override fun onHostResume() {
+        startNetworkObserver()
+    }
+
+    override fun onHostPause() {
+        stopNetworkObserver()
+    }
+
+    override fun onHostDestroy() {
+        stopNetworkObserver()
+    }
+
     override fun invalidate() {
+        stopNetworkObserver()
+        context.removeLifecycleEventListener(this)
         context.removeActivityEventListener(listener)
+        context.removeExtraWindowEventListener(this)
+        context.runOnUiQueueThread {
+            for ((window, preDraw) in extraWindows) {
+                val observer = window.decorView.viewTreeObserver
+                if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
+            }
+            extraWindows.clear()
+        }
         super.invalidate()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onExtraWindowCreate(window: Window) {
+        val existing = extraWindows.remove(window)
+        if (existing != null) {
+            val observer = window.decorView.viewTreeObserver
+            if (observer.isAlive) observer.removeOnPreDrawListener(existing)
+        }
+        val darkNow = systemBarsDark ?: isPlumaDarkTheme(context)
+        val parsedNow = systemBarsColor ?: parsePlumaBarColor(darkNow, systemBarsBackground)
+        applyPlumaSystemBarsToWindow(
+            window,
+            darkNow,
+            systemBarsBackground,
+            paintDecor = false,
+            parsedColor = parsedNow,
+        )
+        // ReactModalHostView.updateProperties() re-runs Window.enableEdgeToEdge() on
+        // subsequent prop updates, resetting navigationBarColor to transparent with a
+        // light contrast scrim when the OS is in Light Mode while Pluma is in Dark Mode.
+        val preDraw = ViewTreeObserver.OnPreDrawListener {
+            val dark = systemBarsDark ?: isPlumaDarkTheme(context)
+            val parsedColor = systemBarsColor ?: parsePlumaBarColor(dark, systemBarsBackground)
+            val expectedNavColor = expectedPlumaNavBarColor(dark, parsedColor)
+            val colorMismatch =
+                Build.VERSION.SDK_INT < 35 && window.navigationBarColor != expectedNavColor
+            val contrastForced =
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && window.isNavigationBarContrastEnforced
+            if (colorMismatch || contrastForced) {
+                applyPlumaSystemBarsToWindow(
+                    window,
+                    dark,
+                    systemBarsBackground,
+                    paintDecor = false,
+                    parsedColor = parsedColor,
+                )
+            }
+            true
+        }
+        extraWindows[window] = preDraw
+        val observer = window.decorView.viewTreeObserver
+        if (observer.isAlive) observer.addOnPreDrawListener(preDraw)
+    }
+
+    override fun onExtraWindowDestroy(window: Window) {
+        val preDraw = extraWindows.remove(window) ?: return
+        val observer = window.decorView.viewTreeObserver
+        if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
@@ -97,9 +264,17 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun getOrigin(): String = preferences.getString("origin", "") ?: ""
 
-    @ReactMethod
-    fun setConnection(origin: String, routesJson: String) {
-        preferences.edit().putString("origin", origin).putString("savedRoutes", routesJson).apply()
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getEnvironmentId(): String = preferences.getString("environmentId", "") ?: ""
+
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun setConnection(origin: String, routesJson: String, environmentId: String): Boolean {
+        preferences.edit()
+            .putString("origin", origin)
+            .putString("savedRoutes", routesJson)
+            .putString("environmentId", environmentId)
+            .apply()
+        return true
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
@@ -109,6 +284,27 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
     fun setThemePreference(theme: String) {
         val value = if (theme == "light" || theme == "dark") theme else "system"
         preferences.edit().putString("theme", value).apply()
+    }
+
+    @ReactMethod
+    fun setSystemBars(dark: Boolean, backgroundColor: String) {
+        val parsedColor = parsePlumaBarColor(dark, backgroundColor)
+        systemBarsDark = dark
+        systemBarsBackground = backgroundColor
+        systemBarsColor = parsedColor
+        val activity = context.currentActivity ?: return
+        activity.runOnUiThread {
+            applyPlumaSystemBars(activity, dark, backgroundColor, parsedColor = parsedColor)
+            for (window in extraWindows.keys) {
+                applyPlumaSystemBarsToWindow(
+                    window,
+                    dark,
+                    backgroundColor,
+                    paintDecor = false,
+                    parsedColor = parsedColor,
+                )
+            }
+        }
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
@@ -178,6 +374,14 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
                 dialog.setOnCancelListener { settle(null) }
                 dialog.setOnDismissListener { settle(null) }
                 dialog.show()
+                dialog.window?.let {
+                    applyPlumaSystemBarsToWindow(
+                        it,
+                        systemBarsDark ?: isPlumaDarkTheme(activity),
+                        systemBarsBackground,
+                        paintDecor = false,
+                    )
+                }
             } catch (error: Exception) {
                 if (!settled) {
                     settled = true
@@ -215,6 +419,14 @@ class HubPlatform(private val context: ReactApplicationContext) : ReactContextBa
                 dialog.setOnCancelListener { settle(null) }
                 dialog.setOnDismissListener { settle(null) }
                 dialog.show()
+                dialog.window?.let {
+                    applyPlumaSystemBarsToWindow(
+                        it,
+                        systemBarsDark ?: isPlumaDarkTheme(activity),
+                        systemBarsBackground,
+                        paintDecor = false,
+                    )
+                }
             } catch (error: Exception) {
                 if (!settled) {
                     settled = true

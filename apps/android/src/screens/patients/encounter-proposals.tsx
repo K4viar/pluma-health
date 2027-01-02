@@ -512,6 +512,9 @@ export function EncounterProposals({
                       {score.kind === "computable" ? (
                         <>
                           <Message>{`${score.scoreDisplay} · ${score.category} · ${score.interpretation}`}</Message>
+                          {score.trace ? (
+                            <Message>{`Variante ${score.trace.variantLabel} (${score.trace.variantId}) · v${score.trace.clinicalVersion} · motor v${score.trace.engineVersion}`}</Message>
+                          ) : null}
                           <Action
                             label={
                               approvingThisScore ? "Aprovando escore…" : "Revisar e aprovar escore"

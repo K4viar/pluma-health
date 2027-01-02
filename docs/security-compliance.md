@@ -49,6 +49,10 @@ A validação formal FIPS 140-3 exige um módulo criptográfico validado para o 
   Horários já publicados permanecem no calendário externo até serem removidos por quem o gerencia.
 - O endereço de captura por QR contém um token temporário de uma só consulta. Compartilhe-o
   apenas com o dispositivo de captura autorizado.
+- No cliente Android, as miniaturas da tela de apps recentes (Recents) são protegidas via
+  `setRecentsScreenshotEnabled(false)` no Android 13+ e por cobertura opaca nativa ao sair de
+  primeiro plano no Android 12 ou anterior. Capturas de tela voluntárias em primeiro plano não são
+  bloqueadas pelo aplicativo e precisam ser protegidas fora dele assim como arquivos exportados.
 
 A emissão de prescrição continua registrando metadados simbólicos; a impressão/PDF por si só
 não confere assinatura digital. Há um fluxo experimental separado para assinar o PDF com ICP-Brasil,

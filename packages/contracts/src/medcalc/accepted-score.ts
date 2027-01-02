@@ -5,6 +5,7 @@ import { NonEmptyString } from "../schema";
 import { isoDateTimeSchema, jsonValueSchema } from "../shared";
 import { CalculatorReference } from "./catalog";
 import { TriStateField } from "./extraction";
+import { ScoreTrace } from "./score-trace";
 
 export const AcceptedScoreFact = Schema.Struct({
   factType: Schema.Literal("accepted_score"),
@@ -22,6 +23,7 @@ export const AcceptedScoreFact = Schema.Struct({
   interpretation: NonEmptyString,
   engineStamp: EngineStamp,
   engineResult: Schema.optional(jsonValueSchema),
+  trace: Schema.optional(ScoreTrace),
   references: Schema.Array(CalculatorReference),
   acceptedByClinicianId: ClinicianId,
   acceptedAt: isoDateTimeSchema,
