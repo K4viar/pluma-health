@@ -1,9 +1,5 @@
 import { consultationAllowsAi } from "@pluma/contracts/consultation";
-import {
-  idleVoiceCaptureAtom,
-  type VoiceCapture,
-  type VoiceCapturePlatform,
-} from "@pluma/client-runtime";
+import { idleVoiceCaptureAtom, type VoiceCapture } from "@pluma/client-runtime";
 import {
   createEncounterRealtimeClient,
   encounterTranscriptTimeline,
@@ -21,17 +17,10 @@ import type { TranscriptSpeaker } from "@pluma/contracts/realtime/audio-stream";
 import type { EncounterClientRole } from "@pluma/contracts/realtime/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  AppState,
-  DeviceEventEmitter,
-  NativeModules,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Hub } from "../../hub";
 import { requireDevicePermission } from "../../device-permissions";
+import { nativeCapturePrint, openNativeMicrophone } from "../../native-microphone";
 import type { ScreenProps } from "../../navigation";
 import { Action, Badge, Message, Screen, Section } from "../../ui";
 import { appendNoteBlock } from "./note-edit";
@@ -40,59 +29,7 @@ import { Skeleton } from "../../skeleton";
 import { useTheme } from "../../theme";
 import { formatDuration } from "./remote-mic-bar";
 
-export const nativeCapturePrint: {
-  startCapture(): Promise<void>;
-  stopCapture(): void;
-  print(title: string, text: string): Promise<void>;
-  cancelPrint(): void;
-} = NativeModules.PlumaCapturePrint;
-
-function openNativeMicrophone({
-  signal,
-  onFrame,
-  onError,
-  onStopRequested,
-}: Parameters<VoiceCapturePlatform["openMicrophone"]>[0] & {
-  onStopRequested?: () => void;
-}) {
-  let startPending: Promise<void> | undefined;
-  let closed = false;
-  const frames = DeviceEventEmitter.addListener("pluma.capture.pcm", (frame: unknown) => {
-    if (closed || signal.aborted || typeof frame !== "string") return;
-    const binary = atob(frame);
-    const pcm = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index += 1) {
-      pcm[index] = binary.charCodeAt(index);
-    }
-    onFrame(pcm);
-    pcm.fill(0);
-  });
-  const errors = DeviceEventEmitter.addListener("pluma.capture.error", (message: unknown) => {
-    if (!closed && !signal.aborted && typeof message === "string") onError(message);
-  });
-  const stopRequests = DeviceEventEmitter.addListener("pluma.capture.stopRequested", () => {
-    if (!closed && !signal.aborted) onStopRequested?.();
-  });
-  return {
-    start() {
-      if (closed || signal.aborted) return;
-      startPending = nativeCapturePrint.startCapture();
-      void startPending.catch((error: unknown) => {
-        if (!closed && !signal.aborted)
-          onError(error instanceof Error ? error.message : "Não foi possível abrir o microfone.");
-      });
-    },
-    async stop() {
-      if (closed) return;
-      closed = true;
-      frames.remove();
-      errors.remove();
-      stopRequests.remove();
-      await startPending?.catch(() => undefined);
-      nativeCapturePrint.stopCapture();
-    },
-  };
-}
+export { nativeCapturePrint };
 
 type EncounterLinkState = {
   client: EncounterRealtimeClient | undefined;
@@ -149,12 +86,16 @@ function createEncounterLinkStore(
     const capture: VoiceCapture | undefined = enableAudio
       ? hub.makeVoiceCapture(realtime, {
           async openMicrophone(options) {
+            if (AppState.currentState !== "active") {
+              throw new Error("Volte ao Pluma Health para iniciar a gravação.");
+            }
             await requireDevicePermission("microphone", options.signal);
             if (AppState.currentState !== "active") {
               throw new Error("Volte ao Pluma Health para iniciar a gravação.");
             }
             return openNativeMicrophone({
               ...options,
+              token: hub.newRequestId(),
               onStopRequested: () => {
                 void capture?.stop();
               },

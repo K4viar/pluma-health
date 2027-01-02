@@ -15,6 +15,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
@@ -40,23 +41,26 @@ private class CapturePrint(private val context: ReactApplicationContext) :
 
     override fun getName() = "PlumaCapturePrint"
 
-    private fun emit(event: String, payload: Any?) {
-        if (!context.hasActiveReactInstance()) return
-        try {
+    private fun emit(event: String, payload: Any?): Boolean {
+        if (!context.hasActiveReactInstance()) return false
+        return try {
             context
                 .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
                 .emit(event, payload)
+            true
         } catch (_: RuntimeException) {
             // React instance torn down concurrently.
+            false
         }
     }
 
     @ReactMethod
     @Synchronized
-    fun startCapture(promise: Promise) {
+    fun startCapture(token: String, promise: Promise) {
         val settled = AtomicBoolean(false)
         MicrophoneCaptureService.start(
             context.applicationContext,
+            token,
             object : MicrophoneCaptureService.CaptureListener {
                 override fun onStarted() {
                     if (settled.compareAndSet(false, true)) promise.resolve(null)
@@ -66,16 +70,30 @@ private class CapturePrint(private val context: ReactApplicationContext) :
                     if (settled.compareAndSet(false, true)) promise.reject(code, message)
                 }
 
-                override fun onPcmBase64(frame: String) {
-                    emit("pluma.capture.pcm", frame)
+                override fun onPcmBase64(token: String, frame: String) {
+                    val payload =
+                        Arguments.createMap().apply {
+                            putString("token", token)
+                            putString("frame", frame)
+                        }
+                    emit("pluma.capture.pcm", payload)
                 }
 
-                override fun onError(message: String) {
-                    emit("pluma.capture.error", message)
+                override fun onError(token: String, message: String) {
+                    val payload =
+                        Arguments.createMap().apply {
+                            putString("token", token)
+                            putString("message", message)
+                        }
+                    emit("pluma.capture.error", payload)
                 }
 
-                override fun onStopRequested() {
-                    emit("pluma.capture.stopRequested", null)
+                override fun onStopRequested(token: String): Boolean {
+                    val payload =
+                        Arguments.createMap().apply {
+                            putString("token", token)
+                        }
+                    return emit("pluma.capture.stopRequested", payload)
                 }
             },
         )
@@ -83,8 +101,14 @@ private class CapturePrint(private val context: ReactApplicationContext) :
 
     @ReactMethod
     @Synchronized
-    fun stopCapture() {
-        MicrophoneCaptureService.stop(context.applicationContext)
+    fun stopAudio(token: String) {
+        MicrophoneCaptureService.stopAudio(context.applicationContext, token)
+    }
+
+    @ReactMethod
+    @Synchronized
+    fun stopCapture(token: String?) {
+        MicrophoneCaptureService.stop(context.applicationContext, token)
     }
 
     @ReactMethod
@@ -115,12 +139,15 @@ private class CapturePrint(private val context: ReactApplicationContext) :
     }
 
     override fun onHostResume() = Unit
-    // Keep foreground-service microphone capture alive when switching apps or turning off the screen.
+    // Keep foreground-service microphone capture alive when switching apps, turning off
+    // the screen, or when Android recreates/reclaims the backgrounded Activity while
+    // ReactHost stays alive. Explicit swipe-away is handled by onTaskRemoved() and React
+    // runtime teardown by invalidate().
     override fun onHostPause() = Unit
-    override fun onHostDestroy() = stopCapture()
+    override fun onHostDestroy() = Unit
 
     override fun invalidate() {
-        stopCapture()
+        stopCapture(null)
         cancelPrint()
         context.removeLifecycleEventListener(this)
         super.invalidate()

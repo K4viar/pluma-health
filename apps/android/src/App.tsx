@@ -137,6 +137,9 @@ function Access({
     try {
       next = await readGate(hub);
       if (sequence !== latest.current) return;
+      if (hub.isCapturing()) {
+        lastActiveRef.current = Date.now();
+      }
       if (inactivityExpired(next, lastActiveRef.current)) {
         hub.invalidate();
         current.current = { kind: "checking" };
@@ -256,9 +259,24 @@ function Access({
     return () => subscription.remove();
   }, [hub, lastActiveRef, refresh]);
   const timeout = gate.kind === "ready" ? gate.timeout : null;
+  const wasCapturingRef = useRef(capturing);
+  useEffect(() => {
+    if (capturing || wasCapturingRef.current) {
+      lastActiveRef.current = Date.now();
+      if (timeout !== null) hub.setTransferDeadline(lastActiveRef.current + timeout * 60000);
+      setLockWarning(false);
+    }
+    wasCapturingRef.current = capturing;
+  }, [capturing, timeout, hub, lastActiveRef]);
   useEffect(() => {
     if (!visible || timeout === null) return undefined;
     const timer = setInterval(() => {
+      if (hub.isCapturing()) {
+        lastActiveRef.current = Date.now();
+        hub.setTransferDeadline(lastActiveRef.current + timeout * 60000);
+        setLockWarning(false);
+        return;
+      }
       const { phase } = inactivityLockPhase({
         timeoutMinutes: timeout,
         lastActiveAt: lastActiveRef.current,
@@ -271,7 +289,7 @@ function Access({
       if (phase === "expired") void lock();
     }, 1000);
     return () => clearInterval(timer);
-  }, [timeout, visible, lock, lastActiveRef]);
+  }, [timeout, visible, lock, lastActiveRef, hub]);
   const awaitingUnlock = gate.kind === "locked" || gate.kind === "restoring";
   useEffect(() => {
     if (!visible || !awaitingUnlock) return undefined;

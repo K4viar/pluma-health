@@ -212,6 +212,13 @@ export function makeHub(
   }
   const runtime = makeClientRuntime(fetchHub);
   function makeVoiceCapture(...args: Parameters<typeof runtime.makeVoiceCapture>): VoiceCapture {
+    const previous = capture;
+    if (previous) {
+      capture = undefined;
+      previous.unsubscribeState();
+      setCapturingActive(false);
+      void previous.voice.dispose();
+    }
     const voice = runtime.makeVoiceCapture(...args);
     const syncCapturing = () => {
       if (capture?.voice !== voice) return;
@@ -224,9 +231,9 @@ export function makeHub(
     return {
       ...voice,
       dispose() {
+        unsubscribeState();
         if (capture === entry) {
           capture = undefined;
-          unsubscribeState();
           setCapturingActive(false);
         }
         return voice.dispose();

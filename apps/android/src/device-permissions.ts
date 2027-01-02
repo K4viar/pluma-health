@@ -1,5 +1,7 @@
 import { Alert, Linking, PermissionsAndroid, Platform } from "react-native";
 
+let notificationPermissionAttempted = false;
+
 export async function requireDevicePermission(
   device: "camera" | "microphone",
   signal?: AbortSignal,
@@ -14,16 +16,25 @@ export async function requireDevicePermission(
   if (result === PermissionsAndroid.RESULTS.GRANTED) {
     if (
       !camera &&
+      !notificationPermissionAttempted &&
       Platform.OS === "android" &&
       typeof Platform.Version === "number" &&
       Platform.Version >= 33
     ) {
+      notificationPermissionAttempted = true;
       // Best-effort notification permission so Android 13+ displays the persistent
-      // recording notification with the quick Stop action; never blocks audio capture.
-      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(
-        () => undefined,
-      );
+      // recording notification with the quick Stop action; never blocks audio capture
+      // or re-prompts repeatedly after the user declined.
+      const alreadyGranted = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+      ).catch(() => false);
       signal?.throwIfAborted();
+      if (!alreadyGranted) {
+        await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(
+          () => undefined,
+        );
+        signal?.throwIfAborted();
+      }
     }
     return;
   }
