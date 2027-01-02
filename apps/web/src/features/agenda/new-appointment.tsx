@@ -5,7 +5,8 @@ import { CalendarPlus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Skeleton, useToast } from "@pluma/ui";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
-import { createAppointment, queryKeys } from "../../lib/api";
+import { roleHasPermission } from "@pluma/contracts/permissions";
+import { createAppointment, getSession, queryKeys } from "../../lib/api";
 import { RegistrationForm } from "../patients/registration-drawer";
 import * as schedule from "../../lib/api/schedule";
 import { ScheduleReviewField, useScheduleReview } from "./schedule-review";
@@ -44,6 +45,11 @@ export function NewAppointment({
 }) {
   const client = useQueryClient();
   const { toast } = useToast();
+  const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+  const canWriteClinical = roleHasPermission(
+    session.data?.user?.role ?? "viewer",
+    "clinical:write",
+  );
   const config = useScheduleCatalog();
   const initialService = config.services.data?.find(
     ({ id, active }) => id === seed.serviceId && active,
@@ -127,9 +133,11 @@ export function NewAppointment({
     onSuccess: onClose,
   });
   const create = useMutation({
-    mutationFn: (chosen: PatientChoice) =>
-      createAppointment({
-        ...form,
+    mutationFn: (chosen: PatientChoice) => {
+      const { teamContext, ...restForm } = form;
+      return createAppointment({
+        ...restForm,
+        ...(canWriteClinical ? { teamContext } : {}),
         ...(review.conflictReview && { conflictReview: review.conflictReview }),
         startsAt: conflictInput.startsAt,
         patientId: chosen.id,
@@ -137,7 +145,8 @@ export function NewAppointment({
         clinicianUserId: form.clinicianUserId,
         serviceId: form.serviceId || null,
         locationId: form.locationId || null,
-      }),
+      });
+    },
     onError: () => {
       void review.refresh();
     },
@@ -420,16 +429,18 @@ export function NewAppointment({
         </Field>
         <details className="grid gap-3">
           <summary className="cursor-pointer text-sm font-medium text-clinical-muted">
-            Contexto para a equipe e notas (opcional)
+            {canWriteClinical ? "Contexto para a equipe e notas (opcional)" : "Notas (opcional)"}
           </summary>
           <div className="mt-3 grid gap-3">
-            <Field label="Contexto do agendamento para a equipe (opcional)">
-              <Textarea
-                maxLength={2000}
-                value={form.teamContext}
-                onChange={(event) => setForm({ ...form, teamContext: event.target.value })}
-              />
-            </Field>
+            {canWriteClinical ? (
+              <Field label="Contexto do agendamento para a equipe (opcional)">
+                <Textarea
+                  maxLength={2000}
+                  value={form.teamContext}
+                  onChange={(event) => setForm({ ...form, teamContext: event.target.value })}
+                />
+              </Field>
+            ) : null}
             <Field label="Notas (opcional)">
               <Textarea
                 maxLength={2000}

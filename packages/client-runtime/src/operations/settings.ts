@@ -16,6 +16,7 @@ export interface AuditEventsQuery {
   readonly entityType?: AuditEntityType | undefined;
   readonly excludeReads?: boolean | undefined;
   readonly cursor?: string | undefined;
+  readonly snapshot?: string | undefined;
   readonly from?: string | undefined;
   readonly to?: string | undefined;
   readonly limit?: number | undefined;
@@ -27,6 +28,7 @@ function buildAuditEventQueryParams(query: AuditEventsQuery = {}) {
   if (query.entityType) params.entityType = query.entityType;
   if (query.excludeReads !== undefined) params.excludeReads = String(query.excludeReads);
   if (query.cursor) params.cursor = query.cursor;
+  if (query.snapshot) params.snapshot = query.snapshot;
   if (query.from) params.from = query.from;
   if (query.to) params.to = query.to;
   if (query.limit !== undefined) params.limit = String(query.limit);

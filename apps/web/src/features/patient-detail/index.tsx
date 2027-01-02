@@ -508,6 +508,7 @@ function ScopedPatientDetail({
         >
           <PatientEditPanel
             canWrite={canWritePatients}
+            canEditNotes={false}
             patient={patient}
             onSaved={refreshPatient}
           />

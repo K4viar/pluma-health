@@ -569,7 +569,7 @@ export function AppointmentForm({
       serviceId: serviceId || null,
       locationId: locationId || null,
       modality,
-      teamContext,
+      ...(canClinical ? { teamContext } : {}),
     };
     return saveReviewedAppointment(
       hub,
@@ -744,7 +744,9 @@ export function AppointmentForm({
           </Load>
         </Section>
       ) : null}
-      <Field label="Contexto para a equipe" value={teamContext} onChangeText={setContext} />
+      {canClinical ? (
+        <Field label="Contexto para a equipe" value={teamContext} onChangeText={setContext} />
+      ) : null}
       <Field label="Motivo" value={reason} onChangeText={setReason} />
       <Field label="Observações" value={note} onChangeText={setNote} multiline />
       {appointment && appointment.status !== "in_progress" && appointment.status !== "completed" ? (

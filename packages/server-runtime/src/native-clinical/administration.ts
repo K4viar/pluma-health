@@ -1,3 +1,4 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { calendarDayWindow, localCalendarDay } from "@pluma/shared/agenda-calendar";
 import {
   auditEventSchema,
@@ -33,7 +34,15 @@ import { Schema } from "effect";
 import { isNativePairingType } from "@pluma/clinical-facts/pairing";
 import { NativePairingEventSchema } from "@pluma/contracts/native-pairing";
 import { StreamResolutionType } from "@pluma/vault-store";
+import { vaultAccessId } from "../services/encounter-identity";
+import { projectAppointmentForActor } from "./agenda";
 import { examTrackingPending } from "./exam-order-tracking";
+
+export interface AuditScanLimits {
+  readonly maxCsvRows?: number;
+  readonly maxScanFacts?: number;
+  readonly cursorTtlMs?: number;
+}
 
 const readAuditEventTypes = new Set([
   "ClinicalDataAccessed.v1",
@@ -41,7 +50,138 @@ const readAuditEventTypes = new Set([
   "PatientSearchPerformed.v1",
   "JobProgressed.v1",
 ]);
-const maxAuditCsvRows = 10_000;
+const defaultMaxAuditCsvRows = 10_000;
+const defaultMaxAuditScanFacts = 25_000;
+const defaultAuditCursorTtlMs = 15 * 60_000;
+const auditTokenSecret = randomBytes(32);
+
+type AuditTokenKind = "s" | "c";
+
+interface AuditTokenBinding {
+  readonly vaultId: string;
+  readonly vaultAccess: string;
+  readonly sessionId: string;
+  readonly actorUserId: string;
+  readonly actorRole: string;
+  readonly filterHash: string;
+  readonly cutHeadHash: string;
+}
+
+interface ParsedAuditToken {
+  readonly kind: AuditTokenKind;
+  readonly cutSeq: number;
+  readonly beforeSeq: number;
+  readonly expMs: number;
+  readonly sig: string;
+}
+
+function hashAuditFilters(filters: {
+  readonly patientId: string | null;
+  readonly actorUserId: string | null;
+  readonly type: string | null;
+  readonly entityType: string | null;
+  readonly search: string;
+  readonly excludeReads: boolean;
+  readonly from: string | null;
+  readonly to: string | null;
+}): string {
+  return createHash("sha256").update(JSON.stringify(filters), "utf8").digest("base64url");
+}
+
+function computeAuditTokenMac(
+  kind: AuditTokenKind,
+  cutSeq: number,
+  beforeSeq: number,
+  expMs: number,
+  binding: AuditTokenBinding,
+): string {
+  return createHmac("sha256", auditTokenSecret)
+    .update(
+      JSON.stringify([
+        "pluma-audit-cut/v1",
+        kind,
+        cutSeq,
+        beforeSeq,
+        expMs,
+        binding.vaultId,
+        binding.vaultAccess,
+        binding.sessionId,
+        binding.actorUserId,
+        binding.actorRole,
+        binding.filterHash,
+        binding.cutHeadHash,
+      ]),
+      "utf8",
+    )
+    .digest("base64url");
+}
+
+function signAuditToken(
+  kind: AuditTokenKind,
+  cutSeq: number,
+  beforeSeq: number,
+  expMs: number,
+  binding: AuditTokenBinding,
+): string {
+  const sig = computeAuditTokenMac(kind, cutSeq, beforeSeq, expMs, binding);
+  return `v1.${kind}.${cutSeq}.${beforeSeq}.${expMs}.${sig}`;
+}
+
+function parseAuditToken(raw: string): ParsedAuditToken {
+  const parts = raw.split(".");
+  if (parts.length !== 6 || parts[0] !== "v1") {
+    throw new AppError("Cursor de auditoria inválido.", 400);
+  }
+  const [, kind, cutStr, beforeStr, expStr, sig] = parts;
+  if (
+    (kind !== "s" && kind !== "c") ||
+    !/^\d+$/u.test(cutStr ?? "") ||
+    !/^\d+$/u.test(beforeStr ?? "") ||
+    !/^\d+$/u.test(expStr ?? "") ||
+    !/^[A-Za-z0-9_-]{43}$/u.test(sig ?? "")
+  ) {
+    throw new AppError("Cursor de auditoria inválido.", 400);
+  }
+  const cutSeq = Number(cutStr);
+  const beforeSeq = Number(beforeStr);
+  const expMs = Number(expStr);
+  if (
+    !Number.isSafeInteger(cutSeq) ||
+    !Number.isSafeInteger(beforeSeq) ||
+    !Number.isSafeInteger(expMs) ||
+    cutSeq < 0 ||
+    beforeSeq < 0 ||
+    beforeSeq > cutSeq + 1
+  ) {
+    throw new AppError("Cursor de auditoria inválido.", 400);
+  }
+  return { kind, cutSeq, beforeSeq, expMs, sig: sig! };
+}
+
+function verifyAuditTokenSignature(
+  parsed: ParsedAuditToken,
+  binding: AuditTokenBinding,
+  nowMs: number,
+): void {
+  if (nowMs > parsed.expMs) {
+    throw new AppError("O recorte de auditoria expirou. Recarregue a consulta.", 409);
+  }
+  const expected = computeAuditTokenMac(
+    parsed.kind,
+    parsed.cutSeq,
+    parsed.beforeSeq,
+    parsed.expMs,
+    binding,
+  );
+  const expectedBuf = Buffer.from(expected, "ascii");
+  const actualBuf = Buffer.from(parsed.sig, "ascii");
+  if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+    throw new AppError(
+      "O recorte de auditoria não é válido para esta sessão, papel, filtros ou estado do cofre. Recarregue a consulta.",
+      409,
+    );
+  }
+}
 
 const normalizeAuditSearch = foldPtBr;
 
@@ -152,7 +292,11 @@ function publicAuditType(type: string): string {
   return legacyAuditTypes[type.split(".")[0]!] ?? type;
 }
 export class NativeAdministration {
-  constructor(private readonly context: ClinicalContext) {}
+  constructor(
+    private readonly context: ClinicalContext,
+    private readonly sessionId?: string,
+    private readonly auditLimits?: AuditScanLimits,
+  ) {}
   settings() {
     if (!roleHasPermission(this.context.actor.role, "settings:read"))
       throw new AppError("Permissão insuficiente.", 403);
@@ -205,7 +349,9 @@ export class NativeAdministration {
     const appointments = matches.map(({ appointment }) => appointment);
     if (!canReadRecords) {
       return Schema.decodeUnknownSync(dashboardQueueOutputSchema)({
-        todayAppointments: appointments,
+        todayAppointments: appointments.map((appointment) =>
+          projectAppointmentForActor(appointment, this.context.actor.role),
+        ),
       });
     }
     const archivedPatients = new Set(
@@ -334,7 +480,11 @@ export class NativeAdministration {
   }
   private scanAudit(
     input: unknown,
-    options: { unbounded?: boolean; maxRows?: number; ignoreCursor?: boolean } = {},
+    options: {
+      unbounded?: boolean;
+      maxRows?: number;
+      mode?: "page" | "csv";
+    } = {},
   ) {
     if (!roleHasPermission(this.context.actor.role, "audit:read"))
       throw new AppError("Permissão insuficiente.", 403);
@@ -343,181 +493,281 @@ export class NativeAdministration {
     const searchTerm = query.search ? normalizeAuditSearch(query.search.trim()) : "";
     const fromMs = query.from ? Date.parse(query.from) : null;
     const toMs = query.to ? Date.parse(query.to) : null;
-    const cursor = options.ignoreCursor ? undefined : query.cursor;
+    const filterHash = hashAuditFilters({
+      patientId: query.patientId ?? null,
+      actorUserId: query.actorUserId ?? null,
+      type: query.type ?? null,
+      entityType: query.entityType ?? null,
+      search: searchTerm,
+      excludeReads,
+      from: query.from ?? null,
+      to: query.to ?? null,
+    });
+    const nowMs = Date.now();
+    const cursorTtlMs = this.auditLimits?.cursorTtlMs ?? defaultAuditCursorTtlMs;
+    const maxScanFacts = options.unbounded
+      ? Infinity
+      : (this.auditLimits?.maxScanFacts ?? defaultMaxAuditScanFacts);
     const maxRows = options.unbounded ? Infinity : (options.maxRows ?? query.limit);
-    let seenCursor = !cursor;
-    const result: AuditEvent[] = [];
-    let hasMore = false;
-    this.context.vault.visitFacts((fact, proof) => {
-      if (!seenCursor) {
-        if (fact.header.factId === cursor) seenCursor = true;
-        return true;
+    const baseBinding = {
+      vaultId: this.context.vault.vaultId,
+      vaultAccess: vaultAccessId(this.context.vault),
+      sessionId: this.sessionId ?? "",
+      actorUserId: this.context.actor.id,
+      actorRole: this.context.actor.role,
+      filterHash,
+    };
+
+    const verifyToken = (raw: string, expectedKind?: AuditTokenKind) => {
+      const parsed = parseAuditToken(raw);
+      if (expectedKind && parsed.kind !== expectedKind) {
+        throw new AppError("Cursor de auditoria inválido.", 400);
       }
-      if (excludeReads && readAuditEventTypes.has(fact.content.type)) return true;
-      const publicType = publicAuditType(fact.content.type);
-      if (excludeReads && readAuditEventTypes.has(publicType)) return true;
-      if (query.type && publicType !== query.type && fact.content.type !== query.type) return true;
-      const recordedMs = Date.parse(fact.content.recordedAt);
-      if (fromMs !== null && recordedMs < fromMs) return true;
-      if (toMs !== null && recordedMs > toMs) return true;
-      let entityType: AuditEntityType = "vault",
-        entityId = fact.header.vaultId,
-        patientId: string | null = null,
-        consultationId: string | null = null;
-      let metadata: Record<string, JsonValue> = {};
-      if (isNativePairingType(fact.content.type)) {
-        const payload = fact.content.payload;
-        if (!payload || typeof payload !== "object" || Array.isArray(payload))
-          throw new AppError("Auditoria inválida.", 503);
-        const event = Schema.decodeUnknownSync(NativePairingEventSchema)({
-          type: fact.content.type,
-          ...payload,
-        });
-        entityType = "pairingToken";
-        entityId = event.data.token.id;
-        metadata = { tokenId: event.data.token.id, expiresAt: event.data.token.expiresAt };
-      } else if (isNativeJobType(fact.content.type)) {
-        const payload = fact.content.payload;
-        if (!payload || typeof payload !== "object" || Array.isArray(payload))
-          throw new AppError("Auditoria inválida.", 503);
-        const event = Schema.decodeUnknownSync(NativeJobEventSchema)({
-          type: fact.content.type,
-          ...payload,
-        });
-        entityType = "settings";
-        entityId = event.data.job.id;
-        metadata = {
-          jobId: event.data.job.id,
-          jobType: event.data.job.type,
-          status: event.data.job.status,
-        };
-      } else if (fact.content.type === StreamResolutionType) {
-        entityType = "clinicalRevision";
-        entityId = fact.header.streamId;
-        patientId = fact.header.scopeId === fact.header.vaultId ? null : fact.header.scopeId;
-        metadata = {
-          selectedHead: fact.header.previousStreamHash ?? null,
-          otherReviewedHeads: [...(fact.header.mergeParents ?? [])],
-        };
-      } else if (isClinicalRecordType(fact.content.type)) {
-        const record = readClinicalRecordPayload(fact.content.payload);
-        entityType =
-          record.kind === "backupPolicy" || record.kind === "aiSettings"
-            ? "settings"
-            : record.kind === "patientSafety"
-              ? "patientSafetyEntry"
-              : record.kind === "encounterDraft" || record.kind === "clinicalFormDraft"
-                ? "draft"
-                : record.kind;
-        entityId = record.entityId;
-        patientId = "patientId" in record.entity ? record.entity.patientId : null;
-        consultationId =
-          record.kind === "consultation"
-            ? entityId
-            : "consultationId" in record.entity
-              ? record.entity.consultationId
-              : null;
-        metadata = { reason: record.reason, supersedes: record.supersedes?.factId ?? null };
-      } else if (
-        ["PatientRegistered.v1", "PatientDemographicsCorrected.v1", "RecordAccessed.v1"].includes(
-          fact.content.type,
-        )
+      const cutHeadHash =
+        parsed.cutSeq === 0 ? "" : this.context.vault.factContentHashAt(parsed.cutSeq);
+      if (parsed.cutSeq > 0 && cutHeadHash === null) {
+        throw new AppError(
+          "O recorte de auditoria não corresponde mais ao estado atual do cofre. Recarregue a consulta.",
+          409,
+        );
+      }
+      verifyAuditTokenSignature(parsed, { ...baseBinding, cutHeadHash: cutHeadHash ?? "" }, nowMs);
+      return { parsed, cutHeadHash: cutHeadHash ?? "" };
+    };
+
+    let cutSeq: number;
+    let cutHeadHash: string;
+    let expMs: number;
+    let throughSeq: number;
+
+    if (query.cursor || query.snapshot) {
+      const verifiedSnapshot = query.snapshot ? verifyToken(query.snapshot, "s") : null;
+      const verifiedCursor = query.cursor
+        ? verifyToken(query.cursor, options.mode === "csv" ? undefined : "c")
+        : null;
+      if (
+        verifiedSnapshot &&
+        verifiedCursor &&
+        verifiedSnapshot.parsed.cutSeq !== verifiedCursor.parsed.cutSeq
       ) {
-        entityType = "patient";
-        entityId = fact.header.scopeId;
-        patientId = fact.header.scopeId;
-      } else {
-        const payload = fact.content.payload;
-        if (!payload || typeof payload !== "object" || Array.isArray(payload))
-          throw new AppError("Auditoria inválida.", 503);
-        const event = decodeSystemEvent({
-          type: fact.content.type,
-          actor: payload.actor,
-          data: payload.data,
-        });
-        metadata =
-          event.type === "NativeArtifactPublished.v1"
-            ? {
-                artifactId: event.data.artifactId,
-                fileName: event.data.fileName,
-                sha256: event.data.sha256,
-              }
-            : event.type === "NativeArtifactReplicated.v1" ||
-                event.type === "NativeArtifactReplicationRequested.v1"
-              ? { artifactId: event.data.artifactId, sha256: event.data.sha256 }
-              : event.type === "ArchiveTimestampVerified.v1"
-                ? {
-                    generatedAt: event.data.generatedAt,
-                    signerSha256: event.data.signerSha256,
-                    policy: event.data.policy,
-                    throughGlobalSeq: event.data.checkpoint.throughGlobalSeq,
-                  }
-                : { ...event.data };
-        if ("patientId" in event.data) {
-          patientId = event.data.patientId;
+        throw new AppError("Cursor e recorte de auditoria inconsistentes.", 400);
+      }
+      const anchor = verifiedCursor ?? verifiedSnapshot!;
+      cutSeq = anchor.parsed.cutSeq;
+      cutHeadHash = anchor.cutHeadHash;
+      expMs = anchor.parsed.expMs;
+      throughSeq =
+        options.mode === "csv"
+          ? cutSeq
+          : verifiedCursor
+            ? Math.min(cutSeq, Math.max(0, verifiedCursor.parsed.beforeSeq - 1))
+            : cutSeq;
+    } else {
+      const latest = this.context.vault.latestFactAnchor();
+      cutSeq = latest.globalSeq;
+      cutHeadHash = latest.contentHash ?? "";
+      expMs = nowMs + cursorTtlMs;
+      throughSeq = cutSeq;
+    }
+
+    const fullBinding: AuditTokenBinding = { ...baseBinding, cutHeadHash };
+    const result: AuditEvent[] = [];
+    let lastReturnedGlobalSeq: number | null = null;
+    let hasMore = false;
+    let scannedFacts = 0;
+    this.context.vault.visitFacts(
+      (fact, proof) => {
+        scannedFacts++;
+        if (scannedFacts > maxScanFacts) {
+          throw new AppError(
+            "A consulta excedeu o limite de varredura de auditoria. Aplique filtros mais específicos.",
+            options.mode === "csv" ? 413 : 422,
+          );
+        }
+        if (excludeReads && readAuditEventTypes.has(fact.content.type)) return true;
+        const publicType = publicAuditType(fact.content.type);
+        if (excludeReads && readAuditEventTypes.has(publicType)) return true;
+        if (query.type && publicType !== query.type && fact.content.type !== query.type)
+          return true;
+        const recordedMs = Date.parse(fact.content.recordedAt);
+        if (fromMs !== null && recordedMs < fromMs) return true;
+        if (toMs !== null && recordedMs > toMs) return true;
+        const actorUserId = fact.content.actorId === "system:vault" ? null : fact.content.actorId;
+        if (query.actorUserId && actorUserId !== query.actorUserId) return true;
+        let entityType: AuditEntityType = "vault",
+          entityId = fact.header.vaultId,
+          patientId: string | null = null,
+          consultationId: string | null = null;
+        let metadata: Record<string, JsonValue> = {};
+        if (isNativePairingType(fact.content.type)) {
+          const payload = fact.content.payload;
+          if (!payload || typeof payload !== "object" || Array.isArray(payload))
+            throw new AppError("Auditoria inválida.", 503);
+          const event = Schema.decodeUnknownSync(NativePairingEventSchema)({
+            type: fact.content.type,
+            ...payload,
+          });
+          entityType = "pairingToken";
+          entityId = event.data.token.id;
+          metadata = { tokenId: event.data.token.id, expiresAt: event.data.token.expiresAt };
+        } else if (isNativeJobType(fact.content.type)) {
+          const payload = fact.content.payload;
+          if (!payload || typeof payload !== "object" || Array.isArray(payload))
+            throw new AppError("Auditoria inválida.", 503);
+          const event = Schema.decodeUnknownSync(NativeJobEventSchema)({
+            type: fact.content.type,
+            ...payload,
+          });
+          entityType = "settings";
+          entityId = event.data.job.id;
+          metadata = {
+            jobId: event.data.job.id,
+            jobType: event.data.job.type,
+            status: event.data.job.status,
+          };
+        } else if (fact.content.type === StreamResolutionType) {
+          entityType = "clinicalRevision";
+          entityId = fact.header.streamId;
+          patientId = fact.header.scopeId === fact.header.vaultId ? null : fact.header.scopeId;
+          metadata = {
+            selectedHead: fact.header.previousStreamHash ?? null,
+            otherReviewedHeads: [...(fact.header.mergeParents ?? [])],
+          };
+        } else if (isClinicalRecordType(fact.content.type)) {
+          const record = readClinicalRecordPayload(fact.content.payload);
+          entityType =
+            record.kind === "backupPolicy" || record.kind === "aiSettings"
+              ? "settings"
+              : record.kind === "patientSafety"
+                ? "patientSafetyEntry"
+                : record.kind === "encounterDraft" || record.kind === "clinicalFormDraft"
+                  ? "draft"
+                  : record.kind;
+          entityId = record.entityId;
+          patientId = "patientId" in record.entity ? record.entity.patientId : null;
+          consultationId =
+            record.kind === "consultation"
+              ? entityId
+              : "consultationId" in record.entity
+                ? record.entity.consultationId
+                : null;
+          metadata = { reason: record.reason, supersedes: record.supersedes?.factId ?? null };
+        } else if (
+          ["PatientRegistered.v1", "PatientDemographicsCorrected.v1", "RecordAccessed.v1"].includes(
+            fact.content.type,
+          )
+        ) {
           entityType = "patient";
-          entityId = patientId;
+          entityId = fact.header.scopeId;
+          patientId = fact.header.scopeId;
+        } else {
+          const payload = fact.content.payload;
+          if (!payload || typeof payload !== "object" || Array.isArray(payload))
+            throw new AppError("Auditoria inválida.", 503);
+          const event = decodeSystemEvent({
+            type: fact.content.type,
+            actor: payload.actor,
+            data: payload.data,
+          });
+          metadata =
+            event.type === "NativeArtifactPublished.v1"
+              ? {
+                  artifactId: event.data.artifactId,
+                  fileName: event.data.fileName,
+                  sha256: event.data.sha256,
+                }
+              : event.type === "NativeArtifactReplicated.v1" ||
+                  event.type === "NativeArtifactReplicationRequested.v1"
+                ? { artifactId: event.data.artifactId, sha256: event.data.sha256 }
+                : event.type === "ArchiveTimestampVerified.v1"
+                  ? {
+                      generatedAt: event.data.generatedAt,
+                      signerSha256: event.data.signerSha256,
+                      policy: event.data.policy,
+                      throughGlobalSeq: event.data.checkpoint.throughGlobalSeq,
+                    }
+                  : { ...event.data };
+          if ("patientId" in event.data) {
+            patientId = event.data.patientId;
+            entityType = "patient";
+            entityId = patientId;
+          }
+          if ("sessionId" in event.data) {
+            entityType = "session";
+            entityId = event.data.sessionId;
+          } else if ("accountId" in event.data) {
+            entityType = "credential";
+            entityId = event.data.accountId;
+          } else if ("verificationId" in event.data) {
+            entityType = "verification";
+            entityId = event.data.verificationId;
+          } else if ("userId" in event.data) {
+            entityType = "user";
+            entityId = event.data.userId;
+          }
         }
-        if ("sessionId" in event.data) {
-          entityType = "session";
-          entityId = event.data.sessionId;
-        } else if ("accountId" in event.data) {
-          entityType = "credential";
-          entityId = event.data.accountId;
-        } else if ("verificationId" in event.data) {
-          entityType = "verification";
-          entityId = event.data.verificationId;
-        } else if ("userId" in event.data) {
-          entityType = "user";
-          entityId = event.data.userId;
+        if (query.patientId && patientId !== query.patientId) return true;
+        if (query.entityType && entityType !== query.entityType) return true;
+        const entry = Schema.decodeUnknownSync(auditEventSchema)({
+          id: fact.header.factId,
+          type: publicType,
+          actorUserId,
+          patientId,
+          consultationId,
+          entityType,
+          entityId,
+          metadata: {
+            ...metadata,
+            nativeType: fact.content.type,
+            signature: proof.signature,
+            signerPublicKey: proof.publicKey,
+            deviceSequence: fact.header.deviceSeq,
+            deviceId: fact.header.deviceId,
+          },
+          previousHash: fact.header.previousDeviceHash ?? "",
+          hash: fact.contentHash,
+          createdAt: fact.content.recordedAt,
+        });
+        if (searchTerm && !matchesAuditSearch(entry, fact.content.type, searchTerm)) return true;
+        if (Number.isFinite(maxRows) && result.length === maxRows) {
+          hasMore = true;
+          return false;
         }
-      }
-      const actorUserId = fact.content.actorId === "system:vault" ? null : fact.content.actorId;
-      if (query.patientId && patientId !== query.patientId) return true;
-      if (query.actorUserId && actorUserId !== query.actorUserId) return true;
-      if (query.entityType && entityType !== query.entityType) return true;
-      const entry = Schema.decodeUnknownSync(auditEventSchema)({
-        id: fact.header.factId,
-        type: publicType,
-        actorUserId,
-        patientId,
-        consultationId,
-        entityType,
-        entityId,
-        metadata: {
-          ...metadata,
-          nativeType: fact.content.type,
-          signature: proof.signature,
-          signerPublicKey: proof.publicKey,
-          deviceSequence: fact.header.deviceSeq,
-          deviceId: fact.header.deviceId,
-        },
-        previousHash: fact.header.previousDeviceHash ?? "",
-        hash: fact.contentHash,
-        createdAt: fact.content.recordedAt,
-      });
-      if (searchTerm && !matchesAuditSearch(entry, fact.content.type, searchTerm)) return true;
-      if (Number.isFinite(maxRows) && result.length === maxRows) {
-        hasMore = true;
-        return false;
-      }
-      result.push(entry);
-      return true;
-    }, "newest");
-    const nextCursor = hasMore ? (result.at(-1)?.id ?? null) : null;
-    return { auditEvents: result, nextCursor, hasMore };
+        result.push(entry);
+        lastReturnedGlobalSeq = proof.globalSeq;
+        return true;
+      },
+      "newest",
+      0,
+      throughSeq,
+    );
+    const snapshot = signAuditToken("s", cutSeq, cutSeq + 1, expMs, fullBinding);
+    const nextCursor =
+      hasMore && lastReturnedGlobalSeq !== null
+        ? signAuditToken("c", cutSeq, lastReturnedGlobalSeq, expMs, fullBinding)
+        : null;
+    return { auditEvents: result, nextCursor, hasMore, snapshot };
   }
   audit(input: unknown, unbounded = false): AuditEvent[] {
     return this.scanAudit(input, { unbounded }).auditEvents;
   }
   auditPage(input: unknown) {
-    return Schema.decodeUnknownSync(auditEventListOutputSchema)(this.scanAudit(input));
+    return Schema.decodeUnknownSync(auditEventListOutputSchema)(
+      this.scanAudit(input, { mode: "page" }),
+    );
   }
-  auditCsv(input: unknown): { csv: string; truncated: boolean } {
-    const { auditEvents, hasMore } = this.scanAudit(input, {
-      maxRows: maxAuditCsvRows,
-      ignoreCursor: true,
+  auditCsv(input: unknown): { csv: string; snapshot: string } {
+    const maxCsvRows = this.auditLimits?.maxCsvRows ?? defaultMaxAuditCsvRows;
+    const { auditEvents, hasMore, snapshot } = this.scanAudit(input, {
+      maxRows: maxCsvRows,
+      mode: "csv",
     });
+    if (hasMore) {
+      throw new AppError(
+        `A exportação excede o limite de ${maxCsvRows} registros por arquivo CSV. Aplique filtros de período ou tipo para reduzir o volume.`,
+        413,
+      );
+    }
     const csv = formatCsvDocument(
       ["Data/Hora", "Ação", "Tipo", "Registro", "Usuário"],
       auditEvents.map((event) => [
@@ -528,6 +778,6 @@ export class NativeAdministration {
         event.actorUserId ?? "",
       ]),
     );
-    return { csv, truncated: hasMore };
+    return { csv, snapshot };
   }
 }

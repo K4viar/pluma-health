@@ -52,6 +52,7 @@ function statusCode(error: Error): number {
       error.status === 404 ||
       error.status === 409 ||
       error.status === 413 ||
+      error.status === 422 ||
       error.status === 423 ||
       error.status === 429 ||
       (Number.isInteger(error.status) && error.status >= 500 && error.status <= 599)

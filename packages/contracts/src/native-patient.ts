@@ -1,5 +1,5 @@
 import { Schema, Struct } from "effect";
-import { CreatePatientInputSchema, normalizeCpf } from "./clinical/patient";
+import { CreatePatientInputSchema, isValidCpf, normalizeCpf } from "./clinical/patient";
 import { roleSchema } from "./permissions";
 import {
   UuidString,
@@ -100,8 +100,34 @@ export const NativePatientSearchInputSchema = Schema.Struct({
   ),
 });
 export type NativePatientSearchInput = typeof NativePatientSearchInputSchema.Encoded;
+const maskedCpfPattern = /^\*\*\*\.\d{3}\.\d{3}-\*\*$/u;
+
+const SearchDemographicsSchema = RequiredDemographicsSchema.mapFields((fields) => ({
+  ...fields,
+  documentId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
+}));
+
+export const NativePatientSearchItemSchema = SearchDemographicsSchema.pipe(
+  Schema.fieldsAssign(
+    Schema.Struct({
+      id: UuidString,
+      createdAt: DateTimeString,
+      updatedAt: DateTimeString,
+      revision: NativeRevisionSchema,
+    }).fields,
+  ),
+).check(
+  Schema.makeFilter(
+    (value) =>
+      ((value.documentId === normalizeCpf(value.documentId) && isValidCpf(value.documentId)) ||
+        maskedCpfPattern.test(value.documentId)) &&
+      value.fullName.trim().length >= 2,
+  ),
+);
+export type NativePatientSearchItem = Schema.Schema.Type<typeof NativePatientSearchItemSchema>;
+
 export const NativePatientSearchResultSchema = Schema.Struct({
-  patients: Schema.Array(NativePatientSchema),
+  patients: Schema.Array(NativePatientSearchItemSchema),
   total: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
 });
 export type NativePatientSearchResult = Schema.Schema.Type<typeof NativePatientSearchResultSchema>;

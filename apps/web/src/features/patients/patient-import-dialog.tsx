@@ -1,4 +1,5 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { roleHasPermission } from "@pluma/contracts/permissions";
 import { Download, Upload } from "lucide-react";
 import { useState } from "react";
 import {
@@ -22,6 +23,7 @@ import type {
 } from "@pluma/contracts/patient-import";
 import { Dialog } from "@pluma/ui";
 import { Button, Field, Select } from "../../components/ui/primitives";
+import { getSession, queryKeys } from "../../lib/api";
 import {
   applyPatientImport,
   downloadBinaryFile,
@@ -39,6 +41,11 @@ export function PatientImportDialog({
   onClose: () => void;
   onImported: () => Promise<void>;
 }) {
+  const session = useQuery({ queryKey: queryKeys.session, queryFn: getSession });
+  const canEditNotes = roleHasPermission(session.data?.user?.role ?? "viewer", "clinical:write");
+  const visibleFieldKeys = canEditNotes
+    ? patientImportFieldKeys
+    : patientImportFieldKeys.filter((field) => field !== "notes");
   const [step, setStep] = useState<WizardStep>(1);
   const [fileName, setFileName] = useState("");
   const [format, setFormat] = useState<PatientImportFormat>("csv");
@@ -211,7 +218,7 @@ export function PatientImportDialog({
               detectadas antes de gerar a pré-visualização.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
-              {patientImportFieldKeys.map((field) => (
+              {visibleFieldKeys.map((field) => (
                 <Field
                   key={field}
                   label={`${patientImportFieldLabels[field]}${requiredPatientImportFields.has(field) ? " *" : ""}`}

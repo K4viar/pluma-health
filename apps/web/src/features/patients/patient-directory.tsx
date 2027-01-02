@@ -4,7 +4,7 @@ import { Ellipsis } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { Button, EmptyState, LoadingNotice } from "../../components/ui/primitives";
 import { clickableRowClass, rowActivationHandler } from "../../components/ui/clickable-row";
-import { formatAge } from "../patient-detail/helpers";
+import { formatAge, formatCpf, formatDate } from "../patient-detail/helpers";
 import { GroupBadge } from "./patient-groups";
 import { patientPageSize as pageSize, type usePatientDirectory } from "./use-patient-directory";
 
@@ -141,9 +141,14 @@ export function PatientDirectory({
                             {patient.fullName}
                           </span>
                           <span className="text-xs text-clinical-muted">
-                            {patient.dateOfBirth
-                              ? `${formatAge(patient.dateOfBirth)} anos`
-                              : "Nascimento não informado"}
+                            {[
+                              patient.dateOfBirth
+                                ? `${formatDate(patient.dateOfBirth)} (${formatAge(patient.dateOfBirth)} anos)`
+                                : "Nascimento não informado",
+                              patient.documentId ? `CPF ${formatCpf(patient.documentId)}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                           <span className="mt-1 flex flex-wrap gap-1 sm:hidden">
                             {memberships.get(patient.id)?.map((item) => (

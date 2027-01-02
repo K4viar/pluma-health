@@ -308,13 +308,18 @@ export class NativeScheduleConfig {
 
   private blocks() {
     const vault = this.context.vault;
+    const canReadClinical = roleHasPermission(this.context.actor.role, "records:read");
     const blocks = this.context
       .list("scheduleBlock")
       .filter(
         ({ entity, revision }) =>
           !entity.external || vault.factDeviceId(revision.factId) === vault.deviceId,
       )
-      .map(({ entity }) => entity);
+      .map(({ entity }) =>
+        canReadClinical || entity.showReasonToPatient
+          ? entity
+          : { ...entity, reason: "Horário bloqueado" },
+      );
     if (!blocks.some(({ external }) => external)) return blocks;
     const linked = linkedCalendarOwners(vault);
     return blocks.filter(

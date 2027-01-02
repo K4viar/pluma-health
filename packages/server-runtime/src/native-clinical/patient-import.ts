@@ -15,10 +15,11 @@ import {
   patientImportPreviewInputSchema,
   patientImportPreviewOutputSchema,
   type PatientImportApplyOutput,
+  type PatientImportMapping,
   type PatientImportPreviewOutput,
   type PatientImportResolutionAction,
 } from "@pluma/contracts/patient-import";
-import { roleHasPermission } from "@pluma/contracts/permissions";
+import { roleHasPermission, type Role } from "@pluma/contracts/permissions";
 import { projectionKindNamespace } from "@pluma/projections/patient";
 import { nativeSystemAuditReducer, nativeVaultReducer } from "@pluma/projections/system-audit";
 import { AppError } from "@pluma/shared/errors";
@@ -122,6 +123,24 @@ function readExistingBatchData(
   return payload.data;
 }
 
+function assertPatientImportNotesAuthorized(
+  role: Role,
+  mapping: PatientImportMapping | undefined,
+  preview: PatientImportPreviewOutput,
+): void {
+  if (roleHasPermission(role, "clinical:write")) return;
+  if (
+    Boolean(mapping?.notes?.trim()) ||
+    Boolean(preview.appliedMapping.notes?.trim()) ||
+    preview.rows.some((row) => Boolean(row.normalized?.notes.trim()))
+  ) {
+    throw new AppError(
+      "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.",
+      403,
+    );
+  }
+}
+
 export function previewPatientImport(
   vault: Vault,
   actor: NativeActor,
@@ -134,6 +153,12 @@ export function previewPatientImport(
   const input = Schema.decodeUnknownSync(patientImportPreviewInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
+  if (!roleHasPermission(current.role, "clinical:write") && input.mapping?.notes?.trim()) {
+    throw new AppError(
+      "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.",
+      403,
+    );
+  }
   const existingPatients = listAllExistingPatientIdentities(vault);
   const preview = buildPatientImportPreview({
     format: input.format,
@@ -142,6 +167,7 @@ export function previewPatientImport(
     existingPatients,
     hashSha256: sha256Hex,
   });
+  assertPatientImportNotesAuthorized(current.role, input.mapping, preview);
   return Schema.decodeUnknownSync(patientImportPreviewOutputSchema)(preview);
 }
 
@@ -157,6 +183,12 @@ export function applyPatientImport(
   const input = Schema.decodeUnknownSync(patientImportApplyInputSchema, {
     onExcessProperty: "error",
   })(rawInput);
+  if (!roleHasPermission(current.role, "clinical:write") && input.mapping?.notes?.trim()) {
+    throw new AppError(
+      "Seu perfil não tem permissão para importar notas clínicas. Remova ou desmapeie a coluna de observações para continuar.",
+      403,
+    );
+  }
 
   return vault.transaction(() => {
     const sourceSha256 = sha256Hex(input.content);
@@ -169,6 +201,7 @@ export function applyPatientImport(
       existingPatients,
       hashSha256: sha256Hex,
     });
+    assertPatientImportNotesAuthorized(current.role, input.mapping, preview);
     const resolutionMap = buildResolutionMap(input.resolutions, preview.totalRows);
     const mappingSha256 = sha256Hex(JSON.stringify(preview.appliedMapping));
     const existingData = readExistingBatchData(

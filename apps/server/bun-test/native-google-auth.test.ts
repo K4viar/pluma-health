@@ -18,6 +18,7 @@ const unusedAccess: NativeRouteAccess = {
   withVault: unused,
   syncProfiles: unused,
   actor: unused,
+  authorizedSession: unused,
   requireAuthenticatedSession: unused,
 };
 

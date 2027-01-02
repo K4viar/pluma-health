@@ -25,6 +25,7 @@ export async function exportAuditEventsCsv(query: AuditEventsFilter = {}): Promi
   if (query.search?.trim()) params.set("search", query.search.trim());
   if (query.entityType) params.set("entityType", query.entityType);
   if (query.excludeReads !== undefined) params.set("excludeReads", String(query.excludeReads));
+  if (query.snapshot) params.set("snapshot", query.snapshot);
   if (query.from) params.set("from", query.from);
   if (query.to) params.set("to", query.to);
   const qs = params.toString();
@@ -39,10 +40,23 @@ export async function exportAuditEventsCsv(query: AuditEventsFilter = {}): Promi
   });
   if (epoch !== clientRuntime.http.accessEpoch() || baseUrl !== getActiveApiBaseUrl())
     throw new TransportError({ status: 409, message: "O acesso mudou durante a exportação." });
-  if (!response.ok)
-    throw new TransportError({
-      status: response.status,
-      message: "Não foi possível exportar a auditoria em CSV.",
-    });
+  if (!response.ok) {
+    let message = "Não foi possível exportar a auditoria em CSV.";
+    try {
+      const parsed: unknown = await response.json();
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        "error" in parsed &&
+        typeof parsed.error === "string" &&
+        parsed.error.trim()
+      ) {
+        message = parsed.error;
+      }
+    } catch {
+      // Keep default localized fallback when body is not JSON.
+    }
+    throw new TransportError({ status: response.status, message });
+  }
   return new Uint8Array(await response.arrayBuffer());
 }

@@ -41,14 +41,19 @@ const resolutionOptions: ReadonlyArray<
 
 export function PatientImportDialog({
   hub,
+  canEditNotes = true,
   onClose,
   onImported,
 }: {
   hub: Hub;
+  canEditNotes?: boolean;
   onClose: () => void;
   onImported: () => Promise<void>;
 }) {
   const imports = createImportOperations(hub.origin, hub.http);
+  const visibleFieldKeys = canEditNotes
+    ? patientImportFieldKeys
+    : patientImportFieldKeys.filter((field) => field !== "notes");
   const [step, setStep] = useState<WizardStep>(1);
   const [format, setFormat] = useState<PatientImportFormat>("csv");
   const [content, setContent] = useState("");
@@ -186,7 +191,7 @@ export function PatientImportDialog({
           <Message muted>
             {`Confira o mapeamento das ${preview.detectedColumns.length} colunas detectadas.`}
           </Message>
-          {patientImportFieldKeys.map((field) => {
+          {visibleFieldKeys.map((field) => {
             const options: ReadonlyArray<readonly [string, string]> = [
               ["", "Não mapear"],
               ...preview.detectedColumns.map((col) => [col, col] as const),

@@ -156,6 +156,7 @@ export function AuditPage() {
   });
 
   const events = auditQuery.data?.pages.flatMap((page) => page.auditEvents) ?? [];
+  const snapshot = auditQuery.data?.pages[0]?.snapshot;
   const hasFilters = Boolean(debouncedSearch || entityFilter || period.days || hideReads);
 
   function changePeriod(days: number): void {
@@ -170,7 +171,7 @@ export function AuditPage() {
   }
 
   const exportCsvMutation = useMutation({
-    mutationFn: () => exportAuditEventsCsv(filter),
+    mutationFn: () => exportAuditEventsCsv({ ...filter, ...(snapshot ? { snapshot } : {}) }),
     onSuccess: (csv) => {
       downloadCsvBlob(csv);
       toast({ title: "Auditoria exportada em CSV", tone: "success" });
@@ -348,6 +349,26 @@ export function AuditPage() {
                 </article>
               ))}
             </div>
+            {auditQuery.isFetchNextPageError ? (
+              <div
+                className="mt-4 rounded-md border border-clinical-danger/35 bg-clinical-danger-surface p-3 text-sm text-clinical-text"
+                role="alert"
+              >
+                <p>
+                  {auditQuery.error instanceof Error
+                    ? auditQuery.error.message
+                    : "Não foi possível carregar a próxima página da auditoria."}
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="mt-2"
+                  onClick={() => void auditQuery.refetch()}
+                >
+                  Recarregar auditoria
+                </Button>
+              </div>
+            ) : null}
             {auditQuery.hasNextPage ? (
               <div className="mt-4 flex justify-center">
                 <Button

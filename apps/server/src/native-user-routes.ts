@@ -18,7 +18,7 @@ import {
   revokeLocalSessionById,
   updateLocalUserRole,
 } from "@pluma/server-runtime/native-auth";
-import type { NativeRuntime } from "@pluma/server-runtime/native-runtime";
+import { WebSocketTickets, type NativeRuntime } from "@pluma/server-runtime/native-runtime";
 import { WebSocketConnectionsService } from "@pluma/server-runtime/websocket-connections";
 import type { Vault } from "@pluma/vault-store";
 
@@ -45,8 +45,10 @@ export function registerNativeUserRoutes(
     input.clearSigning?.(ids);
     return input.runtime.runPromise(
       Effect.gen(function* () {
+        const tickets = yield* WebSocketTickets;
         const connections = yield* WebSocketConnectionsService;
         for (const id of ids) {
+          yield* tickets.invalidateBySessionId(id);
           yield* connections.sendToSession(id, {
             type: "session.status",
             session: { authenticated: false, user: null },
@@ -80,6 +82,7 @@ export function registerNativeUserRoutes(
     await input.syncProfiles();
     await input.runtime.runPromise(
       Effect.gen(function* () {
+        yield* (yield* WebSocketTickets).invalidateByUserId(id);
         yield* (yield* WebSocketConnectionsService).closeByUserId(id, 1008, "Permissões alteradas");
       }),
     );

@@ -5,6 +5,7 @@ import type {
   NativePatientSearchInput,
   NativePatientSearchResult,
 } from "@pluma/contracts/native-patient";
+import { roleHasPermission, type Role } from "@pluma/contracts/permissions";
 import {
   ClinicalFactError,
   preparePatientCorrection,
@@ -16,9 +17,53 @@ import { AppError } from "@pluma/shared/errors";
 import { readNativePatient } from "@pluma/projections/patient";
 import { nativeVaultReducer, searchNativePatientsWithAudit } from "@pluma/projections/system-audit";
 import { newId } from "@pluma/shared/ids";
+import { maskCpf } from "@pluma/shared/patient-display";
 import { EventBusService } from "../events/event-bus";
 import { VaultLifecycleService } from "./vault-lifecycle";
 import { currentVaultActor } from "./native-authority";
+
+export function projectPatientForActor(
+  patient: NativePatient,
+  role: Role,
+  scope: "detail" | "list",
+): NativePatient {
+  if (roleHasPermission(role, "records:read")) return patient;
+  return {
+    ...patient,
+    notes: "",
+    ...(scope === "list" ? { documentId: maskCpf(patient.documentId) } : {}),
+  };
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function sanitizePatientWriteForRole(
+  role: Role,
+  input: unknown,
+  existingNotes: string | null,
+): unknown {
+  if (roleHasPermission(role, "clinical:write")) return input;
+  if (!isPlainRecord(input)) return input;
+  const demographics = input.demographics;
+  if (!isPlainRecord(demographics)) return input;
+  const incomingNotes = demographics.notes;
+  if (typeof incomingNotes === "string" && incomingNotes.trim().length > 0) {
+    throw new AppError(
+      "Permissão insuficiente para registrar ou alterar notas clínicas no cadastro.",
+      403,
+    );
+  }
+  if (existingNotes === null) return input;
+  return {
+    ...input,
+    demographics: {
+      ...demographics,
+      notes: existingNotes,
+    },
+  };
+}
 
 export interface NativePatientServiceShape {
   readonly register: (actor: NativeActor, input: unknown) => Effect.Effect<NativePatient, unknown>;
@@ -49,13 +94,19 @@ export const NativePatientLive = Layer.effect(
             try: () => {
               return vault.transaction(() => {
                 const current = currentVaultActor(vault, actor);
+                const existing = patientId ? readNativePatient(vault, patientId) : null;
+                const sanitized = sanitizePatientWriteForRole(
+                  current.role,
+                  input,
+                  existing?.notes ?? null,
+                );
                 const command = patientId
-                  ? preparePatientCorrection(current, patientId, input)
-                  : preparePatientRegistration(current, input);
+                  ? preparePatientCorrection(current, patientId, sanitized)
+                  : preparePatientRegistration(current, sanitized);
                 const birth = command.payload.demographics.dateOfBirth;
                 if (
                   patientId &&
-                  birth !== readNativePatient(vault, patientId)?.dateOfBirth &&
+                  birth !== existing?.dateOfBirth &&
                   listClinicalRecords(vault, "consultation", patientId).some(
                     ({ entity }) => entity.consultationDate < birth,
                   )
@@ -67,7 +118,7 @@ export const NativePatientLive = Layer.effect(
                 const result = vault.append(command, nativeVaultReducer);
                 const record = readNativePatient(vault, result.scopeId);
                 if (!record) throw new ClinicalFactError("not-found");
-                return record;
+                return projectPatientForActor(record, current.role, "detail");
               });
             },
             catch: (error) => error,
@@ -89,7 +140,8 @@ export const NativePatientLive = Layer.effect(
           Effect.try({
             try: () => {
               return vault.transaction(() => {
-                const command = prepareRecordAccess(currentVaultActor(vault, actor), {
+                const current = currentVaultActor(vault, actor);
+                const command = prepareRecordAccess(current, {
                   patientId,
                   requestId: newId(),
                   purpose: "chart",
@@ -97,7 +149,7 @@ export const NativePatientLive = Layer.effect(
                 const patient = readNativePatient(vault, patientId);
                 if (!patient) throw new ClinicalFactError("not-found");
                 vault.append(command, nativeVaultReducer);
-                return patient;
+                return projectPatientForActor(patient, current.role, "detail");
               });
             },
             catch: (error) => error,
@@ -107,9 +159,16 @@ export const NativePatientLive = Layer.effect(
         lifecycle.withVault((vault) =>
           Effect.try({
             try: () =>
-              vault.transaction(() =>
-                searchNativePatientsWithAudit(vault, currentVaultActor(vault, actor), input),
-              ),
+              vault.transaction(() => {
+                const current = currentVaultActor(vault, actor);
+                const result = searchNativePatientsWithAudit(vault, current, input);
+                return {
+                  ...result,
+                  patients: result.patients.map((patient) =>
+                    projectPatientForActor(patient, current.role, "list"),
+                  ),
+                };
+              }),
             catch: (error) => error,
           }),
         ),

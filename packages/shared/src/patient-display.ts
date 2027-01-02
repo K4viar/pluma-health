@@ -12,7 +12,22 @@ export function formatDateTime(value: string): string {
   }).format(new Date(value));
 }
 
+const maskedCpfPattern = /^\*\*\*\.\d{3}\.\d{3}-\*\*$/u;
+
+export function isMaskedCpf(value: string): boolean {
+  return maskedCpfPattern.test(value.trim());
+}
+
+export function maskCpf(value: string): string {
+  const trimmed = value.trim();
+  if (maskedCpfPattern.test(trimmed)) return trimmed;
+  const digits = trimmed.replace(/\D/gu, "");
+  if (digits.length !== 11) return "***.***.***-**";
+  return `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
+}
+
 export function formatCpf(value: string): string {
+  if (isMaskedCpf(value)) return value.trim();
   const digits = value.replace(/\D/gu, "").slice(0, 11);
   return digits
     .replace(/^(\d{3})(\d)/u, "$1.$2")

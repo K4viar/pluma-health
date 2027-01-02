@@ -1,10 +1,23 @@
 import { afterEach, expect, test } from "bun:test";
-import { Schema } from "effect";
+import { Effect, Schedule, Schema } from "effect";
 import { appointmentOutputSchema } from "@pluma/contracts/appointment";
 import { auditEventListOutputSchema } from "@pluma/contracts/audit";
+import { sessionListOutputSchema } from "@pluma/contracts/auth";
 import { consultationOutputSchema } from "@pluma/contracts/consultation";
-import { waitlistEntrySchema } from "@pluma/contracts/clinical/schedule";
-import { NativePatientSchema } from "@pluma/contracts/native-patient";
+import {
+  scheduleBlockSchema,
+  scheduleConflictSchema,
+  waitlistEntrySchema,
+} from "@pluma/contracts/clinical/schedule";
+import {
+  NativeActorSchema,
+  NativePatientSchema,
+  NativePatientSearchResultSchema,
+} from "@pluma/contracts/native-patient";
+import {
+  patientImportApplyOutputSchema,
+  patientImportPreviewOutputSchema,
+} from "@pluma/contracts/patient-import";
 import {
   documentReviewResultSchema,
   confirmDocumentReviewResultSchema,
@@ -13,10 +26,19 @@ import {
 } from "@pluma/contracts/clinical/document-review";
 import { recordDocumentDeliveryOutputSchema } from "@pluma/contracts/clinical/document-delivery";
 import { dashboardOutputSchema, dashboardQueueOutputSchema } from "@pluma/contracts/dashboard";
+import { VaultLifecycleError } from "@pluma/contracts/vault";
 import { serverWebSocketMessageSchema, webSocketTicketPath } from "@pluma/contracts/ws";
 import type { ServerWebSocketMessage } from "@pluma/contracts/ws";
+import { NativeJobsService } from "@pluma/server-runtime/native-jobs";
+import { maskCpf } from "@pluma/shared/patient-display";
 import { WebSocket } from "ws";
-import { readJson, createNativeHttpFixture, issueWebSocketProtocol } from "./native-http-helpers";
+import {
+  readJson,
+  extractCookie,
+  createNativeHttpFixture,
+  issueWebSocketProtocol,
+  nativeSyntheticPassphrase,
+} from "./native-http-helpers";
 
 const fixtures: Awaited<ReturnType<typeof createNativeHttpFixture>>[] = [];
 const sockets: WebSocket[] = [];
@@ -27,8 +49,8 @@ afterEach(async () => {
   for (const result of results) if (result.status === "rejected") throw result.reason;
 });
 
-async function ready() {
-  const api = await createNativeHttpFixture();
+async function ready(options?: Parameters<typeof createNativeHttpFixture>[0]) {
+  const api = await createNativeHttpFixture(options);
   fixtures.push(api);
   return api;
 }
@@ -54,6 +76,9 @@ async function openEventsWs(api: Awaited<ReturnType<typeof ready>>, credentials:
   sockets.push(socket);
   const messages: ServerWebSocketMessage[] = [];
   const waiters = new Set<(message: ServerWebSocketMessage) => void>();
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    socket.once("close", (code, reason) => resolve({ code, reason: reason.toString() }));
+  });
   socket.addEventListener("message", (event) => {
     if (typeof event.data !== "string") throw new Error("Expected text WS frame");
     const parsed = Schema.decodeUnknownSync(serverWebSocketMessageSchema)(JSON.parse(event.data));
@@ -83,7 +108,7 @@ async function openEventsWs(api: Awaited<ReturnType<typeof ready>>, credentials:
   };
   socket.send(JSON.stringify({ type: "connection.hello", protocolVersion: 2 }));
   await wait((message) => message.type === "connection.ready");
-  return { socket, messages, wait };
+  return { socket, messages, wait, closed };
 }
 
 function cpfCheckDigit(base: number[]) {
@@ -857,9 +882,10 @@ test("audit pagination across >120 events, search/entityType/excludeReads filter
   );
   expect(apptPage1.auditEvents.length).toBe(100);
   expect(apptPage1.hasMore).toBe(true);
+  expect(typeof apptPage1.snapshot).toBe("string");
   expect(apptPage1.auditEvents.every((e) => e.entityType === "appointment")).toBe(true);
   const apptAuditRes2 = await api.send(
-    `/api/audit-events?entityType=appointment&limit=100&excludeReads=true&cursor=${apptPage1.nextCursor}`,
+    `/api/audit-events?entityType=appointment&limit=100&excludeReads=true&cursor=${encodeURIComponent(apptPage1.nextCursor ?? "")}`,
   );
   const apptPage2 = await readJson(auditEventListOutputSchema, apptAuditRes2);
   expect(apptPage2.auditEvents.length).toBe(25);
@@ -873,15 +899,16 @@ test("audit pagination across >120 events, search/entityType/excludeReads filter
   );
   expect(searchPage.auditEvents.length).toBe(10);
 
-  // Formula-safe CSV export headers and content
+  // Formula-safe CSV export headers and content sharing snapshot cut
   const csvRes = await api.send(
-    "/api/audit-events/export.csv?entityType=appointment&excludeReads=true",
+    `/api/audit-events/export.csv?entityType=appointment&excludeReads=true&snapshot=${encodeURIComponent(apptPage1.snapshot ?? "")}`,
   );
   expect(csvRes.status).toBe(200);
   expect(csvRes.headers.get("content-type")).toBe("text/csv; charset=utf-8");
   expect(csvRes.headers.get("content-disposition")).toBe('attachment; filename="auditoria.csv"');
   expect(csvRes.headers.get("cache-control")).toBe("no-store");
   expect(csvRes.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(csvRes.headers.get("x-audit-truncated")).toBeNull();
   const csvBytes = new Uint8Array(await csvRes.arrayBuffer());
   expect(Array.from(csvBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
   const csvText = new TextDecoder("utf-8").decode(csvBytes);
@@ -889,9 +916,1082 @@ test("audit pagination across >120 events, search/entityType/excludeReads filter
   expect(lines[0]).toBe('"Data/Hora","Ação","Tipo","Registro","Usuário"');
   // Header + all 125 appointment events exported (not capped at page limit)
   expect(lines.length).toBe(126);
+  // Free-text appointment reasons / formula strings never leak into audit CSV columns
+  expect(csvText).not.toContain("=SUM(A1:A2)");
 
   // Unauthorized roles get 403 on CSV export
   await api.expectStatus(403, "/api/audit-events/export.csv", "GET", undefined, clinician.cookie);
   await api.expectStatus(403, "/api/audit-events/export.csv", "GET", undefined, viewer.cookie);
   await api.expectStatus(403, "/api/audit-events/export.csv", "GET", undefined, reception.cookie);
-});
+}, 20000);
+
+test("reception narrow administrative projection hides clinical notes, masks CPFs in search/homonyms, isolates teamContext and private blocks, and blocks clinical-notes import bypass", async () => {
+  const api = await ready();
+  const reception = await createUserSession(api, "reception", "p1");
+  const clinician = await createUserSession(api, "clinician", "p2");
+
+  const secretClinicalNote = "Diagnóstico oncológico sigiloso e alergia grave";
+  const secretTeamContext = "Protocolo clínico reservado da equipe médica";
+  const secretBlockReason = "Tratamento médico pessoal do profissional";
+  const publicBlockReason = "Congresso clínico aberto";
+
+  const cpfPrimary = syntheticCpf(21);
+  const cpfHomonymA = syntheticCpf(22);
+  const cpfHomonymB = syntheticCpf(23);
+
+  const clinicalPatient = (
+    await api.read(
+      patientEnvelopeSchema,
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Carlos Andrade Sintético",
+          dateOfBirth: "1985-03-14",
+          sexGender: "male",
+          documentId: cpfPrimary,
+          phone: "(11) 97777-0001",
+          email: "carlos@example.invalid",
+          address: "Av. Central, 10",
+          notes: secretClinicalNote,
+        },
+      },
+      clinician.cookie,
+    )
+  ).patient;
+  expect(clinicalPatient.notes).toBe(secretClinicalNote);
+
+  // Two homonyms with identical name, distinct DOB and CPF
+  const homonymA = (
+    await api.read(
+      patientEnvelopeSchema,
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Maria Oliveira Sintética",
+          dateOfBirth: "1978-02-11",
+          sexGender: "female",
+          documentId: cpfHomonymA,
+          phone: "(11) 91111-0001",
+          email: "",
+          address: "",
+          notes: "Nota clínica homônimo A",
+        },
+      },
+      clinician.cookie,
+    )
+  ).patient;
+  const homonymB = (
+    await api.read(
+      patientEnvelopeSchema,
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Maria Oliveira Sintética",
+          dateOfBirth: "1994-09-25",
+          sexGender: "female",
+          documentId: cpfHomonymB,
+          phone: "(11) 92222-0002",
+          email: "",
+          address: "",
+          notes: "Nota clínica homônimo B",
+        },
+      },
+      clinician.cookie,
+    )
+  ).patient;
+
+  // Reception detail read hides clinical notes and sends Cache-Control: no-store
+  const detailRes = await api.send(
+    `/api/patients/${clinicalPatient.id}`,
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  expect(detailRes.status).toBe(200);
+  expect(detailRes.headers.get("cache-control")).toBe("no-store");
+  const receptionDetail = Schema.decodeUnknownSync(patientEnvelopeSchema)(
+    await detailRes.json(),
+  ).patient;
+  expect(receptionDetail.notes).toBe("");
+  expect(receptionDetail.documentId).toBe(cpfPrimary);
+
+  // Reception search & directory mask CPF, hide notes, still match CPF queries, and disambiguate homonyms
+  const searchByCpf = await api.read(
+    NativePatientSearchResultSchema,
+    200,
+    "/api/patients/search",
+    "POST",
+    { search: cpfPrimary, limit: 10, offset: 0 },
+    reception.cookie,
+  );
+  expect(searchByCpf.patients).toHaveLength(1);
+  expect(searchByCpf.patients[0]?.id).toBe(clinicalPatient.id);
+  expect(searchByCpf.patients[0]?.documentId).toBe(maskCpf(cpfPrimary));
+  expect(searchByCpf.patients[0]?.documentId).not.toBe(cpfPrimary);
+  expect(searchByCpf.patients[0]?.notes).toBe("");
+
+  const dirHomonyms = await api.read(
+    NativePatientSearchResultSchema,
+    200,
+    "/api/patient-directory/search",
+    "POST",
+    { search: "Maria Oliveira", order: "name", limit: 10, offset: 0 },
+    reception.cookie,
+  );
+  expect(dirHomonyms.patients).toHaveLength(2);
+  expect(
+    dirHomonyms.patients
+      .map((item) => ({ dob: String(item.dateOfBirth), cpf: item.documentId, notes: item.notes }))
+      .toSorted((a, b) => a.dob.localeCompare(b.dob)),
+  ).toEqual([
+    { dob: "1978-02-11", cpf: maskCpf(cpfHomonymA), notes: "" },
+    { dob: "1994-09-25", cpf: maskCpf(cpfHomonymB), notes: "" },
+  ]);
+  await api.expectStatus(
+    403,
+    `/api/patients/${homonymA.id}/clinical-summary`,
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/patients/${homonymB.id}/clinical-summary`,
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+
+  // Clinician search still sees full CPF and clinical notes
+  const clinicianSearch = await api.read(
+    NativePatientSearchResultSchema,
+    200,
+    "/api/patients/search",
+    "POST",
+    { search: cpfPrimary, limit: 10, offset: 0 },
+    clinician.cookie,
+  );
+  expect(clinicianSearch.patients[0]?.documentId).toBe(cpfPrimary);
+  expect(clinicianSearch.patients[0]?.notes).toBe(secretClinicalNote);
+
+  // Reception cannot write clinical notes on POST or PATCH, and administrative PATCH preserves clinician notes
+  await api.expectStatus(
+    403,
+    "/api/patients",
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        fullName: "Tentativa Nota Clínica",
+        dateOfBirth: "1991-01-10",
+        sexGender: "female",
+        documentId: syntheticCpf(24),
+        phone: "",
+        email: "",
+        address: "",
+        notes: "Tentativa indevida de nota clínica",
+      },
+    },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/patients/${clinicalPatient.id}`,
+    "PATCH",
+    {
+      requestId: crypto.randomUUID(),
+      expectedRevision: receptionDetail.revision,
+      reason: "Tentativa indevida de alterar notas",
+      demographics: {
+        fullName: receptionDetail.fullName,
+        dateOfBirth: receptionDetail.dateOfBirth,
+        sexGender: receptionDetail.sexGender,
+        documentId: receptionDetail.documentId,
+        phone: receptionDetail.phone,
+        email: receptionDetail.email,
+        address: receptionDetail.address,
+        notes: "Sobrescrita indevida",
+      },
+    },
+    reception.cookie,
+  );
+  const patchedByReception = (
+    await api.read(
+      patientEnvelopeSchema,
+      200,
+      `/api/patients/${clinicalPatient.id}`,
+      "PATCH",
+      {
+        requestId: crypto.randomUUID(),
+        expectedRevision: receptionDetail.revision,
+        reason: "Atualização de telefone pela recepção",
+        demographics: {
+          fullName: receptionDetail.fullName,
+          dateOfBirth: receptionDetail.dateOfBirth,
+          sexGender: receptionDetail.sexGender,
+          documentId: receptionDetail.documentId,
+          phone: "(11) 96666-7777",
+          email: receptionDetail.email,
+          address: receptionDetail.address,
+          notes: "",
+        },
+      },
+      reception.cookie,
+    )
+  ).patient;
+  expect(patchedByReception.phone).toBe("(11) 96666-7777");
+  expect(patchedByReception.notes).toBe("");
+  const verifiedByClinician = (
+    await api.read(
+      patientEnvelopeSchema,
+      200,
+      `/api/patients/${clinicalPatient.id}`,
+      "GET",
+      undefined,
+      clinician.cookie,
+    )
+  ).patient;
+  expect(verifiedByClinician.notes).toBe(secretClinicalNote);
+
+  // Appointment teamContext and alternate-day queue isolation
+  const altDayStart = "2027-06-15T13:00:00.000Z";
+  const otherDayStart = "2027-06-16T13:00:00.000Z";
+  const clinicalAppt = (
+    await api.read(
+      appointmentOutputSchema,
+      201,
+      "/api/appointments",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        patientId: clinicalPatient.id,
+        patientName: clinicalPatient.fullName,
+        clinicianUserId: clinician.user.id,
+        startsAt: altDayStart,
+        durationMinutes: 30,
+        reason: "Avaliação agendada",
+        notes: "Chegar 10 min antes",
+        teamContext: secretTeamContext,
+      },
+      clinician.cookie,
+    )
+  ).appointment;
+  await api.expectStatus(
+    201,
+    "/api/appointments",
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      patientId: homonymA.id,
+      patientName: homonymA.fullName,
+      clinicianUserId: clinician.user.id,
+      startsAt: otherDayStart,
+      durationMinutes: 30,
+      reason: "Outro dia",
+      notes: "",
+    },
+    clinician.cookie,
+  );
+
+  const altQueue = await api.read(
+    dashboardQueueOutputSchema,
+    200,
+    `/api/dashboard?view=queue&startsFrom=${encodeURIComponent("2027-06-15T03:00:00.000Z")}&startsBefore=${encodeURIComponent("2027-06-16T03:00:00.000Z")}`,
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  expect(altQueue.worklist).toBeUndefined();
+  expect(altQueue.todayAppointments).toHaveLength(1);
+  expect(altQueue.todayAppointments[0]?.id).toBe(clinicalAppt.id);
+  expect(altQueue.todayAppointments[0]?.teamContext).toBe("");
+
+  await api.expectStatus(
+    403,
+    "/api/appointments",
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      patientId: clinicalPatient.id,
+      patientName: clinicalPatient.fullName,
+      clinicianUserId: clinician.user.id,
+      startsAt: "2027-06-17T14:00:00.000Z",
+      durationMinutes: 30,
+      reason: "Tentativa contexto",
+      notes: "",
+      teamContext: "Texto restrito",
+    },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/appointments/${clinicalAppt.id}`,
+    "PATCH",
+    { teamContext: "Tentativa sobrescrita" },
+    reception.cookie,
+  );
+  const receptionPatchedAppt = (
+    await api.read(
+      appointmentOutputSchema,
+      200,
+      `/api/appointments/${clinicalAppt.id}`,
+      "PATCH",
+      { notes: "Confirmado via telefone" },
+      reception.cookie,
+    )
+  ).appointment;
+  expect(receptionPatchedAppt.notes).toBe("Confirmado via telefone");
+  expect(receptionPatchedAppt.teamContext).toBe("");
+  const clinicianAppts = await api.read(
+    Schema.Struct({ appointments: Schema.Array(appointmentOutputSchema.fields.appointment) }),
+    200,
+    `/api/appointments?patientId=${clinicalPatient.id}`,
+    "GET",
+    undefined,
+    clinician.cookie,
+  );
+  expect(clinicianAppts.appointments.find((a) => a.id === clinicalAppt.id)?.teamContext).toBe(
+    secretTeamContext,
+  );
+
+  // Private schedule blocks hide internal reason from reception in both listBlocks and conflict preview
+  await api.expectStatus(
+    201,
+    "/api/schedule/blocks",
+    "POST",
+    {
+      clinicianUserId: clinician.user.id,
+      kind: "full_period",
+      startDate: "2027-06-20",
+      endDate: "2027-06-20",
+      reason: secretBlockReason,
+      showReasonToPatient: false,
+    },
+    clinician.cookie,
+  );
+  await api.expectStatus(
+    201,
+    "/api/schedule/blocks",
+    "POST",
+    {
+      clinicianUserId: clinician.user.id,
+      kind: "full_period",
+      startDate: "2027-06-21",
+      endDate: "2027-06-21",
+      reason: publicBlockReason,
+      showReasonToPatient: true,
+    },
+    clinician.cookie,
+  );
+  const receptionBlocks = await api.read(
+    Schema.Array(scheduleBlockSchema),
+    200,
+    "/api/schedule/blocks?scope=all",
+    "GET",
+    undefined,
+    reception.cookie,
+  );
+  expect(receptionBlocks.find((b) => b.startDate === "2027-06-20")?.reason).toBe(
+    "Horário bloqueado",
+  );
+  expect(receptionBlocks.find((b) => b.startDate === "2027-06-21")?.reason).toBe(publicBlockReason);
+  const receptionConflicts = await api.read(
+    Schema.Array(scheduleConflictSchema),
+    200,
+    "/api/schedule/conflicts",
+    "POST",
+    {
+      startsAt: "2027-06-20T13:00:00.000Z",
+      durationMinutes: 30,
+      clinicianUserId: clinician.user.id,
+    },
+    reception.cookie,
+  );
+  expect(JSON.stringify(receptionConflicts)).not.toContain(secretBlockReason);
+
+  // Import bypass blocking: reception cannot preview or apply clinical notes, but can import valid admin data
+  const cpfImportBlocked = syntheticCpf(25);
+  const cpfImportAdminOk = syntheticCpf(26);
+  const cpfImportUnmappedOk = syntheticCpf(27);
+  const cpfImportClinicianOk = syntheticCpf(28);
+  const csvWithNotes = [
+    "nome,cpf,data_nascimento,sexo,telefone,observacoes",
+    `Paciente Bloqueado,${cpfImportBlocked},1990-04-12,female,11900001111,Nota clínica sigilosa`,
+  ].join("\n");
+  await api.expectStatus(
+    403,
+    "/api/imports/patients/preview",
+    "POST",
+    { format: "csv", content: csvWithNotes },
+    reception.cookie,
+  );
+  await api.expectStatus(
+    403,
+    "/api/imports/patients/preview",
+    "POST",
+    {
+      format: "csv",
+      content: [
+        "nome,cpf,data_nascimento,sexo,campo_livre",
+        `Paciente Mapa Indevido,${cpfImportBlocked},1990-04-12,female,Nota escondida`,
+      ].join("\n"),
+      mapping: {
+        fullName: "nome",
+        cpf: "cpf",
+        birthDate: "data_nascimento",
+        sex: "sexo",
+        phone: "",
+        email: "",
+        address: "",
+        notes: "campo_livre",
+      },
+    },
+    reception.cookie,
+  );
+  // Clinician preview succeeds with notes; reception cannot bypass by replaying preview digest to /apply
+  const clinicianNotesPreview = await api.read(
+    patientImportPreviewOutputSchema,
+    200,
+    "/api/imports/patients/preview",
+    "POST",
+    { format: "csv", content: csvWithNotes },
+    clinician.cookie,
+  );
+  await api.expectStatus(
+    403,
+    "/api/imports/patients/apply",
+    "POST",
+    {
+      batchRequestId: crypto.randomUUID(),
+      format: "csv",
+      content: csvWithNotes,
+      expectedPreviewDigest: clinicianNotesPreview.previewDigest,
+      resolutions: [],
+    },
+    reception.cookie,
+  );
+  // Reception CAN import pure administrative rows
+  const csvAdminOnly = [
+    "nome,cpf,data_nascimento,sexo,telefone,email,endereco",
+    `Paciente Admin Valido,${cpfImportAdminOk},1992-07-08,male,11933334444,admin-ok@example.invalid,Rua Boa 50`,
+  ].join("\n");
+  const adminPreview = await api.read(
+    patientImportPreviewOutputSchema,
+    200,
+    "/api/imports/patients/preview",
+    "POST",
+    { format: "csv", content: csvAdminOnly },
+    reception.cookie,
+  );
+  const adminApplied = await api.read(
+    patientImportApplyOutputSchema,
+    200,
+    "/api/imports/patients/apply",
+    "POST",
+    {
+      batchRequestId: crypto.randomUUID(),
+      format: "csv",
+      content: csvAdminOnly,
+      expectedPreviewDigest: adminPreview.previewDigest,
+      resolutions: [],
+    },
+    reception.cookie,
+  );
+  expect(adminApplied.createdCount).toBe(1);
+
+  // Reception CAN also import when explicitly unmapping notes: "" (zero notes written)
+  const csvUnmapped = [
+    "nome,cpf,data_nascimento,sexo,observacoes",
+    `Paciente Sem Nota,${cpfImportUnmappedOk},1993-08-10,female,Ignorada explicitamente`,
+  ].join("\n");
+  const unmappedMapping = {
+    fullName: "nome",
+    cpf: "cpf",
+    birthDate: "data_nascimento",
+    sex: "sexo",
+    phone: "",
+    email: "",
+    address: "",
+    notes: "",
+  };
+  const unmappedPreview = await api.read(
+    patientImportPreviewOutputSchema,
+    200,
+    "/api/imports/patients/preview",
+    "POST",
+    { format: "csv", content: csvUnmapped, mapping: unmappedMapping },
+    reception.cookie,
+  );
+  const unmappedApplied = await api.read(
+    patientImportApplyOutputSchema,
+    200,
+    "/api/imports/patients/apply",
+    "POST",
+    {
+      batchRequestId: crypto.randomUUID(),
+      format: "csv",
+      content: csvUnmapped,
+      mapping: unmappedMapping,
+      expectedPreviewDigest: unmappedPreview.previewDigest,
+      resolutions: [],
+    },
+    reception.cookie,
+  );
+  expect(unmappedApplied.createdCount).toBe(1);
+  const unmappedPatientId = unmappedApplied.results[0]?.patientId;
+  expect(typeof unmappedPatientId).toBe("string");
+  const unmappedCheck = (
+    await api.read(
+      patientEnvelopeSchema,
+      200,
+      `/api/patients/${unmappedPatientId}`,
+      "GET",
+      undefined,
+      clinician.cookie,
+    )
+  ).patient;
+  expect(unmappedCheck.notes).toBe("");
+
+  // Clinician CAN still import clinical notes normally
+  const csvClinicianNotes = [
+    "nome,cpf,data_nascimento,sexo,observacoes",
+    `Paciente Clinico Importado,${cpfImportClinicianOk},1988-11-22,male,Histórico clínico autorizado`,
+  ].join("\n");
+  const clinicianPreview = await api.read(
+    patientImportPreviewOutputSchema,
+    200,
+    "/api/imports/patients/preview",
+    "POST",
+    { format: "csv", content: csvClinicianNotes },
+    clinician.cookie,
+  );
+  const clinicianApplied = await api.read(
+    patientImportApplyOutputSchema,
+    200,
+    "/api/imports/patients/apply",
+    "POST",
+    {
+      batchRequestId: crypto.randomUUID(),
+      format: "csv",
+      content: csvClinicianNotes,
+      expectedPreviewDigest: clinicianPreview.previewDigest,
+      resolutions: [],
+    },
+    clinician.cookie,
+  );
+  expect(clinicianApplied.createdCount).toBe(1);
+  const importedClinicianPatient = (
+    await api.read(
+      patientEnvelopeSchema,
+      200,
+      `/api/patients/${clinicianApplied.results[0]?.patientId}`,
+      "GET",
+      undefined,
+      clinician.cookie,
+    )
+  ).patient;
+  expect(importedClinicianPatient.notes).toBe("Histórico clínico autorizado");
+}, 20000);
+
+test("multi-session concurrency, conflicting identity, role change, and session revocation invalidate WS, pending tickets, and HTTP", async () => {
+  const api = await ready();
+  const receptionA = await createUserSession(api, "reception", "m1");
+  // Second concurrent device/session for the same reception user
+  const loginB = await api.send(
+    "/api/auth/sign-in/password",
+    "POST",
+    { email: "reception-m1@example.invalid", password: "SYNTHETIC_RECEPTION_PASSWORD_m1" },
+    "",
+  );
+  expect(loginB.status).toBe(200);
+  const receptionBCookie = extractCookie(loginB);
+  const clinician = await createUserSession(api, "clinician", "m2");
+
+  const cpf = syntheticCpf(31);
+  const patient = (
+    await api.read(
+      patientEnvelopeSchema,
+      201,
+      "/api/patients",
+      "POST",
+      {
+        requestId: crypto.randomUUID(),
+        demographics: {
+          fullName: "Paciente Concorrente Sintético",
+          dateOfBirth: "1986-06-15",
+          sexGender: "female",
+          documentId: cpf,
+          phone: "(11) 90000-1000",
+          email: "",
+          address: "",
+          notes: "Nota clínica privada",
+        },
+      },
+      clinician.cookie,
+    )
+  ).patient;
+
+  // Conflicting identity: duplicate CPF registration rejected with 409 without exposing chart
+  await api.expectStatus(
+    409,
+    "/api/patients",
+    "POST",
+    {
+      requestId: crypto.randomUUID(),
+      demographics: {
+        fullName: "Outro Nome Mesmo CPF",
+        dateOfBirth: "1990-01-01",
+        sexGender: "male",
+        documentId: cpf,
+        phone: "",
+        email: "",
+        address: "",
+        notes: "",
+      },
+    },
+    receptionBCookie,
+  );
+
+  // Concurrent edit from 2 reception sessions: first wins, second with stale revision gets 409
+  const viewA = (
+    await api.read(
+      patientEnvelopeSchema,
+      200,
+      `/api/patients/${patient.id}`,
+      "GET",
+      undefined,
+      receptionA.cookie,
+    )
+  ).patient;
+  const viewB = (
+    await api.read(
+      patientEnvelopeSchema,
+      200,
+      `/api/patients/${patient.id}`,
+      "GET",
+      undefined,
+      receptionBCookie,
+    )
+  ).patient;
+  const demographicsFrom = (p: typeof viewA, phone: string) => ({
+    fullName: p.fullName,
+    dateOfBirth: p.dateOfBirth,
+    sexGender: p.sexGender,
+    documentId: p.documentId,
+    phone,
+    email: p.email,
+    address: p.address,
+    notes: "",
+  });
+  await api.expectStatus(
+    200,
+    `/api/patients/${patient.id}`,
+    "PATCH",
+    {
+      requestId: crypto.randomUUID(),
+      expectedRevision: viewA.revision,
+      reason: "Edição dispositivo A",
+      demographics: demographicsFrom(viewA, "(11) 90000-2000"),
+    },
+    receptionA.cookie,
+  );
+  await api.expectStatus(
+    409,
+    `/api/patients/${patient.id}`,
+    "PATCH",
+    {
+      requestId: crypto.randomUUID(),
+      expectedRevision: viewB.revision,
+      reason: "Edição concorrente dispositivo B",
+      demographics: demographicsFrom(viewB, "(11) 90000-3000"),
+    },
+    receptionBCookie,
+  );
+
+  // Role downgrade clinician -> reception invalidates active WS, pending encounter ticket, and clinical HTTP
+  const encounter = await api.startConsultation(
+    { patientId: patient.id, appointmentId: null },
+    clinician.cookie,
+  );
+  const clinicianWs = await openEventsWs(api, clinician.cookie);
+  const pendingEncounterTicket = await issueWebSocketProtocol(api.origin, clinician.cookie, {
+    purpose: "encounter",
+    encounterId: encounter.id,
+  });
+
+  await api.expectStatus(200, `/api/users/${clinician.user.id}`, "PATCH", { role: "reception" });
+  expect((await clinicianWs.closed).code).toBe(1008);
+
+  // Pending encounter WS ticket minted before demotion MUST be rejected
+  await expect(
+    new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(
+        api.origin.replace("http:", "ws:") + `/ws/encounters/${encounter.id}`,
+        [pendingEncounterTicket],
+        { headers: { Cookie: clinician.cookie, Origin: api.origin } },
+      );
+      sockets.push(ws);
+      ws.once("open", () => reject(new Error("Stale encounter ticket unexpectedly accepted")));
+      ws.once("error", () => resolve());
+    }),
+  ).resolves.toBeUndefined();
+
+  // Subsequent HTTP requests reflect new narrow role immediately with no-store
+  await api.expectStatus(
+    403,
+    `/api/consultations/${encounter.id}`,
+    "GET",
+    undefined,
+    clinician.cookie,
+  );
+  const demotedPatientRes = await api.send(
+    `/api/patients/${patient.id}`,
+    "GET",
+    undefined,
+    clinician.cookie,
+  );
+  expect(demotedPatientRes.status).toBe(200);
+  expect(demotedPatientRes.headers.get("cache-control")).toBe("no-store");
+  expect(
+    Schema.decodeUnknownSync(patientEnvelopeSchema)(await demotedPatientRes.json()).patient.notes,
+  ).toBe("");
+
+  // Revoking reception session B closes its WS, invalidates its pending WS ticket, and leaves session A active
+  const wsB = await openEventsWs(api, receptionBCookie);
+  const pendingTicketB = await issueWebSocketProtocol(api.origin, receptionBCookie, {
+    purpose: "events",
+  });
+  const sessions = (
+    await api.read(sessionListOutputSchema, 200, `/api/users/${receptionA.user.id}/sessions`)
+  ).sessions;
+  expect(sessions.length).toBeGreaterThanOrEqual(2);
+  // Revoke every session except the oldest one (or identify session B by signing out/revoking)
+  const targetSession = sessions.at(-1)!;
+  await api.expectStatus(200, `/api/users/sessions/${targetSession.id}`, "DELETE");
+  expect((await wsB.closed).code).toBe(1008);
+  await expect(
+    new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(api.origin.replace("http:", "ws:") + "/ws", [pendingTicketB], {
+        headers: { Cookie: receptionBCookie, Origin: api.origin },
+      });
+      sockets.push(ws);
+      ws.once("open", () => reject(new Error("Revoked session ticket unexpectedly accepted")));
+      ws.once("error", () => resolve());
+    }),
+  ).resolves.toBeUndefined();
+  await api.expectStatus(401, "/api/dashboard?view=queue", "GET", undefined, receptionBCookie);
+  await api.expectStatus(200, "/api/dashboard?view=queue", "GET", undefined, receptionA.cookie);
+}, 20000);
+
+test("audit snapshot cut stays coherent across concurrent events, archiving, restore, session/role/filter changes, and explicit CSV/work limits", async () => {
+  const api = await ready();
+  const secondAdmin = await api.createUserSession("admin", {
+    name: "Segundo Admin Sintético",
+    email: "admin-audit-2@example.invalid",
+    password: "SYNTHETIC_ADMIN_AUDIT_2_PASS",
+  });
+  const patient = await api.patient(syntheticCpf(41));
+  const archivedPatient = await api.patient(syntheticCpf(42));
+  for (let i = 0; i < 8; i++) {
+    await api.expectStatus(201, "/api/appointments", "POST", {
+      requestId: crypto.randomUUID(),
+      patientId: patient.id,
+      patientName: patient.fullName,
+      startsAt: new Date(Date.now() + (i + 30) * 3600_000).toISOString(),
+      durationMinutes: 15,
+      reason: `Lote inicial ${i}`,
+      notes: "",
+    });
+  }
+  await api.expectStatus(200, `/api/patients/${archivedPatient.id}/archive`, "POST", {
+    reason: "Arquivamento antes do corte de auditoria",
+  });
+
+  // Page 1 captures a stable snapshot cut
+  const page1 = await api.read(
+    auditEventListOutputSchema,
+    200,
+    "/api/audit-events?limit=4&excludeReads=true",
+  );
+  expect(page1.auditEvents).toHaveLength(4);
+  expect(page1.hasMore).toBe(true);
+  expect(typeof page1.nextCursor).toBe("string");
+  expect(typeof page1.snapshot).toBe("string");
+
+  // New events arrive AFTER page 1 (must NOT leak into page 2+ or snapshot CSV!)
+  const postCutAppt = (
+    await api.read(appointmentOutputSchema, 201, "/api/appointments", "POST", {
+      requestId: crypto.randomUUID(),
+      patientId: patient.id,
+      patientName: patient.fullName,
+      startsAt: new Date(Date.now() + 99 * 3600_000).toISOString(),
+      durationMinutes: 20,
+      reason: "Evento posterior ao corte",
+      notes: "",
+    })
+  ).appointment;
+  await api.expectStatus(200, `/api/patients/${patient.id}/archive`, "POST", {
+    reason: "Arquivamento posterior ao corte",
+  });
+
+  // Paginate through the rest of the snapshot cut
+  const collected = [...page1.auditEvents];
+  const seen = new Set(collected.map((e) => e.id));
+  let cursor = page1.nextCursor ?? undefined;
+  while (cursor) {
+    const next = await api.read(
+      auditEventListOutputSchema,
+      200,
+      `/api/audit-events?limit=4&excludeReads=true&cursor=${encodeURIComponent(cursor)}`,
+    );
+    expect(next.snapshot).toBe(page1.snapshot);
+    for (const event of next.auditEvents) {
+      expect(seen.has(event.id)).toBe(false);
+      seen.add(event.id);
+      expect(event.entityId).not.toBe(postCutAppt.id);
+      collected.push(event);
+    }
+    cursor = next.hasMore ? (next.nextCursor ?? undefined) : undefined;
+  }
+
+  // CSV with page 1's snapshot exports the EXACT same set of rows (zero post-cut leakage)
+  const snapCsvRes = await api.send(
+    `/api/audit-events/export.csv?excludeReads=true&snapshot=${encodeURIComponent(page1.snapshot!)}`,
+  );
+  expect(snapCsvRes.status).toBe(200);
+  const snapCsvLines = new TextDecoder("utf-8")
+    .decode(new Uint8Array(await snapCsvRes.arrayBuffer()))
+    .replace(/^\uFEFF/u, "")
+    .split("\r\n");
+  expect(snapCsvLines.length).toBe(collected.length + 1);
+  expect(snapCsvLines.join("\n")).not.toContain(postCutAppt.id);
+  for (const event of collected) {
+    expect(snapCsvLines.some((line) => line.includes(`"${event.entityId}"`))).toBe(true);
+  }
+
+  // Invalid/tampered/mismatched cursors and snapshots fail with ZERO partial data
+  for (const badPath of [
+    `/api/audit-events?limit=4&excludeReads=true&cursor=${encodeURIComponent("malformed-cursor")}`,
+    `/api/audit-events/export.csv?excludeReads=true&snapshot=${encodeURIComponent("malformed-snapshot")}`,
+  ]) {
+    const res = await api.send(badPath);
+    expect(res.status).toBe(400);
+    const body = await res.text();
+    expect(body).not.toContain('"Data/Hora"');
+    expect(body).not.toContain('"auditEvents"');
+  }
+  for (const stalePath of [
+    // Filter changed (entityType added)
+    `/api/audit-events?limit=4&excludeReads=true&entityType=appointment&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+    `/api/audit-events/export.csv?excludeReads=true&entityType=appointment&snapshot=${encodeURIComponent(page1.snapshot!)}`,
+    // Filter changed (excludeReads toggled)
+    `/api/audit-events?limit=4&excludeReads=false&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+    // Tampered signature
+    `/api/audit-events?limit=4&excludeReads=true&cursor=${encodeURIComponent(page1.nextCursor!.slice(0, -1) + (page1.nextCursor!.endsWith("A") ? "B" : "A"))}`,
+  ]) {
+    const res = await api.send(stalePath);
+    expect(res.status).toBe(409);
+    const body = await res.text();
+    expect(body).not.toContain('"Data/Hora"');
+    expect(body).not.toContain('"auditEvents"');
+  }
+
+  // Different admin session cannot reuse admin 1's cursor or snapshot
+  await api.expectStatus(
+    409,
+    `/api/audit-events?limit=4&excludeReads=true&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+    "GET",
+    undefined,
+    secondAdmin.cookie,
+  );
+  await api.expectStatus(
+    409,
+    `/api/audit-events/export.csv?excludeReads=true&snapshot=${encodeURIComponent(page1.snapshot!)}`,
+    "GET",
+    undefined,
+    secondAdmin.cookie,
+  );
+
+  // Second admin gets own page 1, then role downgrade to clinician immediately blocks cursor & snapshot
+  const admin2Page1 = await api.read(
+    auditEventListOutputSchema,
+    200,
+    "/api/audit-events?limit=4&excludeReads=true",
+    "GET",
+    undefined,
+    secondAdmin.cookie,
+  );
+  await api.expectStatus(200, `/api/users/${secondAdmin.user.id}`, "PATCH", { role: "clinician" });
+  await api.expectStatus(
+    403,
+    `/api/audit-events?limit=4&excludeReads=true&cursor=${encodeURIComponent(admin2Page1.nextCursor!)}`,
+    "GET",
+    undefined,
+    secondAdmin.cookie,
+  );
+  await api.expectStatus(
+    403,
+    `/api/audit-events/export.csv?excludeReads=true&snapshot=${encodeURIComponent(admin2Page1.snapshot!)}`,
+    "GET",
+    undefined,
+    secondAdmin.cookie,
+  );
+
+  // Session revocation invalidates cursor & snapshot with 401
+  const admin3 = await api.createUserSession("admin", {
+    name: "Terceiro Admin Sintético",
+    email: "admin-audit-3@example.invalid",
+    password: "SYNTHETIC_ADMIN_AUDIT_3_PASS",
+  });
+  const admin3Page1 = await api.read(
+    auditEventListOutputSchema,
+    200,
+    "/api/audit-events?limit=4&excludeReads=true",
+    "GET",
+    undefined,
+    admin3.cookie,
+  );
+  await api.expectStatus(200, "/api/auth/sign-out", "POST", {}, admin3.cookie);
+  await api.expectStatus(
+    401,
+    `/api/audit-events?limit=4&excludeReads=true&cursor=${encodeURIComponent(admin3Page1.nextCursor!)}`,
+    "GET",
+    undefined,
+    admin3.cookie,
+  );
+
+  // Vault restore invalidates pre-restore cursor & snapshot even after re-authenticating as admin
+  const adminSession = await (await api.send("/api/session")).json();
+  const adminActor = Schema.decodeUnknownSync(NativeActorSchema)(adminSession.user);
+  const waitJob = (jobId: string) =>
+    api.runtime.runPromise(
+      Effect.gen(function* () {
+        return yield* (yield* NativeJobsService).await(adminActor, jobId);
+      }).pipe(
+        Effect.retry({
+          while: (error) => error instanceof VaultLifecycleError && error.code === "restoring",
+          schedule: Schedule.spaced("10 millis"),
+        }),
+        Effect.timeout("20 seconds"),
+      ),
+    );
+  const snapStart = await api.send("/api/vault/snapshots", "POST", {
+    requestId: crypto.randomUUID(),
+  });
+  expect(snapStart.status).toBe(202);
+  const snapJob = await waitJob((await snapStart.json()).jobId);
+  expect(snapJob.status).toBe("succeeded");
+  if (snapJob.result?.type !== "snapshot") throw new Error("Expected snapshot artifact");
+  const preflightStart = await api.send("/api/vault/restore/preflight", "POST", {
+    requestId: crypto.randomUUID(),
+    artifactId: snapJob.result.artifactId,
+    passphrase: nativeSyntheticPassphrase,
+  });
+  expect(preflightStart.status).toBe(202);
+  const preflightJob = await waitJob((await preflightStart.json()).jobId);
+  expect(preflightJob.status).toBe("succeeded");
+  if (preflightJob.result?.type !== "preflight") throw new Error("Expected preflight result");
+  const applyStart = await api.send("/api/vault/restore/apply", "POST", {
+    requestId: crypto.randomUUID(),
+    preflightId: preflightJob.result.preflightId,
+    passphrase: nativeSyntheticPassphrase,
+    confirmation: "RESTAURAR",
+  });
+  expect(applyStart.status).toBe(202);
+  const applyJob = await waitJob((await applyStart.json()).jobId);
+  expect(applyJob.status).toBe("succeeded");
+
+  const relogin = await api.send(
+    "/api/auth/sign-in/password",
+    "POST",
+    { email: api.admin.email, password: api.admin.password },
+    "",
+  );
+  expect(relogin.status).toBe(200);
+  const restoredCookie = extractCookie(relogin);
+  await api.expectStatus(
+    409,
+    `/api/audit-events?limit=4&excludeReads=true&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+    "GET",
+    undefined,
+    restoredCookie,
+  );
+  await api.expectStatus(
+    409,
+    `/api/audit-events/export.csv?excludeReads=true&snapshot=${encodeURIComponent(page1.snapshot!)}`,
+    "GET",
+    undefined,
+    restoredCookie,
+  );
+}, 30000);
+
+test("audit CSV rejects volume overflow explicitly (no silent truncation) and enforces scan work limits and cursor TTL", async () => {
+  const limitedApi = await ready({
+    auditLimits: { maxCsvRows: 5, maxScanFacts: 40, cursorTtlMs: 120 },
+  });
+  const patient = await limitedApi.patient(syntheticCpf(51));
+  for (let i = 0; i < 8; i++) {
+    await limitedApi.expectStatus(201, "/api/appointments", "POST", {
+      requestId: crypto.randomUUID(),
+      patientId: patient.id,
+      patientName: patient.fullName,
+      startsAt: new Date(Date.now() + (i + 50) * 3600_000).toISOString(),
+      durationMinutes: 15,
+      reason: `Volume ${i}`,
+      notes: "",
+    });
+  }
+
+  // Exceeding maxCsvRows returns explicit 413 error (never silent truncation or partial CSV)
+  const overflowRes = await limitedApi.send(
+    "/api/audit-events/export.csv?entityType=appointment&excludeReads=true",
+  );
+  expect(overflowRes.status).toBe(413);
+  expect(overflowRes.headers.get("x-audit-truncated")).toBeNull();
+  const overflowText = await overflowRes.text();
+  expect(overflowText).not.toContain('"Data/Hora"');
+  expect(overflowText).toContain("limite");
+
+  // Narrowing filter below maxCsvRows succeeds cleanly
+  const narrowedRes = await limitedApi.send(
+    "/api/audit-events/export.csv?entityType=patient&excludeReads=true",
+  );
+  expect(narrowedRes.status).toBe(200);
+
+  // Cursor expires after cursorTtlMs and returns 409 without partial data
+  const ttlPage1 = await limitedApi.read(
+    auditEventListOutputSchema,
+    200,
+    "/api/audit-events?limit=2&excludeReads=true",
+  );
+  expect(ttlPage1.hasMore).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  await limitedApi.expectStatus(
+    409,
+    `/api/audit-events?limit=2&excludeReads=true&cursor=${encodeURIComponent(ttlPage1.nextCursor!)}`,
+  );
+  await limitedApi.expectStatus(
+    409,
+    `/api/audit-events/export.csv?excludeReads=true&snapshot=${encodeURIComponent(ttlPage1.snapshot!)}`,
+  );
+
+  // Tight scan work limit fails explicitly with 422 without partial results
+  const workLimitedApi = await ready({
+    auditLimits: { maxScanFacts: 3 },
+  });
+  await workLimitedApi.patient(syntheticCpf(52));
+  const workRes = await workLimitedApi.send(
+    "/api/audit-events?search=termo-inexistente-para-varredura&limit=10",
+  );
+  expect(workRes.status).toBe(422);
+  expect(await workRes.text()).not.toContain('"auditEvents"');
+}, 20000);

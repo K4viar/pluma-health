@@ -367,16 +367,13 @@ export function registerNativeClinicalRoutes(app: Hono, run: NativeClinicalRunne
     c.json(await run(c, "audit:read", (r) => r.administration.auditPage(query(c)))),
   );
   app.get("/api/audit-events/export.csv", async (c) => {
-    const { csv, truncated } = await run(c, "audit:read", (r) =>
-      r.administration.auditCsv(query(c)),
-    );
+    const { csv } = await run(c, "audit:read", (r) => r.administration.auditCsv(query(c)));
     return new Response(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": 'attachment; filename="auditoria.csv"',
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-        ...(truncated ? { "X-Audit-Truncated": "true" } : {}),
       },
     });
   });

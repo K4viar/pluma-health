@@ -24,10 +24,12 @@ const readPatientSex = Schema.decodeUnknownSync(PatientSexSchema);
 
 export function PatientEditPanel({
   canWrite,
+  canEditNotes = true,
   patient,
   onSaved,
 }: {
   canWrite: boolean;
+  canEditNotes?: boolean;
   patient: Patient;
   onSaved: () => Promise<void>;
 }) {
@@ -150,15 +152,19 @@ export function PatientEditPanel({
               onChange={(event) => setForm({ ...form, address: event.target.value })}
             />
           </Field>
-          <h3 className="border-t border-clinical-border pt-3 text-sm font-semibold text-clinical-text">
-            Observações
-          </h3>
-          <Field label="Alertas/notas do cadastro">
-            <Textarea
-              value={form.notes}
-              onChange={(event) => setForm({ ...form, notes: event.target.value })}
-            />
-          </Field>
+          {canEditNotes ? (
+            <>
+              <h3 className="border-t border-clinical-border pt-3 text-sm font-semibold text-clinical-text">
+                Observações
+              </h3>
+              <Field label="Alertas/notas do cadastro">
+                <Textarea
+                  value={form.notes}
+                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                />
+              </Field>
+            </>
+          ) : null}
           {dirty ? (
             <output className="block text-sm text-clinical-warning-ink">
               Alterações ainda não salvas.
