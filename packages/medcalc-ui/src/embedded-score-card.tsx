@@ -1,5 +1,6 @@
 import { knownInputs, reviewScoreInputs } from "@pluma/medcalc-core/calculator-fields";
 import {
+  formatScoreSelectorOrigin,
   formatScoreUnitLabel,
   type ComputableScoreCard,
   type EvidenceRef,
@@ -317,7 +318,7 @@ function ScoreSummary({ card }: { card: ComputableScoreCard }) {
                   {card.trace.selectors
                     .map(
                       (selector) =>
-                        `${selector.key}=${selector.value} (${selector.origin === "default" ? "padrão do motor" : selector.origin === "engine_selected" ? "selecionado pelo motor" : "explícito"})`,
+                        `${selector.key}=${selector.value} (${formatScoreSelectorOrigin(selector.origin)})`,
                     )
                     .join(" · ")}
                 </dd>

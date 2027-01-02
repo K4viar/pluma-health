@@ -9,6 +9,7 @@ import {
 } from "@pluma/contracts/clinical/lab-measurement";
 import {
   formatScoreClinicalReviewSnapshot,
+  formatScoreSelectorOrigin,
   formatScoreUnitLabel,
   resolveScoreTraceView,
 } from "@pluma/contracts/medcalc/score-trace";
@@ -354,7 +355,7 @@ export function renderReadableChartHtml(chart: ChartExport): string {
                             view.trace.selectors
                               .map(
                                 (selector) =>
-                                  `${selector.key}=${selector.value} (${selector.origin === "default" ? "padrão do motor" : selector.origin === "engine_selected" ? "selecionado pelo motor" : "explícito"})`,
+                                  `${selector.key}=${selector.value} (${formatScoreSelectorOrigin(selector.origin)})`,
                               )
                               .join("; "),
                           ),

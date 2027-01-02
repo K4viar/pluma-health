@@ -18,6 +18,7 @@ import { jsonValueSchema, type JsonValue } from "@pluma/contracts/shared";
 import {
   conflictingInputs,
   fieldSchemas,
+  knownInputs,
   missingInputs,
   scoreProposalInputSchema,
   type CalculatorInputs,
@@ -86,6 +87,7 @@ const unitSuffixPatterns: readonly (readonly [RegExp, string])[] = [
   [/MlMin$/u, "mL/min"],
   [/MlDay$/u, "mL/dia"],
   [/MlH(?:our)?$/u, "mL/h"],
+  [/MlPerKg$/u, "mL/kg"],
   [/Kg$/u, "kg"],
   [/Cm$/u, "cm"],
   [/Ms$/u, "ms"],
@@ -97,6 +99,8 @@ const unitSuffixPatterns: readonly (readonly [RegExp, string])[] = [
   [/Minutes$/u, "min"],
   [/C$/u, "°C"],
 ];
+
+const unitlessCountFields = new Set(["liquidStoolsSevenDays"]);
 
 const unitlessSelectorFields = new Set([
   "mode",
@@ -134,7 +138,8 @@ function inferFieldUnit(
   if (
     typeof value === "boolean" ||
     typeof value === "string" ||
-    unitlessSelectorFields.has(field)
+    unitlessSelectorFields.has(field) ||
+    unitlessCountFields.has(field)
   ) {
     return { kind: "unitless" };
   }
@@ -170,11 +175,20 @@ function resolveVariantContext(
   const inputMode = typeof values["mode"] === "string" ? values["mode"].trim() : undefined;
   const inputProtocol =
     typeof values["protocol"] === "string" ? values["protocol"].trim() : undefined;
-  const rawVariant = canonical.mode ?? canonical.protocol ?? inputMode ?? inputProtocol ?? spec.id;
+  const inputVariant = typeof values["variant"] === "string" ? values["variant"].trim() : undefined;
+  const rawVariant =
+    canonical.mode ??
+    canonical.protocol ??
+    canonical.variant ??
+    inputMode ??
+    inputProtocol ??
+    inputVariant ??
+    spec.id;
   const matchedTool = entry?.tools?.find(
     (tool) => tool.id === rawVariant || tool.selection === rawVariant,
   );
-  const variantId = canonical.mode ?? canonical.protocol ?? matchedTool?.id ?? spec.id;
+  const variantId =
+    canonical.mode ?? canonical.protocol ?? canonical.variant ?? matchedTool?.id ?? spec.id;
   const variantLabel = matchedTool?.name ?? spec.name;
   const doc =
     spec.evidence?.publicDocs?.find(
@@ -231,13 +245,7 @@ function buildSelectors(
   }
 
   for (const input of effectiveInputs) {
-    if (
-      typeof input.value === "string" &&
-      unitlessSelectorFields.has(input.field) &&
-      input.field !== "mode" &&
-      input.field !== "protocol" &&
-      input.field !== "variant"
-    ) {
+    if (typeof input.value === "string" && unitlessSelectorFields.has(input.field)) {
       push(input.field, input.value, input.origin);
     }
     const obj = asRecord(input.value);
@@ -318,6 +326,15 @@ export function buildCanonicalScoreEvaluation(args: {
       field: "mode",
       origin: "default",
       value: canonical.mode,
+      unit: { kind: "unitless" },
+      source: null,
+    });
+  }
+  if (canonical.protocol && (!fields["protocol"] || fields["protocol"].state === "Missing")) {
+    effectiveInputs.push({
+      field: "protocol",
+      origin: "default",
+      value: canonical.protocol,
       unit: { kind: "unitless" },
       source: null,
     });
@@ -447,11 +464,7 @@ export function validateScoreAgainstSpec(
   );
 
   // Also check every known input passed to the calculator against the Effect schema.
-  const known: Record<string, JsonValue> = Object.fromEntries(
-    Object.entries(score.inputs).flatMap(([id, field]) =>
-      field.state === "Missing" ? [] : [[id, field.state === "Confirmed" ? field.value : false]],
-    ),
-  );
+  const known = knownInputs(score.inputs);
   const inputToValidate =
     spec.id === "curb-65" && canonical.mode === "crb-65"
       ? Object.fromEntries(Object.entries(known).filter(([key]) => key !== "urea"))

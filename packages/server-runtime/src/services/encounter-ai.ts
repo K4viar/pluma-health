@@ -454,18 +454,27 @@ function scoreReviewSnapshot(
   calculatorVersion: string,
   variantId: string,
 ): ScoreClinicalReviewSnapshot {
-  const resolved = resolveVersionedLibraryReview(
-    repo.library.listClinicalLibraryReviews({
-      itemKind: "medcalc",
-      itemId: calculatorId,
-    }),
-    {
-      itemKind: "medcalc",
-      itemId: calculatorId,
-      currentVersion: calculatorVersion,
-      variantId: variantId !== calculatorId ? variantId : undefined,
-    },
-  );
+  const reviews = repo.library.listClinicalLibraryReviews({
+    itemKind: "medcalc",
+    itemId: calculatorId,
+  });
+  const exactVariant = variantId !== calculatorId ? variantId : undefined;
+  const variantResolved = exactVariant
+    ? resolveVersionedLibraryReview(reviews, {
+        itemKind: "medcalc",
+        itemId: calculatorId,
+        currentVersion: calculatorVersion,
+        variantId: exactVariant,
+      })
+    : null;
+  const resolved = variantResolved?.currentReview
+    ? variantResolved
+    : resolveVersionedLibraryReview(reviews, {
+        itemKind: "medcalc",
+        itemId: calculatorId,
+        currentVersion: calculatorVersion,
+        variantId: undefined,
+      });
   return {
     kind: "recorded",
     status: resolved.effectiveStatus,
@@ -1265,28 +1274,20 @@ const makeEncounterAi = Effect.gen(function* () {
           const registered = getCalculator(verified.calculatorId);
           if (!registered)
             throw new AppError("Calculadora não reconhecida no catálogo clínico.", 409);
-          if (
-            verified.engineStamp.calculatorVersion !== verified.calculatorVersion ||
-            verified.calculatorVersion !== registered.version ||
-            spec.id !== verified.calculatorId ||
-            spec.clinicalVersion !== verified.calculatorVersion
-          )
+          if (verified.calculatorVersion !== registered.version)
             throw new AppError("A versão da calculadora mudou. Gere uma nova proposta.", 409);
-          if (!verified.trace)
-            throw new AppError(
-              "A proposta do escore não possui traço de rastreabilidade válido. Gere uma nova proposta.",
-              409,
-            );
           const { kind: _, fields: inputs, trace, ...rest } = verified;
-          const clinicalReview = scoreReviewSnapshot(
-            repo,
-            verified.calculatorId,
-            verified.calculatorVersion,
-            trace.variantId,
-          );
+          const clinicalReview = trace
+            ? scoreReviewSnapshot(
+                repo,
+                verified.calculatorId,
+                verified.calculatorVersion,
+                trace.variantId,
+              )
+            : undefined;
           const score = Schema.decodeUnknownSync(AcceptedScoreFactSchema)({
             ...rest,
-            trace: { ...trace, clinicalReview },
+            ...(trace && clinicalReview ? { trace: { ...trace, clinicalReview } } : {}),
             scoreId,
             inputs,
             factType: "accepted_score",

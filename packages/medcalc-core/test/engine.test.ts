@@ -716,5 +716,342 @@ describe("MedCalc core", () => {
 
     // 5. Historical facts without trace resolve explicitly as unrecorded (never fabricated).
     expect(resolveScoreTraceView({})).toEqual({ kind: "historical_unrecorded" });
+
+    // 6. Derived-unit neonatal calculators (New Ballard, Capurro) preserve `value` + `unit`, not raw `score` + `unit`.
+    const ballardSpec = (await getLeanCalculatorSpec("new-ballard-score"))!;
+    const ballardInput = {
+      postnatalHours: 12,
+      posture: 0,
+      squareWindow: -1,
+      armRecoil: 0,
+      poplitealAngle: -1,
+      scarfSign: -1,
+      heelToEar: -1,
+      skin: -1,
+      lanugo: -1,
+      plantarSurface: -1,
+      breast: -1,
+      eyeEar: -1,
+      genitals: -1,
+    };
+    const ballardFields = Object.fromEntries(
+      Object.entries(ballardInput).map(([key, value]) => [
+        key,
+        { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const ballardCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("new-ballard-score"),
+      spec: ballardSpec,
+      fields: ballardFields,
+      values: ballardInput,
+      evaluated: await Effect.runPromise(calculateEffect("new-ballard-score", ballardInput)),
+    });
+    expect(ballardCanonical.scoreDisplay).toBe("20 semanas completas");
+    expect(ballardCanonical.numericScore).toBe(20);
+    expect(ballardCanonical.trace.result.unit).toEqual({
+      kind: "explicit",
+      unit: "semanas completas",
+    });
+
+    const capurroSpec = (await getLeanCalculatorSpec("idade-gestacional-por-capurro-somatico"))!;
+    const capurroInput = {
+      nipple: "raised-large-areola",
+      skin: "thick-superficial-cracks",
+      ear: "upper-curved",
+      breast: "greater-than-10-mm",
+      plantar: "grooves-anterior-half",
+    };
+    const capurroFields = Object.fromEntries(
+      Object.entries(capurroInput).map(([key, value]) => [
+        key,
+        { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const capurroCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("idade-gestacional-por-capurro-somatico"),
+      spec: capurroSpec,
+      fields: capurroFields,
+      values: capurroInput,
+      evaluated: await Effect.runPromise(
+        calculateEffect("idade-gestacional-por-capurro-somatico", capurroInput),
+      ),
+    });
+    expect(capurroCanonical.scoreDisplay).toBe("40+0 semanas+dias");
+    expect(capurroCanonical.numericScore).toBeUndefined();
+
+    // 7. Normal NIHSS (no UNTESTABLE items) passes validateScoreAgainstSpec without untestableJustification.
+    const nihssSpec = (await getLeanCalculatorSpec("nihss"))!;
+    const nihssInput = {
+      item1a: 0,
+      item1b: 0,
+      item1c: 0,
+      item2: 0,
+      item3: 0,
+      item4: 0,
+      item5a: 0,
+      item5b: 0,
+      item6a: 0,
+      item6b: 0,
+      item7: 0,
+      item8: 0,
+      item9: 0,
+      item10: 0,
+      item11: 0,
+    };
+    const nihssFields = Object.fromEntries(
+      Object.entries(nihssInput).map(([key, value]) => [
+        key,
+        { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const nihssCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("nihss"),
+      spec: nihssSpec,
+      fields: nihssFields,
+      values: nihssInput,
+      evaluated: await Effect.runPromise(calculateEffect("nihss", nihssInput)),
+    });
+    expect(
+      validateScoreAgainstSpec(
+        {
+          calculatorId: "nihss",
+          calculatorName: nihssCanonical.calculatorName,
+          calculatorVersion: nihssCanonical.calculatorVersion,
+          inputs: nihssFields,
+          scoreDisplay: nihssCanonical.scoreDisplay,
+          numericScore: nihssCanonical.numericScore,
+          category: nihssCanonical.category,
+          severity: nihssCanonical.severity,
+          interpretation: nihssCanonical.interpretation,
+          engineStamp: nihssCanonical.engineStamp,
+          engineResult: nihssCanonical.engineResult,
+          trace: nihssCanonical.trace,
+        },
+        nihssSpec,
+      ),
+    ).toBeNull();
+
+    // 8. Input unit inference & selector retention: bolusMlPerKg -> mL/kg, liquidStoolsSevenDays -> unitless, mode preserved.
+    const pedFluidsSpec = (await getLeanCalculatorSpec("pediatric-fluids"))!;
+    const pedFluidsInput = {
+      ageMonths: 60,
+      weightKg: 20,
+      highRiskContext: false,
+      bolusMlPerKg: 20,
+    };
+    const pedFluidsFields = Object.fromEntries(
+      Object.entries(pedFluidsInput).map(([key, value]) => [
+        key,
+        value === false
+          ? { state: "ExplicitlyDenied" as const, evidence: obs }
+          : { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const pedFluidsCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("pediatric-fluids"),
+      spec: pedFluidsSpec,
+      fields: pedFluidsFields,
+      values: pedFluidsInput,
+      evaluated: await Effect.runPromise(calculateEffect("pediatric-fluids", pedFluidsInput)),
+    });
+    expect(
+      pedFluidsCanonical.trace.effectiveInputs.find((item) => item.field === "bolusMlPerKg")?.unit,
+    ).toEqual({ kind: "explicit", unit: "mL/kg" });
+
+    const cdaiSpec = (await getLeanCalculatorSpec("atividade-da-doenca-de-crohn-cdai"))!;
+    const cdaiInput = {
+      isAdult: true,
+      liquidStoolsSevenDays: 14,
+      abdominalPainSevenDaySum: 7,
+      wellbeingSevenDaySum: 7,
+      complicationsCount: 0,
+      hasAntidiarrhealUse: false,
+      abdominalMass: "none",
+      sex: "female",
+      hematocritPercent: 40,
+      currentWeightKg: 60,
+      standardWeightKg: 60,
+    };
+    const cdaiFields = Object.fromEntries(
+      Object.entries(cdaiInput).map(([key, value]) => [
+        key,
+        value === false
+          ? { state: "ExplicitlyDenied" as const, evidence: obs }
+          : { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const cdaiCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("atividade-da-doenca-de-crohn-cdai"),
+      spec: cdaiSpec,
+      fields: cdaiFields,
+      values: cdaiInput,
+      evaluated: await Effect.runPromise(
+        calculateEffect("atividade-da-doenca-de-crohn-cdai", cdaiInput),
+      ),
+    });
+    expect(
+      cdaiCanonical.trace.effectiveInputs.find((item) => item.field === "liquidStoolsSevenDays")
+        ?.unit,
+    ).toEqual({ kind: "unitless" });
+
+    const dropsSpec = (await getLeanCalculatorSpec("conversao-de-gotas-min-para-ml-h"))!;
+    const dropsInput = {
+      mode: "drops-to-rate",
+      dropsPerMinute: 20,
+      mlPerHour: 0,
+      dropFactorGttPerMl: 20,
+    };
+    const dropsFields = Object.fromEntries(
+      Object.entries(dropsInput).map(([key, value]) => [
+        key,
+        { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const dropsCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("conversao-de-gotas-min-para-ml-h"),
+      spec: dropsSpec,
+      fields: dropsFields,
+      values: dropsInput,
+      evaluated: await Effect.runPromise(
+        calculateEffect("conversao-de-gotas-min-para-ml-h", dropsInput),
+      ),
+    });
+    expect(dropsCanonical.trace.selectors).toEqual(
+      expect.arrayContaining([{ key: "mode", value: "drops-to-rate", origin: "explicit" }]),
+    );
+
+    // 9. Four tampering counterexamples must fail BOTH coherence and spec validation:
+    // (a) erased effectiveInputs on PAM
+    const erasedInputsPam = {
+      ...pamCandidate,
+      trace: { ...pamCanonical.trace, effectiveInputs: [] },
+    };
+    expect(validateAcceptedScoreCoherence(erasedInputsPam)).not.toBeNull();
+    expect(validateScoreAgainstSpec(erasedInputsPam, pamSpec)).not.toBeNull();
+
+    // (b) mismatched Parkland protocol (4 mL/kg input vs 2 mL/kg result)
+    const parklandSpec = (await getLeanCalculatorSpec("parkland-queimadura"))!;
+    const parklandInput = {
+      protocol: "aba-2024-2",
+      ageYears: 35,
+      hasRenalOrHeartFailure: false,
+      weightKg: 70,
+      tbsaPercent: 30,
+      hoursSinceBurn: 1,
+      fluidAlreadyGivenMl: 0,
+    };
+    const parklandFields = Object.fromEntries(
+      Object.entries(parklandInput).map(([key, value]) => [
+        key,
+        value === false
+          ? { state: "ExplicitlyDenied" as const, evidence: obs }
+          : { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const parklandCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("parkland-queimadura"),
+      spec: parklandSpec,
+      fields: parklandFields,
+      values: parklandInput,
+      evaluated: await Effect.runPromise(calculateEffect("parkland-queimadura", parklandInput)),
+    });
+    const tamperedParkland = {
+      calculatorId: "parkland-queimadura",
+      calculatorName: parklandCanonical.calculatorName,
+      calculatorVersion: parklandCanonical.calculatorVersion,
+      inputs: {
+        ...parklandFields,
+        protocol: { state: "Confirmed" as const, value: "brazil-ms-4", evidence: obs },
+      },
+      scoreDisplay: parklandCanonical.scoreDisplay,
+      numericScore: parklandCanonical.numericScore,
+      category: parklandCanonical.category,
+      severity: parklandCanonical.severity,
+      interpretation: parklandCanonical.interpretation,
+      engineStamp: parklandCanonical.engineStamp,
+      engineResult: parklandCanonical.engineResult,
+      trace: {
+        ...parklandCanonical.trace,
+        selectors: parklandCanonical.trace.selectors.filter((item) => item.key !== "protocol"),
+        effectiveInputs: parklandCanonical.trace.effectiveInputs.filter(
+          (item) => item.field !== "protocol",
+        ),
+      },
+    };
+    expect(validateAcceptedScoreCoherence(tamperedParkland)).not.toBeNull();
+    expect(validateScoreAgainstSpec(tamperedParkland, parklandSpec)).not.toBeNull();
+
+    // (c) mismatched revised-geneva variant (revised input vs simplified result)
+    const genevaSpec = (await getLeanCalculatorSpec("revised-geneva"))!;
+    const genevaInput = {
+      variant: "simplified",
+      ageYears: 70,
+      heartRateBpm: 80,
+      hemodynamicallyUnstable: false,
+      previousVte: false,
+      surgeryOrFracture: false,
+      activeCancer: false,
+      unilateralLegPain: false,
+      hemoptysis: false,
+      deepVeinPainAndEdema: false,
+    };
+    const genevaFields = Object.fromEntries(
+      Object.entries(genevaInput).map(([key, value]) => [
+        key,
+        value === false
+          ? { state: "ExplicitlyDenied" as const, evidence: obs }
+          : { state: "Confirmed" as const, value, evidence: obs },
+      ]),
+    );
+    const genevaCanonical = buildCanonicalScoreEvaluation({
+      calculatorId: CalculatorId.make("revised-geneva"),
+      spec: genevaSpec,
+      fields: genevaFields,
+      values: genevaInput,
+      evaluated: await Effect.runPromise(calculateEffect("revised-geneva", genevaInput)),
+    });
+    expect(genevaCanonical.trace.variantId).toBe("simplified");
+    const tamperedGeneva = {
+      calculatorId: "revised-geneva",
+      calculatorName: genevaCanonical.calculatorName,
+      calculatorVersion: genevaCanonical.calculatorVersion,
+      inputs: {
+        ...genevaFields,
+        variant: { state: "Confirmed" as const, value: "revised", evidence: obs },
+      },
+      scoreDisplay: genevaCanonical.scoreDisplay,
+      numericScore: genevaCanonical.numericScore,
+      category: genevaCanonical.category,
+      severity: genevaCanonical.severity,
+      interpretation: genevaCanonical.interpretation,
+      engineStamp: genevaCanonical.engineStamp,
+      engineResult: genevaCanonical.engineResult,
+      trace: {
+        ...genevaCanonical.trace,
+        selectors: genevaCanonical.trace.selectors.filter((item) => item.key !== "variant"),
+        effectiveInputs: genevaCanonical.trace.effectiveInputs.filter(
+          (item) => item.field !== "variant",
+        ),
+      },
+    };
+    expect(validateAcceptedScoreCoherence(tamperedGeneva)).not.toBeNull();
+    expect(validateScoreAgainstSpec(tamperedGeneva, genevaSpec)).not.toBeNull();
+
+    // (d) forged clinicalReview snapshot (old version + approved without humanReviewConfirmed)
+    const forgedReviewPam = {
+      ...pamCandidate,
+      trace: {
+        ...pamCanonical.trace,
+        clinicalReview: {
+          kind: "recorded" as const,
+          status: "approved" as const,
+          humanReviewConfirmed: false,
+          itemVersion: "0.0.1-ancient",
+        },
+      },
+    };
+    expect(validateAcceptedScoreCoherence(forgedReviewPam)).not.toBeNull();
+    expect(validateScoreAgainstSpec(forgedReviewPam, pamSpec)).not.toBeNull();
   });
 });

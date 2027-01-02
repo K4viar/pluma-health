@@ -486,3 +486,72 @@ test("replay and vault policy upgrade reject tampered scores while accepting val
     vault.close();
   }
 }, 20_000);
+
+test("multi-variant instrument inherits instrument-level limited review and partial score completion approves with canonical trace", async () => {
+  const api = await createNativeHttpFixture({
+    models: {
+      models: {
+        score_extractor: mockExtractor({ fields: [] }),
+      },
+    },
+  });
+  fixtures.push(api);
+
+  const patient = await api.patient("52998224725");
+  const consultation = await api.startConsultation({
+    patientId: patient.id,
+    title: "Consulta queimadura e parcial sintética",
+    aiPreference: "informed",
+  });
+
+  // Record instrument-level "limited" review (variantId omitted, matching Web/Android UI).
+  const parklandSpec = (await getLeanCalculatorSpec("parkland-queimadura"))!;
+  const reviewRes = await api.send("/api/library/clinical-reviews", "POST", {
+    itemKind: "medcalc",
+    itemId: "parkland-queimadura",
+    itemVersion: parklandSpec.clinicalVersion,
+    status: "limited",
+    humanReviewConfirmed: true,
+    divergenceReason: "Protocolo institucional exige revisão de volume inicial.",
+    sourceCheckedAt: "2026-12-01",
+    notes: "Uso restrito a protocolo institucional de queimaduras.",
+  });
+  expect(reviewRes.status).toBe(201);
+
+  // Propose parkland with missing fields (partial card), complete fields, and approve via HTTP.
+  const partialRes = await api.send(`/api/encounters/${consultation.id}/scores/propose`, "POST", {
+    calculatorId: "parkland-queimadura",
+  });
+  expect(partialRes.status).toBe(200);
+  const [partialCard] = scoreProposalsFrom(await partialRes.json());
+  if (!partialCard || partialCard.kind !== "partial") {
+    throw new Error("Expected partial parkland proposal");
+  }
+
+  const obs = { sourceKind: "clinician_input" as const, sourceId: partialCard.proposalId };
+  const approvePartialRes = await api.send(
+    `/api/encounters/${consultation.id}/scores/approve`,
+    "POST",
+    {
+      proposalId: partialCard.proposalId,
+      fields: {
+        protocol: { state: "Confirmed", value: "aba-2024-2", evidence: obs },
+        ageYears: { state: "Confirmed", value: 35, evidence: obs },
+        hasRenalOrHeartFailure: { state: "ExplicitlyDenied", evidence: obs },
+        weightKg: { state: "Confirmed", value: 70, evidence: obs },
+        tbsaPercent: { state: "Confirmed", value: 30, evidence: obs },
+        hoursSinceBurn: { state: "Confirmed", value: 1, evidence: obs },
+        fluidAlreadyGivenMl: { state: "Confirmed", value: 0, evidence: obs },
+      },
+    },
+  );
+  expect(approvePartialRes.status).toBe(201);
+  const acceptedParkland = acceptedScoreFrom(await approvePartialRes.json());
+  expect(acceptedParkland.trace?.variantId).toBe("aba-2024-2");
+  expect(acceptedParkland.trace?.clinicalReview).toMatchObject({
+    kind: "recorded",
+    status: "limited",
+    humanReviewConfirmed: true,
+    itemVersion: parklandSpec.clinicalVersion,
+  });
+}, 20_000);

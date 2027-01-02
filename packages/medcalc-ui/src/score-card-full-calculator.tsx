@@ -35,9 +35,12 @@ function syncScoreFields(
   input: ScoreInputs,
 ): Record<string, TriStateField> {
   const evidence = { sourceKind: "clinician_input", sourceId: card.proposalId } as const;
-  const synced: Record<string, TriStateField> = { ...card.fields };
+  const synced: Record<string, TriStateField> = {};
+  for (const [id, existing] of Object.entries(card.fields)) {
+    if (existing.state === "Missing") synced[id] = existing;
+  }
   for (const [id, value] of Object.entries(input)) {
-    const existing = synced[id];
+    const existing = card.fields[id];
     const existingVal =
       existing?.state === "Confirmed"
         ? existing.value
@@ -49,6 +52,7 @@ function syncScoreFields(
       existing.state !== "Missing" &&
       JSON.stringify(existingVal) === JSON.stringify(value)
     ) {
+      synced[id] = existing;
       continue;
     }
     synced[id] =

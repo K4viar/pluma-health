@@ -97,6 +97,12 @@ export function formatScoreUnitLabel(unit: ScoreUnitSpec): string {
   return "Unidade não registrada (histórico)";
 }
 
+export function formatScoreSelectorOrigin(origin: ScoreTraceSelector["origin"]): string {
+  if (origin === "default") return "padrão do motor";
+  if (origin === "engine_selected") return "selecionado pelo motor";
+  return "explícito";
+}
+
 export function formatScoreClinicalReviewSnapshot(
   review: ScoreClinicalReviewSnapshot | undefined,
 ): string {
@@ -162,14 +168,19 @@ export function extractCanonicalEngineResult(
   const severity = nonEmptyString(interpretationObj["severity"]);
   if (!interpretation || !severity) return null;
 
+  const explicitUnit = nonEmptyString(output["unit"]);
+  // In Lean's SimpleClinicalResult.toJson, `unit` always describes `value` (not extraFields["score"]).
+  // Using `value` when `unit` is present keeps derived-unit instruments (e.g. New Ballard / Capurro
+  // gestational age) accurate while keeping point-based scores (`value === score`) identical.
   let primaryValue: number | string | null =
-    finiteOrString(output["score"]) ??
-    finiteOrString(output["totalScore"]) ??
-    finiteOrString(output["value"]) ??
-    null;
+    explicitUnit && finiteOrString(output["value"]) !== undefined
+      ? (finiteOrString(output["value"]) ?? null)
+      : (finiteOrString(output["score"]) ??
+        finiteOrString(output["totalScore"]) ??
+        finiteOrString(output["value"]) ??
+        null);
 
   let unit: Exclude<ScoreUnitSpec, { readonly kind: "unrecorded" }>;
-  const explicitUnit = nonEmptyString(output["unit"]);
   if (explicitUnit) {
     unit = { kind: "explicit", unit: explicitUnit };
   } else if (
@@ -307,6 +318,206 @@ function validateModeAndLabelCoherence(
   return null;
 }
 
+function validateCanonicalResultCoherence(
+  score: ScoreCoherenceCandidate,
+  canonical: CanonicalEngineResult,
+  engineObj: Readonly<Record<string, unknown>>,
+): string | null {
+  if (score.interpretation !== canonical.interpretation) {
+    return "A interpretação registrada diverge do resultado do motor clínico.";
+  }
+  if (score.severity !== canonical.severity) {
+    return "A gravidade registrada diverge do resultado do motor clínico.";
+  }
+  if (score.scoreDisplay !== canonical.display) {
+    return `O valor exibido (${score.scoreDisplay}) diverge do resultado canônico do motor (${canonical.display}).`;
+  }
+  if (score.numericScore !== canonical.numericScore) {
+    return "O escore numérico registrado diverge do resultado do motor clínico.";
+  }
+  if (score.category !== canonical.category) {
+    return "A categoria registrada diverge do resultado do motor clínico.";
+  }
+
+  if (score.calculatorId === "pressao-arterial-media-pam") {
+    if (
+      canonical.unit.kind !== "explicit" ||
+      canonical.unit.unit !== "mmHg" ||
+      typeof engineObj["mapMmHg"] !== "number" ||
+      !Number.isFinite(engineObj["mapMmHg"])
+    ) {
+      return "PAM deve preservar unidade mmHg e valor hemodinâmico válido.";
+    }
+    const sbp = score.inputs["systolicBpMmHg"];
+    const dbp = score.inputs["diastolicBpMmHg"];
+    if (
+      sbp?.state === "Confirmed" &&
+      dbp?.state === "Confirmed" &&
+      typeof sbp.value === "number" &&
+      typeof dbp.value === "number" &&
+      sbp.value <= dbp.value
+    ) {
+      return "PAM exige pressão sistólica estritamente maior que diastólica.";
+    }
+  }
+
+  if (canonical.mode) {
+    const modeError = validateModeAndLabelCoherence(score, canonical.mode, engineObj);
+    if (modeError) return modeError;
+  }
+
+  if (canonical.protocol) {
+    const protocolField = score.inputs["protocol"];
+    if (protocolField && protocolField.state !== "Missing") {
+      if (protocolField.state !== "Confirmed" || protocolField.value !== canonical.protocol) {
+        const recorded =
+          protocolField.state === "Confirmed" ? JSON.stringify(protocolField.value) : "false";
+        return `O seletor protocol (${recorded}) diverge do protocolo avaliado (${canonical.protocol}).`;
+      }
+    }
+  }
+
+  if (canonical.variant) {
+    const variantField = score.inputs["variant"];
+    if (variantField && variantField.state !== "Missing") {
+      if (variantField.state !== "Confirmed" || variantField.value !== canonical.variant) {
+        const recorded =
+          variantField.state === "Confirmed" ? JSON.stringify(variantField.value) : "false";
+        return `O seletor variant (${recorded}) diverge da variante avaliada (${canonical.variant}).`;
+      }
+    }
+  }
+
+  return null;
+}
+
+function validateClinicalReviewCoherence(trace: ScoreTrace): string | null {
+  const review = trace.clinicalReview;
+  if (!review || review.kind === "unrecorded") return null;
+  if (review.itemVersion !== trace.clinicalVersion) {
+    return "A versão da revisão clínica no traço diverge da clinicalVersion do escore.";
+  }
+  if (review.status === "approved" && !review.humanReviewConfirmed) {
+    return "Revisão clínica aprovada no traço exige confirmação de revisão humana.";
+  }
+  if (review.status === "pending" && review.humanReviewConfirmed) {
+    return "Revisão clínica pendente no traço não pode declarar confirmação humana.";
+  }
+  if (review.variantId !== undefined && review.variantId !== trace.variantId) {
+    return "A variante da revisão clínica no traço diverge da variante avaliada.";
+  }
+  return null;
+}
+
+function validateTraceInputsAndSelectors(
+  score: ScoreCoherenceCandidate,
+  canonical: CanonicalEngineResult,
+  trace: ScoreTrace,
+): string | null {
+  const seenFields = new Set<string>();
+  const explicitFields = new Set<string>();
+  for (const entry of trace.effectiveInputs) {
+    if (seenFields.has(entry.field)) {
+      return `Campo efetivo duplicado no traço: ${entry.field}.`;
+    }
+    seenFields.add(entry.field);
+    const inputField = score.inputs[entry.field];
+    if (entry.origin === "explicit") {
+      if (!inputField || inputField.state === "Missing") {
+        return `Campo explícito ${entry.field} do traço não consta como conhecido nas entradas.`;
+      }
+      const expectedValue: JsonValue = inputField.state === "Confirmed" ? inputField.value : false;
+      if (!sameJsonValue(entry.value, expectedValue)) {
+        return `Valor do campo explícito ${entry.field} no traço diverge da entrada registrada.`;
+      }
+      if (!entry.source || !sameEvidenceRef(entry.source, inputField.evidence)) {
+        return `Evidência do campo explícito ${entry.field} no traço diverge da entrada registrada.`;
+      }
+      explicitFields.add(entry.field);
+    } else {
+      if (entry.source !== null) {
+        return `Campo default ${entry.field} no traço não pode declarar evidência externa.`;
+      }
+      if (inputField && inputField.state !== "Missing") {
+        return `Campo default ${entry.field} no traço não pode sobrescrever entrada explícita.`;
+      }
+    }
+  }
+
+  for (const [fieldName, inputField] of Object.entries(score.inputs)) {
+    if (inputField.state === "Missing") continue;
+    if (score.calculatorId === "curb-65" && canonical.mode === "crb-65" && fieldName === "urea") {
+      continue;
+    }
+    if (!explicitFields.has(fieldName)) {
+      return `Entrada conhecida ${fieldName} está ausente das entradas efetivas do traço.`;
+    }
+  }
+
+  if (score.calculatorId === "curb-65" && canonical.mode === "crb-65" && seenFields.has("urea")) {
+    return "Traço CRB-65 não pode listar ureia como entrada efetivamente utilizada.";
+  }
+
+  if (score.calculatorId === "qtc") {
+    const hasHr = seenFields.has("heartRate");
+    const hasRr = seenFields.has("rrMs");
+    if (hasHr === hasRr) {
+      return "Traço QTc deve registrar exatamente uma alternativa entre frequência cardíaca e RR.";
+    }
+  }
+
+  if (canonical.mode) {
+    const modeInput = score.inputs["mode"];
+    const expectedOrigin = modeInput && modeInput.state !== "Missing" ? "explicit" : "default";
+    const modeTraceInput = trace.effectiveInputs.find((item) => item.field === "mode");
+    const modeSelector = trace.selectors.find((item) => item.key === "mode");
+    if (
+      !modeTraceInput ||
+      modeTraceInput.origin !== expectedOrigin ||
+      modeTraceInput.value !== canonical.mode ||
+      !modeSelector ||
+      modeSelector.origin !== expectedOrigin ||
+      modeSelector.value !== canonical.mode
+    ) {
+      return `O traço deve registrar explicitamente mode=${canonical.mode} com origem ${expectedOrigin}.`;
+    }
+  }
+
+  if (canonical.protocol) {
+    const protocolInput = score.inputs["protocol"];
+    const expectedOrigin =
+      protocolInput && protocolInput.state !== "Missing" ? "explicit" : "default";
+    const protocolTraceInput = trace.effectiveInputs.find((item) => item.field === "protocol");
+    const protocolSelector = trace.selectors.find((item) => item.key === "protocol");
+    if (
+      !protocolTraceInput ||
+      protocolTraceInput.origin !== expectedOrigin ||
+      protocolTraceInput.value !== canonical.protocol ||
+      !protocolSelector ||
+      protocolSelector.origin !== expectedOrigin ||
+      protocolSelector.value !== canonical.protocol
+    ) {
+      return `O traço deve registrar explicitamente protocol=${canonical.protocol} com origem ${expectedOrigin}.`;
+    }
+  }
+
+  if (canonical.variant) {
+    const variantInput = score.inputs["variant"];
+    const expectedOrigin =
+      variantInput && variantInput.state !== "Missing" ? "explicit" : "engine_selected";
+    const variantSelector = trace.selectors.find((item) => item.key === "variant");
+    if (
+      !variantSelector ||
+      variantSelector.origin !== expectedOrigin ||
+      variantSelector.value !== canonical.variant
+    ) {
+      return `O traço deve registrar explicitamente variant=${canonical.variant} com origem ${expectedOrigin}.`;
+    }
+  }
+
+  return null;
+}
+
 /**
  * Self-contained semantic coherence validator for AcceptedScoreFact used in
  * both write paths and vault replay/integrity verification.
@@ -343,49 +554,8 @@ export function validateAcceptedScoreCoherence(score: ScoreCoherenceCandidate): 
     if (!canonical || !engineObj) {
       return "Resultado do motor clínico inválido, incompleto ou de falha.";
     }
-
-    if (score.interpretation !== canonical.interpretation) {
-      return "A interpretação registrada diverge do resultado do motor clínico.";
-    }
-    if (score.severity !== canonical.severity) {
-      return "A gravidade registrada diverge do resultado do motor clínico.";
-    }
-    if (score.scoreDisplay !== canonical.display) {
-      return `O valor exibido (${score.scoreDisplay}) diverge do resultado canônico do motor (${canonical.display}).`;
-    }
-    if (score.numericScore !== canonical.numericScore) {
-      return "O escore numérico registrado diverge do resultado do motor clínico.";
-    }
-    if (score.category !== canonical.category) {
-      return "A categoria registrada diverge do resultado do motor clínico.";
-    }
-
-    if (score.calculatorId === "pressao-arterial-media-pam") {
-      if (
-        canonical.unit.kind !== "explicit" ||
-        canonical.unit.unit !== "mmHg" ||
-        typeof engineObj["mapMmHg"] !== "number" ||
-        !Number.isFinite(engineObj["mapMmHg"])
-      ) {
-        return "PAM deve preservar unidade mmHg e valor hemodinâmico válido.";
-      }
-      const sbp = score.inputs["systolicBpMmHg"];
-      const dbp = score.inputs["diastolicBpMmHg"];
-      if (
-        sbp?.state === "Confirmed" &&
-        dbp?.state === "Confirmed" &&
-        typeof sbp.value === "number" &&
-        typeof dbp.value === "number" &&
-        sbp.value <= dbp.value
-      ) {
-        return "PAM exige pressão sistólica estritamente maior que diastólica.";
-      }
-    }
-
-    if (canonical.mode) {
-      const modeError = validateModeAndLabelCoherence(score, canonical.mode, engineObj);
-      if (modeError) return modeError;
-    }
+    const resultError = validateCanonicalResultCoherence(score, canonical, engineObj);
+    if (resultError) return resultError;
   } else if (score.trace) {
     return "Escore com traço de rastreabilidade exige resultado durável do motor clínico.";
   }
@@ -431,6 +601,14 @@ export function validateAcceptedScoreCoherence(score: ScoreCoherenceCandidate): 
   if (canonical.protocol && trace.variantId !== canonical.protocol) {
     return `O protocolo no traço (${trace.variantId}) diverge do protocolo avaliado (${canonical.protocol}).`;
   }
+  if (
+    !canonical.mode &&
+    !canonical.protocol &&
+    canonical.variant &&
+    trace.variantId !== canonical.variant
+  ) {
+    return `A variante no traço (${trace.variantId}) diverge da variante avaliada (${canonical.variant}).`;
+  }
   if (score.calculatorId === "curb-65" && canonical.mode === "crb-65") {
     if (/\bcurb-65\b/iu.test(trace.variantLabel)) {
       return "Traço CRB-65 não pode usar rótulo CURB-65.";
@@ -442,62 +620,8 @@ export function validateAcceptedScoreCoherence(score: ScoreCoherenceCandidate): 
     }
   }
 
-  const seenFields = new Set<string>();
-  for (const entry of trace.effectiveInputs) {
-    if (seenFields.has(entry.field)) {
-      return `Campo efetivo duplicado no traço: ${entry.field}.`;
-    }
-    seenFields.add(entry.field);
-    const inputField = score.inputs[entry.field];
-    if (entry.origin === "explicit") {
-      if (!inputField || inputField.state === "Missing") {
-        return `Campo explícito ${entry.field} do traço não consta como conhecido nas entradas.`;
-      }
-      const expectedValue: JsonValue = inputField.state === "Confirmed" ? inputField.value : false;
-      if (!sameJsonValue(entry.value, expectedValue)) {
-        return `Valor do campo explícito ${entry.field} no traço diverge da entrada registrada.`;
-      }
-      if (!entry.source || !sameEvidenceRef(entry.source, inputField.evidence)) {
-        return `Evidência do campo explícito ${entry.field} no traço diverge da entrada registrada.`;
-      }
-    } else {
-      if (entry.source !== null) {
-        return `Campo default ${entry.field} no traço não pode declarar evidência externa.`;
-      }
-      if (inputField && inputField.state !== "Missing") {
-        return `Campo default ${entry.field} no traço não pode sobrescrever entrada explícita.`;
-      }
-    }
-  }
+  const reviewError = validateClinicalReviewCoherence(trace);
+  if (reviewError) return reviewError;
 
-  if (score.calculatorId === "curb-65" && canonical.mode === "crb-65" && seenFields.has("urea")) {
-    return "Traço CRB-65 não pode listar ureia como entrada efetivamente utilizada.";
-  }
-
-  if (score.calculatorId === "qtc") {
-    const hasHr = seenFields.has("heartRate");
-    const hasRr = seenFields.has("rrMs");
-    if (hasHr === hasRr) {
-      return "Traço QTc deve registrar exatamente uma alternativa entre frequência cardíaca e RR.";
-    }
-  }
-
-  if (canonical.mode) {
-    const modeInput = score.inputs["mode"];
-    const expectedOrigin = modeInput && modeInput.state !== "Missing" ? "explicit" : "default";
-    const modeTraceInput = trace.effectiveInputs.find((item) => item.field === "mode");
-    const modeSelector = trace.selectors.find((item) => item.key === "mode");
-    if (
-      !modeTraceInput ||
-      modeTraceInput.origin !== expectedOrigin ||
-      modeTraceInput.value !== canonical.mode ||
-      !modeSelector ||
-      modeSelector.origin !== expectedOrigin ||
-      modeSelector.value !== canonical.mode
-    ) {
-      return `O traço deve registrar explicitamente mode=${canonical.mode} com origem ${expectedOrigin}.`;
-    }
-  }
-
-  return null;
+  return validateTraceInputsAndSelectors(score, canonical, trace);
 }

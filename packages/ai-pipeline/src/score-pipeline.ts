@@ -290,12 +290,6 @@ const result = Schema.Struct({
   score: Schema.optional(Schema.NullOr(Schema.Finite)),
   totalScore: Schema.optional(Schema.NullOr(Schema.Finite)),
   value: Schema.optional(Schema.Union([Schema.Finite, Schema.NonEmptyString])),
-  unit: Schema.optional(Schema.String),
-  category: Schema.optional(Schema.Unknown),
-  classification: Schema.optional(Schema.Unknown),
-  riskBand: Schema.optional(Schema.Unknown),
-  riskLevel: Schema.optional(Schema.Unknown),
-  riskClass: Schema.optional(Schema.Unknown),
   interpretation: Schema.Struct({
     summary: Schema.NonEmptyString,
     severity: Schema.NonEmptyString,
