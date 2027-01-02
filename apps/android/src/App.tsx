@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AppState,
   BackHandler,
@@ -122,6 +122,12 @@ function Access({
   const [gate, setGate] = useState<Gate>({ kind: "checking" });
   const [connected, setConnected] = useState(false);
   const [visible, setVisible] = useState(false);
+  const subscribeCapturing = useCallback(
+    (onStoreChange: () => void) => hub.observeCapturing(() => onStoreChange()),
+    [hub],
+  );
+  const getCapturing = useCallback(() => hub.isCapturing(), [hub]);
+  const capturing = useSyncExternalStore(subscribeCapturing, getCapturing, getCapturing);
   const [lockWarning, setLockWarning] = useState(false);
   const latest = useRef(0);
   const current = useRef(gate);
@@ -238,6 +244,9 @@ function Access({
         return;
       }
       const value = current.current;
+      if (hub.isCapturing()) {
+        lastActiveRef.current = Date.now();
+      }
       if (value.kind === "setup" || value.kind === "uninitialized") {
         setVisible(true);
         return;
@@ -245,7 +254,7 @@ function Access({
       void refresh();
     });
     return () => subscription.remove();
-  }, [refresh]);
+  }, [hub, lastActiveRef, refresh]);
   const timeout = gate.kind === "ready" ? gate.timeout : null;
   useEffect(() => {
     if (!visible || timeout === null) return undefined;
@@ -271,6 +280,10 @@ function Access({
   }, [visible, awaitingUnlock, refresh]);
   const identity =
     gate.kind === "ready" ? gate.user.id + "/" + gate.user.role + "/" + gate.vaultId : null;
+  // Keep the event supervisor alive while audio is actively recording in background
+  // so vault/session revocations or server shutdowns stop capture immediately,
+  // while avoiding any background connection when idle.
+  const keepConnected = visible || capturing;
   useEffect(() => {
     if (!identity) return undefined;
     let cancelled = false;
@@ -291,7 +304,7 @@ function Access({
       setGate(current.current);
       if (reason === "denied") void refresh();
     });
-    if (!visible) return access.dispose;
+    if (!keepConnected) return access.dispose;
     void (async () => {
       const environment = await hub.request("/api/environment", PlumaEnvironmentResponseSchema);
       if (cancelled) return;
@@ -362,7 +375,7 @@ function Access({
       access.dispose();
       stop?.();
     };
-  }, [identity, visible, hub, refresh]);
+  }, [identity, keepConnected, hub, refresh]);
   const leave = () => {
     ++latest.current;
     hub.invalidate();
@@ -502,10 +515,16 @@ function Access({
         </View>
       ) : null}
       {!visible && (
-        <AuthFrame icon="shield" title="Pluma Health" subtitle="Prontuário local criptografado">
+        <AuthFrame
+          icon={capturing ? "mic" : "shield"}
+          title="Pluma Health"
+          subtitle="Prontuário local criptografado"
+        >
           <View style={styles.checkingRow}>
-            <ActivityIcon kind="vault" size={24} color={colors.primary} />
-            <Message muted>Conferindo o acesso à clínica…</Message>
+            <ActivityIcon kind={capturing ? "wave" : "vault"} size={24} color={colors.primary} />
+            <Message muted>
+              {capturing ? "Gravação ativa em segundo plano." : "Conferindo o acesso à clínica…"}
+            </Message>
           </View>
         </AuthFrame>
       )}

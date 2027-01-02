@@ -1,4 +1,4 @@
-import { Alert, Linking, PermissionsAndroid } from "react-native";
+import { Alert, Linking, PermissionsAndroid, Platform } from "react-native";
 
 export async function requireDevicePermission(
   device: "camera" | "microphone",
@@ -11,7 +11,22 @@ export async function requireDevicePermission(
   const label = camera ? "a câmera" : "o microfone";
   const result = await PermissionsAndroid.request(permission);
   signal?.throwIfAborted();
-  if (result === PermissionsAndroid.RESULTS.GRANTED) return;
+  if (result === PermissionsAndroid.RESULTS.GRANTED) {
+    if (
+      !camera &&
+      Platform.OS === "android" &&
+      typeof Platform.Version === "number" &&
+      Platform.Version >= 33
+    ) {
+      // Best-effort notification permission so Android 13+ displays the persistent
+      // recording notification with the quick Stop action; never blocks audio capture.
+      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(
+        () => undefined,
+      );
+      signal?.throwIfAborted();
+    }
+    return;
+  }
   if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
     const message = `Permita o acesso para usar ${label} nas configurações do Android.`;
     Alert.alert("Permissão necessária", message, [

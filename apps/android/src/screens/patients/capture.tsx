@@ -51,7 +51,10 @@ function openNativeMicrophone({
   signal,
   onFrame,
   onError,
-}: Parameters<VoiceCapturePlatform["openMicrophone"]>[0]) {
+  onStopRequested,
+}: Parameters<VoiceCapturePlatform["openMicrophone"]>[0] & {
+  onStopRequested?: () => void;
+}) {
   let startPending: Promise<void> | undefined;
   let closed = false;
   const frames = DeviceEventEmitter.addListener("pluma.capture.pcm", (frame: unknown) => {
@@ -67,6 +70,9 @@ function openNativeMicrophone({
   const errors = DeviceEventEmitter.addListener("pluma.capture.error", (message: unknown) => {
     if (!closed && !signal.aborted && typeof message === "string") onError(message);
   });
+  const stopRequests = DeviceEventEmitter.addListener("pluma.capture.stopRequested", () => {
+    if (!closed && !signal.aborted) onStopRequested?.();
+  });
   return {
     start() {
       if (closed || signal.aborted) return;
@@ -81,6 +87,7 @@ function openNativeMicrophone({
       closed = true;
       frames.remove();
       errors.remove();
+      stopRequests.remove();
       await startPending?.catch(() => undefined);
       nativeCapturePrint.stopCapture();
     },
@@ -139,20 +146,19 @@ function createEncounterLinkStore(
       clientRole: role,
       ...(captureToken !== undefined && { captureToken }),
     });
-    let requestingMicrophonePermission = false;
-    const capture = enableAudio
+    const capture: VoiceCapture | undefined = enableAudio
       ? hub.makeVoiceCapture(realtime, {
           async openMicrophone(options) {
-            requestingMicrophonePermission = true;
-            try {
-              await requireDevicePermission("microphone", options.signal);
-              if (AppState.currentState !== "active") {
-                throw new Error("Volte ao Pluma Health para iniciar a gravação.");
-              }
-              return openNativeMicrophone(options);
-            } finally {
-              requestingMicrophonePermission = false;
+            await requireDevicePermission("microphone", options.signal);
+            if (AppState.currentState !== "active") {
+              throw new Error("Volte ao Pluma Health para iniciar a gravação.");
             }
+            return openNativeMicrophone({
+              ...options,
+              onStopRequested: () => {
+                void capture?.stop();
+              },
+            });
           },
         })
       : undefined;
@@ -202,9 +208,9 @@ function createEncounterLinkStore(
     });
     const errors = realtime.onError((problem) => publish({ ...value, error: problem.message }));
     const app = AppState.addEventListener("change", (phase) => {
-      if (phase === "active") {
-        if (captureToken !== undefined) realtime.revalidateCaptureAccess();
-      } else if (!requestingMicrophonePermission) void capture?.stop();
+      if (phase === "active" && captureToken !== undefined) {
+        realtime.revalidateCaptureAccess();
+      }
     });
     realtime.connect();
     return () => {

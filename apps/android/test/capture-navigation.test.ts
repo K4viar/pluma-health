@@ -49,3 +49,49 @@ test("Android keeps capture open until finalization succeeds and executes one re
     hub.dispose();
   }
 });
+
+test("Android tracks active background capture and immediately stops it when hub access is invalidated", async () => {
+  const hub = makeHub("https://synthetic.example.invalid", false);
+  let recorderStops = 0;
+  const voice = hub.makeVoiceCapture(
+    {
+      updatePresence() {},
+      audio: {
+        async start() {},
+        async pushPcmChunk() {},
+        async stop() {},
+        getStatus: () => ({ state: "idle" }),
+      },
+    },
+    {
+      async openMicrophone() {
+        return {
+          start() {},
+          async stop() {
+            recorderStops += 1;
+          },
+        };
+      },
+    },
+  );
+  const capturingStates: boolean[] = [];
+  const unsubscribe = hub.observeCapturing((active) => capturingStates.push(active));
+  try {
+    expect(hub.isCapturing()).toBe(false);
+    await voice.start();
+    expect(hub.isCapturing()).toBe(true);
+    expect(capturingStates).toEqual([true]);
+
+    // Session/vault lock or hub disconnect invalidates the hub and must tear down
+    // active background microphone capture immediately.
+    hub.invalidate();
+    await Promise.resolve();
+    expect(hub.isCapturing()).toBe(false);
+    expect(capturingStates).toEqual([true, false]);
+    expect(recorderStops).toBe(1);
+  } finally {
+    unsubscribe();
+    await voice.dispose();
+    hub.dispose();
+  }
+});

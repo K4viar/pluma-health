@@ -1,16 +1,9 @@
 package br.com.plumahealth
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
-import android.os.Process
 import android.print.PageRange
 import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
@@ -21,7 +14,6 @@ import android.print.pdf.PrintedPdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.util.Base64
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.NativeModule
@@ -31,6 +23,7 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
+import java.util.concurrent.atomic.AtomicBoolean
 
 class CapturePrintPackage : ReactPackage {
     override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
@@ -41,90 +34,57 @@ class CapturePrintPackage : ReactPackage {
 
 private class CapturePrint(private val context: ReactApplicationContext) :
     ReactContextBaseJavaModule(context), LifecycleEventListener {
-    private companion object {
-        const val SAMPLE_RATE = 16000
-        const val FRAME_BYTES = 8000
-    }
-
-    @Volatile private var recording: AudioRecord? = null
     private var printJob: PrintJob? = null
 
     init { context.addLifecycleEventListener(this) }
 
     override fun getName() = "PlumaCapturePrint"
 
-    @SuppressLint("MissingPermission")
+    private fun emit(event: String, payload: Any?) {
+        if (!context.hasActiveReactInstance()) return
+        try {
+            context
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                .emit(event, payload)
+        } catch (_: RuntimeException) {
+            // React instance torn down concurrently.
+        }
+    }
+
     @ReactMethod
     @Synchronized
     fun startCapture(promise: Promise) {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            promise.reject("permission", "Permita o uso do microfone.")
-            return
-        }
-        if (recording != null) {
-            promise.reject("busy", "A gravação já está ativa.")
-            return
-        }
-        val channel = AudioFormat.CHANNEL_IN_MONO
-        val format = AudioFormat.ENCODING_PCM_16BIT
-        val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, channel, format)
-        if (minimum <= 0) {
-            promise.reject("unsupported", "Não foi possível configurar o microfone.")
-            return
-        }
-        val source = try {
-            AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, channel, format, maxOf(minimum, FRAME_BYTES * 2))
-        } catch (_: RuntimeException) {
-            promise.reject("microphone", "Não foi possível acessar o microfone.")
-            return
-        }
-        try {
-            source.startRecording()
-            check(source.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-        } catch (_: RuntimeException) {
-            source.release()
-            promise.reject("microphone", "Não foi possível iniciar a gravação.")
-            return
-        }
-        recording = source
-        Thread({ readFrames(source) }, "pluma-pcm-capture").start()
-        promise.resolve(null)
-    }
+        val settled = AtomicBoolean(false)
+        MicrophoneCaptureService.start(
+            context.applicationContext,
+            object : MicrophoneCaptureService.CaptureListener {
+                override fun onStarted() {
+                    if (settled.compareAndSet(false, true)) promise.resolve(null)
+                }
 
-    private fun readFrames(source: AudioRecord) {
-        val frame = ByteArray(FRAME_BYTES)
-        try {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val events = context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-            var offset = 0
-            while (recording === source) {
-                val bytes = source.read(frame, offset, frame.size - offset)
-                if (bytes < 0) {
-                    if (recording === source) events.emit("pluma.capture.error", "A captura do microfone foi interrompida.")
-                    break
+                override fun onStartFailed(code: String, message: String) {
+                    if (settled.compareAndSet(false, true)) promise.reject(code, message)
                 }
-                offset += bytes
-                if (offset == frame.size && recording === source) {
-                    events.emit("pluma.capture.pcm", Base64.encodeToString(frame, Base64.NO_WRAP))
-                    frame.fill(0)
-                    offset = 0
+
+                override fun onPcmBase64(frame: String) {
+                    emit("pluma.capture.pcm", frame)
                 }
-            }
-        } finally {
-            frame.fill(0)
-            synchronized(this) {
-                if (recording === source) recording = null
-                source.release()
-            }
-        }
+
+                override fun onError(message: String) {
+                    emit("pluma.capture.error", message)
+                }
+
+                override fun onStopRequested() {
+                    emit("pluma.capture.stopRequested", null)
+                }
+            },
+        )
     }
 
     @ReactMethod
     @Synchronized
     fun stopCapture() {
-        val source = recording ?: return
-        recording = null
-        try { source.stop() } catch (_: IllegalStateException) { }
+        MicrophoneCaptureService.stop(context.applicationContext)
     }
 
     @ReactMethod
@@ -155,7 +115,8 @@ private class CapturePrint(private val context: ReactApplicationContext) :
     }
 
     override fun onHostResume() = Unit
-    override fun onHostPause() = stopCapture()
+    // Keep foreground-service microphone capture alive when switching apps or turning off the screen.
+    override fun onHostPause() = Unit
     override fun onHostDestroy() = stopCapture()
 
     override fun invalidate() {
